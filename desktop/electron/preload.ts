@@ -1,0 +1,29 @@
+import { contextBridge, ipcRenderer } from "electron";
+import type { DesktopLibraryApi } from "../src/api";
+
+const api: DesktopLibraryApi = {
+  listBooks: () => ipcRenderer.invoke("library:listBooks"),
+  listPatrons: () => ipcRenderer.invoke("library:listPatrons"),
+  checkout: (bookId, patronId, options) => ipcRenderer.invoke("library:checkout", bookId, patronId, options ?? null),
+  returnBook: (bookId, notes) => ipcRenderer.invoke("library:returnBook", bookId, notes ?? ""),
+  extendLoan: bookId => ipcRenderer.invoke("library:extendLoan", bookId),
+  parity: {
+    listCatalog: () => ipcRenderer.invoke("parity:listCatalog"),
+    saveCatalog: item => ipcRenderer.invoke("parity:saveCatalog", item),
+    deleteCatalog: id => ipcRenderer.invoke("parity:deleteCatalog", id),
+    listPatrons: () => ipcRenderer.invoke("parity:listPatrons"),
+    savePatron: patron => ipcRenderer.invoke("parity:savePatron", patron),
+    deletePatron: id => ipcRenderer.invoke("parity:deletePatron", id),
+    previewCsv: bytes => ipcRenderer.invoke("parity:previewCsv", bytes),
+    importCsv: (bytes, options) => ipcRenderer.invoke("parity:importCsv", bytes, options),
+    getReport: request => ipcRenderer.invoke("parity:getReport", request),
+    getSettings: () => ipcRenderer.invoke("parity:getSettings"),
+    saveSettings: settings => ipcRenderer.invoke("parity:saveSettings", settings),
+    previewCatalogId: settings => ipcRenderer.invoke("parity:previewCatalogId", settings),
+    backup: () => ipcRenderer.invoke("library:backup"),
+    restore: () => ipcRenderer.invoke("library:restore")
+  },
+  chooseLegacyExport: () => ipcRenderer.invoke("legacy:choose"),
+  commitLegacyExport: () => ipcRenderer.invoke("legacy:commit")
+};
+contextBridge.exposeInMainWorld("library", api);
