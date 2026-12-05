@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Dialog } from "@base-ui/react/dialog";
-import { ArrowDownLeft, ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, CircleHelp, Library, Moon, Search, Sun, Users, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, Library, Moon, Search, Sun, Users, X } from "lucide-react";
 import "./style.css";
 import "./tailwind.css";
 import type { Book, Patron, LibraryApi } from "./api";
@@ -13,6 +13,7 @@ import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
 
 const unavailable = async (): Promise<never> => { throw new Error("Desktop bridge unavailable"); };
 const missingBridge: LibraryApi = { listBooks: unavailable, listPatrons: unavailable, checkout: unavailable, returnBook: unavailable, extendLoan: unavailable };
+const browserMode = import.meta.env.DEV && !window.library;
 const api = window.library ?? (import.meta.env.DEV ? browserApi : missingBridge);
 type View = "catalog" | "loans" | "manage" | "migration";
 function App() {
@@ -106,7 +107,7 @@ function App() {
   return <div ref={appElement} className="app" data-theme={theme}>
     <a className="skip" href="#main">{t("Zum Inhalt springen")}</a>
     <aside className="sidebar">
-      <div className="brand"><div className="brand-icon"><BookOpen size={19}/></div><div><strong>minibiblio</strong><small>{t("Bibliothek im Blick")}</small></div></div>
+      <div className="brand"><div className="brand-icon"><BookOpen size={19}/></div><div><strong>MiniBiblio</strong><small>{t("Bibliothek im Blick")}</small></div></div>
       <div className="side-label">{t("ARBEITSBEREICH")}</div>
       <nav aria-label={t("Hauptnavigation")}>
         <button className={view === "catalog" ? "nav active" : "nav"} onClick={() => navigate("catalog")}><Library size={18}/> {t("Katalog")} <span>›</span></button>
@@ -114,12 +115,12 @@ function App() {
         <button className={view === "manage" ? "nav active" : "nav"} onClick={() => navigate("manage")}><Users size={18}/> {language === "de" ? "Verwaltung" : "Management"} <span>›</span></button>
         <button className={view === "migration" ? "nav active" : "nav"} onClick={() => navigate("migration")}><ArrowDownLeft size={18}/> {language === "de" ? "Migration" : "Migration"} <span>›</span></button>
       </nav>
-      <div className="side-bottom"><div className="prototype-box"><span className="sparkle">✳</span><div><strong>{t("Testbibliothek")}</strong><p>{t("Nur fiktive Daten. Nicht für den Bibliotheksbetrieb.")}</p></div></div><button className="theme" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>{theme === "light" ? <Moon size={17}/> : <Sun size={17}/>} {t(theme === "light" ? "Dunkles Design" : "Helles Design")}</button><button className="theme" onClick={() => setLanguage(language === "de" ? "en" : "de")}>{language === "de" ? "English" : "Deutsch"}</button></div>
+      <div className="side-bottom">{browserMode && <div className="prototype-box"><span className="sparkle">✳</span><div><strong>{t("Testbibliothek")}</strong><p>{t("Nur fiktive Daten. Nicht für den Bibliotheksbetrieb.")}</p></div></div>}<button className="theme" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>{theme === "light" ? <Moon size={17}/> : <Sun size={17}/>} {t(theme === "light" ? "Dunkles Design" : "Helles Design")}</button><button className="theme" onClick={() => setLanguage(language === "de" ? "en" : "de")}>{language === "de" ? "English" : "Deutsch"}</button></div>
     </aside>
     <div className="workspace">
-      <header className="topbar"><div><span className="breadcrumb">{t("Bibliothek")}</span><ChevronRight size={14}/><strong>{view === "manage" ? (language === "de" ? "Verwaltung" : "Management") : view === "migration" ? "Migration" : t(view === "catalog" ? "Katalog" : "Ausleihen")}</strong>{book && <><ChevronRight size={14}/><span>{book.title}</span></>}</div><div className="top-right"><span className="demo-dot"/> {t("Prototyp")} <CircleHelp size={17}/></div></header>
+      <header className="topbar"><div><span className="breadcrumb">{t("Bibliothek")}</span><ChevronRight size={14}/><strong>{view === "manage" ? (language === "de" ? "Verwaltung" : "Management") : view === "migration" ? "Migration" : t(view === "catalog" ? "Katalog" : "Ausleihen")}</strong>{book && <><ChevronRight size={14}/><span>{book.title}</span></>}</div>{browserMode && <div className="top-right"><span className="demo-dot"/> {t("Browsermodus")}</div>}</header>
       <main id="main">
-        <div className="demo-banner"><span>✦</span><div><strong>{t("Fiktive Testbibliothek")}</strong><span>{t(window.library ? "Desktop-Testdaten werden lokal gespeichert. Nicht für echte Bibliotheksdaten." : "Browser-Testdaten bleiben nur bis zum Neuladen erhalten.")}</span></div></div>
+        {browserMode && <div className="demo-banner"><span>✦</span><div><strong>{t("Fiktive Testbibliothek")}</strong><span>{t("Browser-Testdaten bleiben nur bis zum Neuladen erhalten.")}</span></div></div>}
         {error && <div className="notice" role="alert">{t(error)}</div>}
         {notice && <div className="notice" role="status"><Check size={17}/>{notice}<button aria-label={t("Meldung schließen")} onClick={() => setNotice("")}><X size={16}/></button></div>}
         {view === "manage" ? (parityApi ? <Parity api={parityApi} lang={language}/> : <p>{language === "de" ? "Verwaltung ist nur im Desktop verfügbar." : "Management is available in the desktop app."}</p>) : view === "migration" ? (window.library ? <LegacyImport lang={language} api={window.library as LegacyImportApi} onImported={() => { void api.listBooks().then(setBooks); void api.listPatrons().then(setPatrons); }} /> : <p>{language === "de" ? "Migration ist nur im Desktop verfügbar." : "Migration is available in the desktop app."}</p>) : book ? <section className="details">
@@ -130,10 +131,10 @@ function App() {
           <div className="page-heading"><div><div className="eyebrow">{t("DEINE BIBLIOTHEK")}</div><h1>{t(view === "catalog" ? "Katalog" : "Ausleihen")}</h1><p className="subtitle">{t(view === "catalog" ? "Alle Medien an einem Ort. Finden, ansehen und ausleihen." : "Die aktuell ausgeliehenen Medien im Überblick.")}</p></div><div className="count"><BookOpen size={17}/><strong>{view === "catalog" ? books.length : books.filter(b => b.patron).length}</strong> {t(view === "catalog" ? "Medien insgesamt" : "aktive Ausleihen")}</div></div>
           <div className="catalog-panel"><div className="catalog-top"><div><h2>{t(view === "catalog" ? "Medienübersicht" : "Aktuelle Ausleihen")}</h2><p>{t(view === "catalog" ? "Durchsuche deinen Bestand" : "Medien auswählen, um sie zurückzugeben")}</p></div><label className="search"><Search size={18}/><span className="sr-only">{t("Medien suchen")}</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Titel, Autor oder ISBN suchen")} /><kbd>⌕</kbd></label></div>
             <div className="table-wrap"><table><thead><tr><th>{t("MEDIUM")}</th><th>{t("KATEGORIE")}</th><th>{t("STATUS")}</th><th>{t(view === "loans" ? "AUSGELIEHEN AN" : "MEDIEN-NR.")}</th><th><span className="sr-only">{t("Details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><button className="book-link" onClick={() => {setSelected(item.id); setNotice("");}}><div className={`cover small ${item.color}`}><BookOpen size={16}/></div><span><strong>{item.title}</strong><small>{item.author} · {item.year}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{view === "loans" ? item.patron : item.catalogId ?? item.id}</td><td><button className="row-arrow" aria-label={`${item.title} ${t("ansehen")}`} onClick={() => {setSelected(item.id); setNotice("");}}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("Keine passenden Medien gefunden. Versuche einen anderen Suchbegriff.")}</div>}</div>
-            <div className="table-footer">{filtered.length} {t(filtered.length === 1 ? "Medium" : "Medien")} {t("angezeigt")} <span>{t("Fiktiver Beispielbestand")}</span></div>
+            <div className="table-footer">{filtered.length} {t(filtered.length === 1 ? "Medium" : "Medien")} {t("angezeigt")} {browserMode && <span>{t("Fiktiver Beispielbestand")}</span>}</div>
           </div>
         </section>}
-      </main><footer>MINIBIBLIO <span>{t("Ein ruhiger Ort für deinen Bibliotheksalltag.")}</span><span>{t("VISUELLER PROTOTYP")}</span></footer>
+      </main><footer>MiniBiblio <span>{t("Ein ruhiger Ort für deinen Bibliotheksalltag.")}</span></footer>
     </div>
     <Dialog.Root open={!!action} onOpenChange={(open) => { if (!open) closeDialog(); }}>
     <Dialog.Portal container={appElement}>
@@ -145,7 +146,7 @@ function App() {
       {action === "checkout" ? <><label className="field">{t("Person")}<select value={patron} onChange={(e) => setPatron(e.target.value)}>{patrons.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label className="field">{t("Leihfrist")}<select value={dueDays} onChange={event => setDueDays(Number(event.target.value))}>{periods.map(days => <option key={days} value={days}>{days} {t("Tage")}</option>)}</select></label></> : <p>{t("Ausgeliehen an")} <strong>{book.patron}</strong></p>}
       <label className="field">{t("Notizen")}<textarea value={loanNotes} maxLength={10000} onChange={event => setLoanNotes(event.target.value)}/></label>
       {error && <div role="alert">{t(error)}</div>}
-      <div className="dialog-note">{t("Nur Testdaten: Diese Aktion verändert keine echten Bibliotheksdaten.")}</div><div className="dialog-actions"><button className="secondary" onClick={closeDialog}>{t("Abbrechen")}</button><button className="primary" disabled={busy} onClick={save}>{t(action === "checkout" ? "Ausleihe bestätigen" : "Rückgabe bestätigen")}</button></div>
+      {browserMode && <div className="dialog-note">{t("Nur Testdaten: Diese Aktion verändert keine echten Bibliotheksdaten.")}</div>}<div className="dialog-actions"><button className="secondary" onClick={closeDialog}>{t("Abbrechen")}</button><button className="primary" disabled={busy} onClick={save}>{t(action === "checkout" ? "Ausleihe bestätigen" : "Rückgabe bestätigen")}</button></div>
     </Dialog.Popup>}
     </Dialog.Viewport>
     </Dialog.Portal>

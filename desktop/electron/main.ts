@@ -9,7 +9,7 @@ import { validateLegacy } from "./legacy";
 import type { Catalog, Patron, Settings, ReportRequest } from "../src/Parity";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "minibiblio", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
-app.setName("minibiblio-circulation-preview");
+app.setName("MiniBiblio");
 const testDir = process.env.MINIBIBLIO_TEST_DIR;
 if (testDir) {
   const resolved = resolve(testDir);
@@ -17,6 +17,10 @@ if (testDir) {
     throw new Error("Test data directory must be a minibiblio-test-* directory under the OS temp directory.");
   }
   app.setPath("userData", resolved);
+} else {
+  // The staff profile is intentionally separate from the retired preview.
+  // Preview data can only enter this profile through an explicitly selected backup.
+  app.setPath("userData", join(app.getPath("appData"), "MiniBiblio"));
 }
 let database: LibraryDatabase | undefined;
 let window: BrowserWindow | undefined;
@@ -71,7 +75,7 @@ else {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     const path = app.getPath("userData");
     mkdirSync(path, { recursive: true });
-    database = new LibraryDatabase(join(path, "fictional-library.sqlite"), testDir ? checkpointForTests : undefined, Boolean(testDir));
+    database = new LibraryDatabase(join(path, "MiniBiblio.sqlite"), testDir ? checkpointForTests : undefined, Boolean(testDir));
     window = new BrowserWindow({
       width: 1440, height: 900, show: true,
       webPreferences: { preload: join(__dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false }
@@ -183,7 +187,7 @@ else {
     await window.loadURL("minibiblio://app/index.html");
   }).catch(error => {
     console.error("Could not start circulation preview.");
-    dialog.showErrorBox("minibiblio", "Die Bibliothek konnte nicht geöffnet werden. Prüfe die Datenbank und versuche es erneut.\nThe library could not be opened. Check the database and try again.");
+    dialog.showErrorBox("MiniBiblio", "Die Bibliothek konnte nicht geöffnet werden. Prüfe die Datenbank und versuche es erneut.\nThe library could not be opened. Check the database and try again.");
     app.quit();
   });
   app.on("window-all-closed", () => app.quit());

@@ -49,8 +49,8 @@ credentials or claim an artifact is signed without verification.
   are retired from this checkout; Git history preserves the historical source.
   Source retirement does not authorize changes to an existing installation or
   its data and does not establish desktop production readiness.
-- Manual desktop preview uses
-  `%APPDATA%\minibiblio-circulation-preview\fictional-library.sqlite`.
+- MiniBiblio uses `%APPDATA%\MiniBiblio\MiniBiblio.sqlite`; the Preview
+  profile remains separate and is not automatically migrated or deleted.
   Normal fresh profiles start empty. Fictional seeding is enabled only for
   isolated `MINIBIBLIO_TEST_DIR` profiles in disposable `minibiblio-test-*`
   directories; never target real data.

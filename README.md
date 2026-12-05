@@ -47,9 +47,10 @@ Electron's main process owns SQLite; the sandboxed renderer uses a typed preload
 interface. See the [bounded parity review](desktop/PARITY_REVIEW.md) for workflow
 and accessibility scope.
 
-Normal manual preview data lives in
-`%APPDATA%\minibiblio-circulation-preview\fictional-library.sqlite`, separate from
-the legacy database. Tests use disposable `minibiblio-test-*` directories.
+MiniBiblio data lives in `%APPDATA%\MiniBiblio\MiniBiblio.sqlite`, separate
+from the old Preview profile and legacy database. Preview data is not moved
+automatically; the existing SQLite backup can be restored explicitly in Settings.
+Tests use disposable `minibiblio-test-*` directories.
 Never point tests at a real library or reuse a live database as a test fixture.
 Automatic local safety copies and transactional writes are not a complete
 recovery strategy.

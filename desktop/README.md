@@ -27,14 +27,15 @@ named local backup, then replaces catalog, patrons, loans and settings in one
 transaction. The selected export is previewed and validated in the main
 process before confirmation. This is not a complete recovery strategy.
 
-Normal manual preview uses `%APPDATA%\minibiblio-circulation-preview` and
-`fictional-library.sqlite`, deliberately separate from the legacy system.
+MiniBiblio uses `%APPDATA%\MiniBiblio\MiniBiblio.sqlite` for the current
+Windows account. This is separate from the old Preview profile at
+`%APPDATA%\minibiblio-circulation-preview\fictional-library.sqlite`.
+A fresh normal profile is empty. Preview data is not automatically moved;
+restore a verified SQLite backup through Settings when appropriate.
 Tests create uniquely named `minibiblio-test-*` folders under the OS temp
 directory; the app accepts `MINIBIBLIO_TEST_DIR` only within such a folder.
 Those test folders are left in place for inspection. Never point tests at a
-real library. The installed-preview test registers a temporary per-user NSIS
-installation, refuses to run if another preview is registered, and removes
-only the test installation on success or failure.
+real library or backup.
 
 ## Windows development
 
@@ -68,6 +69,8 @@ cd desktop
 npm run test:browser
 npm run test:desktop
 npm run test:initialization
+npm run test:branding
+node tests/profile-isolation.mjs
 node tests/parity-ui.mjs
 node tests/legacy-validation.mjs
 node tests/validation-ui.mjs
@@ -106,7 +109,7 @@ not offered. Known validation categories are localized; unexpected errors show
 a generic localized message rather than raw backend details. The bounded
 workflow and accessibility comparison is in `PARITY_REVIEW.md`.
 
-For an **unsigned local install/upgrade experiment**, not release distribution:
+For an **unsigned local build**, not release distribution:
 `package:win` is an explicit alias for `package:win:unsigned`; it overrides
 `signAndEditExecutable` and `forceCodeSigning` to false. It does not inspect
 signing variables and never claims the resulting installer is signed.
@@ -114,18 +117,14 @@ signing variables and never claims the resulting installer is signed.
 ```powershell
 cd desktop
 npm run package:win
-$env:MINIBIBLIO_OLD_SETUP = 'C:\path\to\genuine-schema-v2-0.1.0-installer.exe'
-$env:MINIBIBLIO_NEW_SETUP = 'C:\path\to\minibiblio Circulation Preview Setup 0.2.0.exe'
-npm run test:installed
+npm run test:installer-safety
 ```
 
-The old installer must be a genuine prior build with schema version 2; simply
-changing the version metadata on the current source does not recreate that build.
-Version 0.2.0 adds `condition_notes` in schema version 3. The test installs the
-old build into a unique temp directory, checks out a
-fictional book, upgrades to 0.2.0, verifies the migration, safety backup and
-retained loan, then uninstalls its own test installation. It does not prove
-signing or operation on a clean VM. Artifacts are in `release/`, ignored by Git.
+Static installer checks do not prove installation, shortcuts, upgrades or
+signing. Run installer acceptance only on a disposable Windows VM; do not
+replace or uninstall an existing Preview. MiniBiblio has a distinct installer
+identity and uses a separate data profile. Artifacts are in `release/`,
+ignored by Git.
 
 ### Authorized signed Windows release build
 
@@ -160,8 +159,8 @@ packaged executable signatures and expected publisher:
 ```powershell
 $expectedPublisher = 'CN=<authorized publisher subject>'
 $paths = @(
-  '.\release\minibiblio Circulation Preview Setup 0.2.0.exe',
-  '.\release\win-unpacked\minibiblio Circulation Preview.exe'
+  '.\release\MiniBiblio Setup 0.3.0.exe',
+  '.\release\win-unpacked\MiniBiblio.exe'
 )
 foreach ($path in $paths) {
   $signature = Get-AuthenticodeSignature $path
@@ -172,8 +171,8 @@ Get-FileHash $paths -Algorithm SHA256
 ```
 
 Install that signed package as a standard user, then also run
-`Get-AuthenticodeSignature` on the installed app and its `Uninstall minibiblio
-Circulation Preview.exe`. Verify the expected publisher and `Valid` status.
+`Get-AuthenticodeSignature` on the installed app and its `Uninstall MiniBiblio.exe`.
+Verify the expected publisher and `Valid` status.
 Then run the backup/restore and v2→v3 upgrade checks against disposable data
 with egress still disabled. Preserve signature status, publisher and SHA-256
 output with the test record. This repository has no trusted signer configured,
