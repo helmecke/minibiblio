@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { spawn, execFileSync } from "node:child_process";
 
   const directory = await mkdtemp(join(tmpdir(), "minibiblio-test-"));
-const previous = new DatabaseSync(join(directory, "fictional-library.sqlite"));
+const previous = new DatabaseSync(join(directory, "MiniBiblio.sqlite"));
 previous.exec("CREATE TABLE migration_sentinel (value TEXT); INSERT INTO migration_sentinel VALUES ('fictional v0');");
 previous.close();
 async function open() {
@@ -20,7 +20,7 @@ async function open() {
 let app;
 try {
   ({ app, page: globalThis.page } = await open());
-  const backup = new DatabaseSync(join(directory, "fictional-library.sqlite.before-v1.bak"), { readOnly: true });
+  const backup = new DatabaseSync(join(directory, "MiniBiblio.sqlite.before-v1.bak"), { readOnly: true });
   assert.equal(backup.prepare("SELECT value FROM migration_sentinel").get().value, "fictional v0");
   backup.close();
   console.log("Migration: existing v0 database backed up before v1");

@@ -19,7 +19,7 @@ const invalid = structuredClone(exported);
 invalid.counts.loans += 1;
 await writeFile(invalidPath, JSON.stringify(invalid));
 function snapshot() {
-  const db = new DatabaseSync(join(directory, "fictional-library.sqlite"), { readOnly: true });
+  const db = new DatabaseSync(join(directory, "MiniBiblio.sqlite"), { readOnly: true });
   try {
     return Object.fromEntries(["parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings"].map(table => [table, db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row => ({ ...row }))]));
   } finally { db.close(); }
@@ -53,14 +53,14 @@ try {
   await page.getByRole("heading", { name: "Vorschau" }).waitFor();
   if (await page.getByRole("heading", { name: "Import nicht möglich" }).count()) throw new Error(`Valid fixture rejected: ${await page.locator('[role="alert"]').last().innerText()}`);
   await page.getByLabel(/Ich habe die Vorschau geprüft/).check();
-  const inject = new DatabaseSync(join(directory, "fictional-library.sqlite"));
+  const inject = new DatabaseSync(join(directory, "MiniBiblio.sqlite"));
   inject.exec("CREATE TRIGGER test_import_failure BEFORE INSERT ON parity_loans BEGIN SELECT RAISE(ABORT,'fictional forced failure'); END");
   inject.close();
   await page.getByRole("button", { name: "Import verbindlich durchführen" }).click();
   await page.getByText("Der Import wurde abgebrochen.", { exact: false }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.library.parity.listCatalog()), initial);
   assert.deepEqual(snapshot(), initialSnapshot);
-  const cleanup = new DatabaseSync(join(directory, "fictional-library.sqlite"));
+  const cleanup = new DatabaseSync(join(directory, "MiniBiblio.sqlite"));
   cleanup.exec("DROP TRIGGER test_import_failure");
   cleanup.close();
   console.log("Forced mid-import failure: transaction rolled back and destination unchanged");
@@ -79,7 +79,7 @@ try {
   assert.equal(settings.format, setting("catalog_id_format"));
   assert.equal(settings.last_number, Number(setting("catalog_id_last_number")));
   assert.equal(settings.last_year, Number(setting("catalog_id_last_year")));
-  const db = new DatabaseSync(join(directory, "fictional-library.sqlite"), { readOnly: true });
+  const db = new DatabaseSync(join(directory, "MiniBiblio.sqlite"), { readOnly: true });
   for (const [sourceTable, target] of [["catalog_items", "parity_catalog_items"], ["patrons", "parity_patrons"], ["app_settings", "parity_settings"], ["loans", "parity_loans"]]) {
     const records = db.prepare(`SELECT * FROM ${target}`).all().map(row => ({ ...row }));
     assert.equal(records.length, exported.data[sourceTable].length);
@@ -105,7 +105,7 @@ try {
   const before = (await page.evaluate(() => window.library.listBooks())).find(x => x.id === item.id).history[0].dueDate;
   const activeBook = (await page.evaluate(() => window.library.listBooks())).find(x => x.id === item.id);
   assert.equal(Date.parse(before) - Date.parse(activeBook.history[0].checkoutAt), 21 * 86400000);
-  const checkNotes = new DatabaseSync(join(directory, "fictional-library.sqlite"), { readOnly: true });
+  const checkNotes = new DatabaseSync(join(directory, "MiniBiblio.sqlite"), { readOnly: true });
   assert.equal(checkNotes.prepare("SELECT notes FROM parity_loans WHERE catalog_item_id=? AND status='active'").get(item.id).notes, "Fiktion: Äpfel & Öl");
   checkNotes.close();
   await page.getByRole("button", { name: "Ausleihe verlängern" }).click();
@@ -129,7 +129,7 @@ try {
   books = await page.evaluate(() => window.library.listBooks());
   assert.equal(books.find(x => x.id === item.id).status, "available");
   assert.ok(books.find(x => x.id === item.id).history.some(x => x.patron === `${patron.first_name} ${patron.last_name}` && x.returnedAt));
-  const checkReturn = new DatabaseSync(join(directory, "fictional-library.sqlite"), { readOnly: true });
+  const checkReturn = new DatabaseSync(join(directory, "MiniBiblio.sqlite"), { readOnly: true });
   assert.equal(checkReturn.prepare("SELECT notes FROM parity_loans WHERE catalog_item_id=? AND status='returned' ORDER BY rowid DESC").get(item.id).notes, "Fiktion: Äpfel & Öl\nReturn note: Zurück: Grüße");
   checkReturn.close();
   console.log("Migrated fixture: circulation checkout, restart, return, restart and history passed");

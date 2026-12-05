@@ -14,6 +14,9 @@ try {
   page.on("pageerror", e => console.error("Browser page error:", e));
   await page.goto("http://127.0.0.1:5173/");
   await page.locator("tbody tr").first().waitFor();
+  assert.equal(await page.title(), "MiniBiblio");
+  assert.equal(await page.getByText("Fiktive Testbibliothek", { exact: true }).count(), 1);
+  assert.equal(await page.getByText("Browser-Testdaten bleiben nur bis zum Neuladen erhalten.", { exact: true }).count(), 1);
   await page.keyboard.press("Tab");
   assert.equal(await page.locator("a.skip").evaluate(el => el === document.activeElement), true);
   await tabTo(".search input");

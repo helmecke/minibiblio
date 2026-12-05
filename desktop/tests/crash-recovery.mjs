@@ -8,7 +8,7 @@ import { spawn, execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 
 const tables = ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
-const databasePath = directory => join(directory, "fictional-library.sqlite");
+const databasePath = directory => join(directory, "MiniBiblio.sqlite");
 function snapshot(path) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
@@ -154,7 +154,7 @@ try {
   rolledBack.close();
   assert.deepEqual(snapshot(migrationDbPath), beforeMigration, "killed schema transaction must preserve exact v2 records and links");
   checkHealthy(migrationDbPath);
-  const schemaSafety = join(migrationDir, "fictional-library.sqlite.before-v3.bak");
+  const schemaSafety = join(migrationDir, "MiniBiblio.sqlite.before-v3.bak");
   assert.ok(existsSync(schemaSafety), "schema safety snapshot must predate migration");
   assert.deepEqual(snapshot(schemaSafety), beforeMigration, "schema safety snapshot must match exact pre-migration state");
   console.log("Abrupt schema-upgrade termination: taskkill after ALTER/pre-COMMIT restored exact schema-v2 records and links; integrity, foreign keys and safety snapshot verified.");

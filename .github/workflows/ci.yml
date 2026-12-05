@@ -38,6 +38,10 @@ jobs:
         run: npm run test:legacy
       - name: Verify database initialization (headless)
         run: npm run test:initialization
+      - name: Verify profile isolation (headless)
+        run: node tests/profile-isolation.mjs
+      - name: Check installer safety configuration (static)
+        run: npm run test:installer-safety
       - name: Verify missing signing credentials fail closed (headless)
         run: npm run test:signing-mode
       # GUI/installer tests remain manual until validated on a suitable runner.

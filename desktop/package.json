@@ -1,7 +1,7 @@
 {
   "name": "minibiblio-circulation",
-  "productName": "minibiblio Circulation Preview",
-  "version": "0.2.0",
+  "productName": "MiniBiblio",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "main": "dist-electron/main.cjs",
@@ -16,8 +16,10 @@
     "test:crash-recovery": "node tests/crash-recovery.mjs",
     "test:legacy": "node tests/legacy-validation.mjs",
     "test:initialization": "node tests/database-initialization.mjs",
+    "test:branding": "node tests/branding-ui.mjs",
     "test:migrated": "node tests/migrated.mjs",
     "test:installed": "node tests/installed.mjs",
+    "test:installer-safety": "node tests/installed.mjs --static",
     "package:win": "npm run package:win:unsigned",
     "package:win:unsigned": "npm run build && electron-builder --win nsis --x64 -c.win.signAndEditExecutable=false -c.win.forceCodeSigning=false",
     "package:win:signed": "node scripts/require-windows-signing.mjs && npm run build && electron-builder --win nsis --x64 -c.win.signAndEditExecutable=true -c.win.forceCodeSigning=true",
@@ -47,8 +49,8 @@
     "tar": "^8.1.2"
   },
   "build": {
-    "appId": "org.minibiblio.circulation-preview",
-    "productName": "minibiblio Circulation Preview",
+    "appId": "org.minibiblio.desktop",
+    "productName": "MiniBiblio",
     "directories": {
       "output": "release"
     },
@@ -58,12 +60,18 @@
       "package.json"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "executableName": "MiniBiblio"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true
+      "guid": "3ebaac74-b752-5c9f-8ddb-c298159cdb33",
+      "allowToChangeInstallationDirectory": false,
+      "allowElevation": false,
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "MiniBiblio",
+      "include": "build/installer.nsh"
     }
   }
 }
