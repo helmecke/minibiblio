@@ -14,6 +14,10 @@
 /release/
 /evidence/
 
+# generated artifacts from the retired Next.js app
+/.next/
+/next-env.d.ts
+
 # misc
 .DS_Store
 *.pem

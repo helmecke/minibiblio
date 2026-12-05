@@ -1,10 +1,18 @@
 # MiniBiblio
 
-- The Windows-first Electron + SQLite app is a development preview, not production-ready. Use fictional data; keep existing installations and their data separate.
-- Desktop development, tests, packaging and release acceptance: read `DESKTOP.md`. Before claiming workflow parity, read `PARITY_REVIEW.md`.
-- The repository root owns the npm manifest and lockfile. With Node.js 24+, install using `npm ci` at the root. `npm test` covers initialization, legacy-import validation and signing-mode checks, not the full suite.
-- `npm run build` at the root includes TypeScript checking. `npm run desktop` builds and launches Electron; the main process owns SQLite and the sandboxed renderer uses the typed preload bridge. `npm run desktop:isolated` creates a disposable seeded test profile. Browser `npm run dev` uses reset-on-reload in-memory data and does not validate the bridge or persistence.
-- Browser test: start `npm run dev` at the root first, then run `npm run test:browser` in another terminal; it defaults to Windows Edge (`BROWSER_PATH` overrides it). `npm run test:desktop` builds before its Electron test; other direct Electron UI tests need a current build. See `.github/workflows/ci.yml` for CI scope and `DESKTOP.md` for additional tests.
-- Normal profiles use `%APPDATA%\MiniBiblio\MiniBiblio.sqlite` and start empty; the old Preview profile is separate and is not automatically migrated. Fictional seeding requires an isolated `MINIBIBLIO_TEST_DIR` inside a disposable `minibiblio-test-*` directory. Never target real library data or backups in tests.
-- Export/import or legacy data: read `legacy-export/README.md` first. The standalone exporter is independent of the retired API and migration runner and requires an explicitly authorized offline PostgreSQL copy; keep DSNs secret and unencrypted, non-anonymized exports private. Treat SQL dumps as executable, untrusted input; restore only to an authorized isolated disposable instance.
-- Packaging/release: `package:win` is an unsigned local experiment, not a distributable release. Follow `DESKTOP.md` for signing and clean-VM acceptance; never expose credentials or claim signing without verification. Report actual validation and remaining acceptance gaps; process-kill tests do not prove power-loss recovery.
+## Desktop development
+
+- Run `npm ci` at the root with Node.js 24+ (Windows CI uses 26). This is a Windows-first Electron development preview; the retired Next.js/FastAPI stack, PostgreSQL, and Docker are not desktop dependencies.
+- `src/main.tsx` uses `window.library` (`src/api.ts`) through the sandboxed `electron/preload.ts`; `electron/main.ts` handles IPC and owns `node:sqlite` via `electron/database.ts`. Electron loads the built renderer at `minibiblio://app/index.html`. Vite dev uses fictional in-memory circulation data that resets on reload; use Electron to verify IPC, management, migration, or persistence.
+- Use `npm run desktop:isolated` for hands-on testing. It builds and seeds a disposable `minibiblio-test-*` profile under the OS temp directory via `MINIBIBLIO_TEST_DIR`. Plain `npm run desktop` opens the normal `%APPDATA%\MiniBiblio\MiniBiblio.sqlite` profile, which starts empty and never automatically migrates the old Preview profile. Test only with fictional data and backups.
+
+## Verification
+
+- `npm run build` type-checks before bundling the renderer and Electron. `npm run test:desktop` builds first; other Electron UI scripts require a current build (for example, `node tests/catalog-title-wrap.mjs`).
+- For `npm run test:browser`, first start `npm run dev` on `127.0.0.1:5173`. The test defaults to Windows Edge; set `BROWSER_PATH` for another Chromium executable.
+- `npm test` runs only database initialization, legacy-import validation, and signing-mode checks. Windows CI also runs `node tests/profile-isolation.mjs` and `npm run test:installer-safety`; GUI and installed-app acceptance are manual. See `DESKTOP.md` for focused checks and `PARITY_REVIEW.md` before claiming legacy workflow parity.
+
+## Legacy data and releases
+
+- Export/import: read `legacy-export/README.md` first. The standalone Python 3.13 exporter has its own `uv.lock`; its unit tests use fictional fixtures without PostgreSQL. Real export requires an explicitly authorized offline PostgreSQL copy. Keep DSNs secret and unencrypted exports private; treat SQL dumps as executable input and restore only to an authorized isolated disposable instance.
+- Packaging: `npm run package:win` produces an unsigned local test installer. Follow `DESKTOP.md` for signature verification and clean Windows VM acceptance before making release claims; process-kill checks do not prove power-loss recovery.
