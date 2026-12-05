@@ -13,6 +13,7 @@
     "desktop:isolated": "npm run build && node scripts/desktop-isolated.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:desktop": "npm run build && node tests/desktop.mjs",
+    "test:behavior": "npm run build && playwright test --config playwright.behavior.config.mjs",
     "test:parity": "node tests/parity-ui.mjs",
     "test:backup": "node tests/backup-restore-ui.mjs",
     "test:crash-recovery": "node tests/crash-recovery.mjs",
@@ -34,6 +35,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
