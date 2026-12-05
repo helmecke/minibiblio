@@ -1,5 +1,7 @@
 # MiniBiblio
 
+Write code, including identifiers and comments, in English regardless of the session language; use the target language for translations.
+
 ## Desktop development
 
 - Run `npm ci` at the root with Node.js 24+ (Windows CI uses 26). This is a Windows-first Electron development preview; the retired Next.js/FastAPI stack, PostgreSQL, and Docker are not desktop dependencies.
