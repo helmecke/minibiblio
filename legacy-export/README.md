@@ -25,7 +25,7 @@ installation. Treat SQL dumps as executable, untrusted input.
 
 Requirements: Windows x64, [uv](https://docs.astral.sh/uv/getting-started/installation/),
 and Python 3.13 (uv can install it). The dedicated `pyproject.toml` and `uv.lock`
-pin `asyncpg==0.31.0` and its distribution hashes. No root Python project, npm,
+pin `asyncpg==0.32.0` and its distribution hashes. No root Python project, npm,
 legacy server, SQLAlchemy, Alembic, or Docker is used.
 The entire `legacy-export` directory can be copied to another location.
 
