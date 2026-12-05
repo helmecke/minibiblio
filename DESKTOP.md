@@ -81,6 +81,26 @@ support, verifies the real preload and SQLite, tests two restarts, invalid
 operations, a second instance and a version-0 backup. It writes
 `evidence/desktop-checkout.png` and prints its disposable DB directory.
 The parity test covers the Windows desktop UI and bridge with fictional data.
+For the local Playwright test-runner pilot on Windows, use Node.js 24+ and run
+from the repository root:
+
+```powershell
+npm ci
+npm run test:behavior
+```
+
+The command builds the app and runs only
+`tests/behavior/checkout.spec.mjs`, whose test **checkout remains visible
+after reopening** traces to **Checkout an available copy and reopen the
+library** in
+`openspec/specs/circulation/spec.md`.
+It launches real Electron with a newly seeded fictional `minibiblio-test-*`
+profile, prints its path, and leaves it under the OS temp directory for
+inspection. It closes and reopens that same profile; never substitute a normal
+library profile or real data. This one local development scenario is not part
+of `npm test` or hosted CI and does not establish release readiness, installed
+app behavior, broad parity, or recovery acceptance.
+
 `tests/migrated.mjs` accepts `M3_EXPORT_FILE` and optional `M3_BACKUP_FILE`
 pointing **only to disposable fictional test artifacts**; it exercises the
 import wizard (the native file picker is simulated), invalid preview and a
