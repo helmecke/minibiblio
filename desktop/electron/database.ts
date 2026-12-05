@@ -19,7 +19,7 @@ export class LibraryDatabase {
   readonly parity: ParityDatabase;
   private path: string;
   private readonly testCheckpoint?: (checkpoint: string) => void;
-  constructor(path: string, testCheckpoint?: (checkpoint: string) => void) {
+  constructor(path: string, testCheckpoint?: (checkpoint: string) => void, seedFixtures = false) {
     this.path = path;
     this.testCheckpoint = testCheckpoint;
     const existing = existsSync(path);
@@ -35,14 +35,16 @@ export class LibraryDatabase {
           CREATE TABLE patrons (id TEXT PRIMARY KEY, name TEXT NOT NULL);
           CREATE TABLE loans (id INTEGER PRIMARY KEY, book_id TEXT NOT NULL REFERENCES books(id), patron_id TEXT NOT NULL REFERENCES patrons(id), checkout_at TEXT NOT NULL, returned_at TEXT);
           CREATE UNIQUE INDEX one_active_loan ON loans(book_id) WHERE returned_at IS NULL;`);
-        const addBook = this.db.prepare("INSERT INTO books VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-        for (const b of books) addBook.run(b.id, b.title, b.author, b.category, b.year, b.isbn, b.color, b.description);
-        const addPatron = this.db.prepare("INSERT INTO patrons VALUES (?, ?)");
-        for (const p of patrons) addPatron.run(p.id, p.name);
-        const loan = this.db.prepare("INSERT INTO loans(book_id, patron_id, checkout_at, returned_at) VALUES (?, ?, ?, ?)");
-        loan.run("MB-00138", "p1", "2026-01-01T10:00:00.000Z", null);
-        loan.run("MB-00105", "p2", "2026-01-02T10:00:00.000Z", null);
-        loan.run("MB-00127", "p3", "2025-11-01T10:00:00.000Z", "2025-11-15T10:00:00.000Z");
+        if (seedFixtures) {
+          const addBook = this.db.prepare("INSERT INTO books VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+          for (const b of books) addBook.run(b.id, b.title, b.author, b.category, b.year, b.isbn, b.color, b.description);
+          const addPatron = this.db.prepare("INSERT INTO patrons VALUES (?, ?)");
+          for (const p of patrons) addPatron.run(p.id, p.name);
+          const loan = this.db.prepare("INSERT INTO loans(book_id, patron_id, checkout_at, returned_at) VALUES (?, ?, ?, ?)");
+          loan.run("MB-00138", "p1", "2026-01-01T10:00:00.000Z", null);
+          loan.run("MB-00105", "p2", "2026-01-02T10:00:00.000Z", null);
+          loan.run("MB-00127", "p3", "2025-11-01T10:00:00.000Z", "2025-11-15T10:00:00.000Z");
+        }
         this.db.exec("PRAGMA user_version=1; COMMIT");
       } catch (error) { this.db.exec("ROLLBACK"); throw error; }
     }

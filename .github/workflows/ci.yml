@@ -14,11 +14,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  frontend:
-    name: Frontend
-    runs-on: ubuntu-latest
-    env:
-      NEXT_TELEMETRY_DISABLED: 1
+  desktop:
+    name: Desktop (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: desktop
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -27,55 +29,41 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      - name: Install locked dependencies
-        run: npm ci --legacy-peer-deps
-      - name: Lint
-        run: npm run lint
-      - name: Type check
-        run: npm run typecheck
-      - name: Test
-        run: npm run test:ci
-      - name: Build
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install locked desktop dependencies
+        run: npm ci
+      - name: Build desktop
         run: npm run build
+      - name: Validate fictional legacy export (headless)
+        run: npm run test:legacy
+      - name: Verify database initialization (headless)
+        run: npm run test:initialization
+      - name: Verify missing signing credentials fail closed (headless)
+        run: npm run test:signing-mode
+      # GUI/installer tests remain manual until validated on a suitable runner.
+      # Do not import real library data or invoke signing/packaging in this job.
 
-  backend:
-    name: Backend
+  legacy-export:
+    name: Standalone legacy exporter
     runs-on: ubuntu-latest
-    env:
-      TEST_DATABASE_URL: postgresql+asyncpg://postgres:test-password@localhost:5432/minibiblio_test
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: test-password
-          POSTGRES_DB: minibiblio_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d minibiblio_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: desktop/legacy-export
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.14"
+          python-version: "3.13"
       - name: Set up uv
         uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
-          cache-dependency-glob: uv.lock
-      - name: Install locked dependencies
-        run: uv sync --frozen --dev
-      - name: Apply migrations
-        env:
-          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
-        run: uv run alembic upgrade head
-      - name: Lint
-        run: uv run ruff check .
-      - name: Test
-        run: uv run pytest
+          cache-dependency-glob: desktop/legacy-export/uv.lock
+      - name: Install locked exporter dependencies
+        run: uv sync --locked
+      - name: Test exporter with fictional in-memory fixtures
+        run: uv run --no-sync python -m unittest discover -s . -p "test_*.py" -v
+      # No PostgreSQL service, source DSN, API dependencies or real data are needed.

@@ -1,76 +1,83 @@
 # continuous-integration Specification
 
 ## Purpose
-Defines repeatable automated validation for MiniBiblio changes so contributors and GitHub-hosted runners can detect frontend, backend, database, and build regressions before merge.
+Defines repeatable automated validation for the Windows desktop preview and its standalone selective legacy exporter. Historical web/backend CI requirements remain in archived changes; they do not define the active workflow.
 
 ## Requirements
 
-### Requirement: Repeatable frontend validation
-The project SHALL provide documented package commands that run frontend linting, static type checking, automated tests, and a production build without requiring an interactive process.
+### Requirement: Repeatable Windows desktop validation
+The project SHALL provide non-interactive commands in `desktop/` that build the renderer and Electron main/preload bundles, check TypeScript, validate fictional legacy exports, verify database initialization, and verify that signed packaging fails closed without signing credentials.
 
-#### Scenario: Contributor validates the frontend
-- **WHEN** a contributor installs the locked frontend dependencies and invokes the documented validation commands
-- **THEN** lint, type checking, automated tests, and the production build each terminate with a success or failure status
+#### Scenario: Contributor validates the desktop
+- **WHEN** a contributor installs `desktop/package-lock.json` dependencies with `npm ci`
+- **THEN** `npm run build`, `npm run test:legacy`, `npm run test:initialization`, and `npm run test:signing-mode` each terminate with a success or failure status
 
-#### Scenario: Frontend regression violates catalog behavior
-- **WHEN** catalog sorting or author-specific filtering no longer satisfies its documented behavior
-- **THEN** at least one frontend automated test fails
+#### Scenario: Database initialization regresses
+- **WHEN** a fresh normal profile receives fictional seed records, existing user records change on reopen, or isolated test fixtures fail to initialize
+- **THEN** the database initialization test fails without opening a normal user profile
 
-### Requirement: Repeatable backend validation
-The project SHALL provide non-interactive commands that run Python linting and automated backend tests against an explicitly designated PostgreSQL test database.
+#### Scenario: Signing credentials are absent
+- **WHEN** the signing-mode test runs in its sanitized environment
+- **THEN** it verifies that the signed command stops at preflight before building or packaging and does not access real signing credentials
 
-#### Scenario: Contributor validates the backend
-- **WHEN** a PostgreSQL test database is available, its connection URL is supplied, and the contributor invokes the documented backend validation commands
-- **THEN** database migrations, Python linting, and automated tests each terminate with a success or failure status
+### Requirement: Independent selective exporter validation
+The project SHALL maintain an independent Python project and committed `uv.lock` in `desktop/legacy-export/`. Exporter validation SHALL NOT require the legacy application, root Python dependencies, PostgreSQL, Docker, a source DSN, or real library data.
 
-#### Scenario: Backend API regression occurs
-- **WHEN** covered health, authentication, or catalog API behavior regresses
-- **THEN** at least one backend automated test fails
+#### Scenario: Contributor validates the exporter
+- **WHEN** a contributor runs `uv sync --locked` followed by `uv run --no-sync python -m unittest discover -s . -p "test_*.py" -v` from `desktop/legacy-export/`
+- **THEN** dependencies are installed from the exporter lockfile and fictional in-memory exporter tests report a success or failure status
 
-### Requirement: Migrated database integration tests
-Backend integration tests SHALL exercise the FastAPI application against a dedicated PostgreSQL schema created by applying the project's Alembic migration chain and SHALL isolate persisted state between tests.
-
-#### Scenario: Integration suite starts with an empty test database
-- **WHEN** the migration chain and backend integration tests run against an empty PostgreSQL test database
-- **THEN** the schema is created successfully and the tests execute against that migrated schema
-
-#### Scenario: Tests mutate persistent state
-- **WHEN** one integration test creates or changes database records
-- **THEN** later tests do not observe that test's persisted state unless they create equivalent fixtures themselves
-
-#### Scenario: Non-test database is configured
-- **WHEN** the integration suite is invoked without an explicitly designated test database
-- **THEN** the suite refuses to perform destructive database isolation operations
+#### Scenario: Export safety behavior regresses
+- **WHEN** covered schema/revision refusal, credential exclusion, serialization, bounds, reference checks, or no-overwrite publication behavior regresses
+- **THEN** at least one exporter test fails without connecting to a database
 
 ### Requirement: Pull-request continuous integration
-The repository SHALL automatically run independent frontend and backend validation jobs on GitHub-hosted runners for pull requests and pushes to the main branch.
+The repository SHALL automatically run independent desktop and exporter validation jobs on GitHub-hosted runners for pull requests and pushes to `main`. The desktop job SHALL run on Windows.
 
 #### Scenario: Pull request updates the application
 - **WHEN** a pull request is opened or updated
-- **THEN** GitHub Actions runs both frontend and backend validation and reports each job's result on the revision
+- **THEN** GitHub Actions runs the desktop build and headless checks on Windows and the standalone exporter tests in a separate job
 
 #### Scenario: Change reaches main
-- **WHEN** a revision is pushed to the main branch
-- **THEN** GitHub Actions runs both frontend and backend validation for that revision
+- **WHEN** a revision is pushed to `main`
+- **THEN** GitHub Actions runs both validation jobs for that revision
 
 #### Scenario: One validation area fails
-- **WHEN** either frontend or backend validation fails
-- **THEN** the workflow reports a failed result without concealing the other job's independently reported result
+- **WHEN** either desktop or exporter validation fails
+- **THEN** the workflow reports failure without suppressing the other job's independently reported result
 
 ### Requirement: Reproducible and least-privilege CI execution
-Continuous integration SHALL install dependencies from committed lockfiles, use runtime versions aligned with the application's container configuration, avoid application secrets, and grant only repository read permission unless an additional permission is required for validation.
+Continuous integration SHALL install dependencies from the corresponding committed lockfiles, use explicit supported runtime versions, avoid application and signing secrets, and grant only read-only repository contents permission.
 
 #### Scenario: CI installs project dependencies
 - **WHEN** either validation job installs dependencies
-- **THEN** it uses the corresponding committed lockfile and fails rather than silently changing the locked dependency resolution
+- **THEN** it uses `npm ci` in `desktop/` or `uv sync --locked` in `desktop/legacy-export/` and fails rather than silently updating dependency resolution
 
 #### Scenario: CI runs untrusted pull-request code
 - **WHEN** validation runs for a pull request
-- **THEN** the jobs receive no application credentials and have read-only repository contents permission
+- **THEN** jobs receive no application, database, or signing credentials and have read-only repository contents permission
 
-### Requirement: Release publishing remains independent
-The pull-request validation workflow SHALL NOT publish container images or packages, and the existing version-tag publication workflow SHALL remain separately triggered.
+### Requirement: No automated publication
+Repository workflows SHALL NOT publish container images, packages, installers, or releases. The obsolete version-tag Docker publishing workflow SHALL be removed.
 
-#### Scenario: Pull-request validation succeeds
-- **WHEN** all continuous-integration jobs pass for a pull request
-- **THEN** no MiniBiblio container image is published as a consequence of that validation run
+#### Scenario: Validation succeeds
+- **WHEN** all continuous-integration jobs pass
+- **THEN** no MiniBiblio artifact is published, signed, or packaged as a consequence
+
+#### Scenario: Version tag is pushed
+- **WHEN** a version tag is pushed
+- **THEN** no Docker publication workflow runs
+
+### Requirement: Preview acceptance limits remain explicit
+Passing CI SHALL NOT establish release readiness or replace manual GUI, installer, signed-build, offline Windows, or recovery acceptance.
+
+#### Scenario: Headless checks pass
+- **WHEN** the desktop build, headless checks, and exporter fixtures pass
+- **THEN** clean Windows installation/upgrade, authorized signing, broader legacy-data reconciliation, and recovery acceptance remain separately required
+
+### Requirement: Active dependency update scope
+Dependabot SHALL target the desktop npm project, the standalone exporter uv project, and GitHub Actions, rather than obsolete root web/backend or Docker dependencies.
+
+#### Scenario: Scheduled dependency checks run
+- **WHEN** Dependabot performs its weekly checks
+- **THEN** it checks `/desktop` with the npm ecosystem, `/desktop/legacy-export` with the uv ecosystem, and repository workflows with the GitHub Actions ecosystem

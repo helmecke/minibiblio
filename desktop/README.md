@@ -1,12 +1,17 @@
 # minibiblio desktop development preview
 
-This is a **development preview, not a production release**. It lives alongside
-the unchanged legacy application. Do not enter real patron or catalog data
-during testing. A fresh preview seeds fictional books, patrons, active loans and
-a historical loan. A selective legacy export/import path, catalog and patron
+This is the **Windows-first development preview, not a production release**.
+The legacy Next.js + FastAPI source and runtime tooling are retired from this
+checkout; Git history preserves them as history, not current setup instructions.
+Retirement does not authorize changing an existing installation or its data.
+Do not enter real patron or catalog data
+during testing. A fresh normal preview starts with an empty library; isolated
+test profiles seed fictional books, patrons and loans. A selective legacy export/import path, catalog and patron
 management, CSV preview, reports and settings are available for evaluation.
 The selective exporter and its sensitive-data precautions are documented in
-`legacy-export/README.md`.
+`legacy-export/README.md`. That independent Python tool reads an authorized
+offline PostgreSQL copy without the retired API or migration runner. Desktop
+development and normal operation need no Python, PostgreSQL, Docker, or web API.
 
 The Electron main process owns SQLite (`node:sqlite` bundled with Electron).
 The renderer is sandboxed and uses a narrow typed preload interface; production
@@ -42,6 +47,12 @@ npm run build
 npm run desktop
 ```
 
+The root `package.json` also forwards `dev`, `desktop`, `build`, and `test` to
+desktop scripts. To use those shortcuts from the repository root, install
+dependencies with `npm ci --prefix desktop` first. Root `npm test` runs only
+initialization, legacy-import validation, and signing-mode checks; it does not
+replace the Electron, browser, packaging, or clean-VM acceptance checks below.
+
 For browser UI work (synthetic in-memory data, reset on reload):
 
 ```powershell
@@ -56,6 +67,7 @@ Open `http://127.0.0.1:5173/`. In a second terminal:
 cd desktop
 npm run test:browser
 npm run test:desktop
+npm run test:initialization
 node tests/parity-ui.mjs
 node tests/legacy-validation.mjs
 node tests/validation-ui.mjs
@@ -87,8 +99,8 @@ npm run test:migrated
 
 The export/import supports only the legacy merged schema revision documented
 in `legacy-export/README.md`. Unknown custom setting keys are deliberately
-excluded because the legacy generic settings endpoint can store arbitrary
-secrets. CSV duplicate handling supports skip and update; the legacy UI's
+excluded because the historical legacy generic settings endpoint could store
+arbitrary secrets. CSV duplicate handling supports skip and update; the historical legacy UI's
 create-duplicate mode conflicts with the database's unique catalog IDs and is
 not offered. Known validation categories are localized; unexpected errors show
 a generic localized message rather than raw backend details. The bounded
@@ -102,12 +114,15 @@ signing variables and never claims the resulting installer is signed.
 ```powershell
 cd desktop
 npm run package:win
-npx electron-builder --win nsis --x64 -c.extraMetadata.version=0.1.0 -c.win.signAndEditExecutable=false -c.win.forceCodeSigning=false
+$env:MINIBIBLIO_OLD_SETUP = 'C:\path\to\genuine-schema-v2-0.1.0-installer.exe'
+$env:MINIBIBLIO_NEW_SETUP = 'C:\path\to\minibiblio Circulation Preview Setup 0.2.0.exe'
 npm run test:installed
 ```
 
-Version 0.1.0 contains schema version 2; 0.2.0 adds `condition_notes` in schema
-version 3. The test installs 0.1.0 into a unique temp directory, checks out a
+The old installer must be a genuine prior build with schema version 2; simply
+changing the version metadata on the current source does not recreate that build.
+Version 0.2.0 adds `condition_notes` in schema version 3. The test installs the
+old build into a unique temp directory, checks out a
 fictional book, upgrades to 0.2.0, verifies the migration, safety backup and
 retained loan, then uninstalls its own test installation. It does not prove
 signing or operation on a clean VM. Artifacts are in `release/`, ignored by Git.
@@ -175,7 +190,8 @@ so no signed artifact or signature claim is included here.
 - Recheck backup/restore and schema-upgrade behavior on a clean Windows 11 x64
   VM, including ACLs and abrupt power/process interruption. The process-kill
   checkpoints tested locally do not prove hardware power-loss recovery.
-- The dependency audit uses npm overrides for `tar@8.1.2` and
-  `minimatch@11.0.10`; `npm audit` is clean on this lockfile. Rebuild and test
+- The dependency audit uses npm overrides for `tar` and
+  `minimatch` (see `package.json` for current ranges). A previously clean audit
+  is not a lasting security guarantee; rerun `npm audit`. Rebuild and test
   the Windows installer after dependency changes. `npm audit --omit=dev` does
   not assess Electron itself because it is a build dependency.

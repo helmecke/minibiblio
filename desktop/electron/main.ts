@@ -71,7 +71,7 @@ else {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     const path = app.getPath("userData");
     mkdirSync(path, { recursive: true });
-    database = new LibraryDatabase(join(path, "fictional-library.sqlite"), testDir ? checkpointForTests : undefined);
+    database = new LibraryDatabase(join(path, "fictional-library.sqlite"), testDir ? checkpointForTests : undefined, Boolean(testDir));
     window = new BrowserWindow({
       width: 1440, height: 900, show: true,
       webPreferences: { preload: join(__dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false }

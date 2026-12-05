@@ -15,6 +15,7 @@
     "test:backup": "node tests/backup-restore-ui.mjs",
     "test:crash-recovery": "node tests/crash-recovery.mjs",
     "test:legacy": "node tests/legacy-validation.mjs",
+    "test:initialization": "node tests/database-initialization.mjs",
     "test:migrated": "node tests/migrated.mjs",
     "test:installed": "node tests/installed.mjs",
     "package:win": "npm run package:win:unsigned",

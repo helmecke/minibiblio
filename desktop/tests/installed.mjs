@@ -9,13 +9,13 @@ import { readdir } from "node:fs/promises";
 
 // NSIS registers a per-user uninstall entry. Never overwrite another install.
 const existing = execFileSync("powershell.exe", ["-NoProfile", "-Command",
-  "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'minibiblio Circulation Preview*' } | Measure-Object).Count"], { encoding: "utf8" }).trim();
+  "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'minibiblio Circulation Preview*' } | Measure-Object).Count"], { encoding: "utf8" }).trim();
 if (existing !== "0") throw new Error("An existing preview installation is registered; refusing to replace it.");
 const dir = await mkdtemp(join(tmpdir(), "minibiblio-install-test-"));
 const installDir = join(dir, "app");
 const dataDir = await mkdtemp(join(tmpdir(), "minibiblio-test-"));
-const oldSetup = resolve("release/minibiblio Circulation Preview Setup 0.1.0.exe");
-const newSetup = resolve("release/minibiblio Circulation Preview Setup 0.2.0.exe");
+const oldSetup = resolve(process.env.MINIBIBLIO_OLD_SETUP || "release/minibiblio Circulation Preview Setup 0.1.0.exe");
+const newSetup = resolve(process.env.MINIBIBLIO_NEW_SETUP || "release/minibiblio Circulation Preview Setup 0.2.0.exe");
 async function install(setup) {
   const code = await new Promise((ok, fail) => {
     const child = spawn(setup, ["/S", `/D=${installDir}`], { windowsHide: true });

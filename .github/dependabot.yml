@@ -1,11 +1,11 @@
 # Dependabot configuration for MiniBiblio
-# Checks for dependency updates weekly across Python, npm, and Docker
+# Checks the desktop, standalone exporter, and GitHub Actions weekly.
 
 version: 2
 updates:
-  # Python dependencies (uv/pip)
-  - package-ecosystem: "pip"
-    directory: "/"
+  # Standalone exporter dependencies (pyproject.toml and uv.lock)
+  - package-ecosystem: "uv"
+    directory: "/desktop/legacy-export"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -19,9 +19,9 @@ updates:
       prefix-development: "chore(deps-dev)"
       include: "scope"
 
-  # npm dependencies
+  # Desktop npm dependencies
   - package-ecosystem: "npm"
-    directory: "/"
+    directory: "/desktop"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -36,27 +36,10 @@ updates:
       include: "scope"
     # Ignore major version updates for stability
     ignore:
-      - dependency-name: "next"
-        update-types: ["version-update:semver-major"]
       - dependency-name: "react"
         update-types: ["version-update:semver-major"]
       - dependency-name: "react-dom"
         update-types: ["version-update:semver-major"]
-
-  # Docker base images
-  - package-ecosystem: "docker"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-    open-pull-requests-limit: 3
-    labels:
-      - "dependencies"
-      - "docker"
-    commit-message:
-      prefix: "chore(docker)"
-      include: "scope"
 
   # GitHub Actions
   - package-ecosystem: "github-actions"
