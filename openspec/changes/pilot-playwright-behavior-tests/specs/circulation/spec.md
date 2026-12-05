@@ -10,7 +10,7 @@ Defines the visible association between a borrowed library copy and its borrower
 The desktop application SHALL show the borrower associated with an available copy after a successful checkout and retain that loan when the same library is reopened.
 
 #### Scenario: Checkout an available copy and reopen the library
-- **GIVEN** a fictional borrower and an available fictional copy in a disposable library
+- **GIVEN** a borrower and an available copy in the library
 - **WHEN** a staff member selects the copy and borrower and confirms the checkout
 - **THEN** the copy is shown as checked out to that borrower
 - **WHEN** the application is closed and reopened on the same library
