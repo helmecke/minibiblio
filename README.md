@@ -1,135 +1,95 @@
 # MiniBiblio
 
-![GitHub release (latest by date)](https://img.shields.io/github/v/release/helmecke/minibiblio?label=version)
-![Docker Pulls](https://img.shields.io/badge/docker-ghcr.io-blue)
-![License](https://img.shields.io/github/license/helmecke/minibiblio)
+MiniBiblio is a **Windows-first desktop development preview** for library
+management. Develop and test the Electron + React + SQLite app in
+[`desktop/`](desktop/README.md).
 
-A comprehensive library management system for small libraries.
+The legacy Next.js + FastAPI application and its runtime, deployment, and
+database-migration tooling are retired from this checkout. Git history retains
+the historical source; the standalone selective exporter remains in
+[`desktop/legacy-export/`](desktop/legacy-export/README.md).
 
-## Quick Start
+**The desktop app is not a production release or an approved replacement for a
+live installation. Use fictional data only during preview testing.**
 
-### Using Pre-built Images (Recommended)
+## Start the Windows desktop preview
 
-1. **Download the deployment files**:
-   ```bash
-   wget https://raw.githubusercontent.com/helmecke/minibiblio/main/docker-compose.prod.yml
-   wget https://raw.githubusercontent.com/helmecke/minibiblio/main/.env.production
-   ```
+Prerequisites: Windows, Node.js 24+ and npm. From the repository root in PowerShell:
 
-2. **Configure environment**:
-   ```bash
-   cp .env.production .env
-   # Edit .env with your credentials
-   ```
-
-3. **Start MiniBiblio**:
-   ```bash
-   docker-compose -f docker-compose.prod.yml up -d
-   ```
-
-4. **Access the application**:
-   - Web Interface: http://localhost:3000
-   - Default credentials: admin / (see .env for ADMIN_PASSWORD)
-
-### Building from Source
-
-See [DEPLOYMENT.md](DEPLOYMENT.md) for detailed build instructions.
-
-## Introduction
-
-This is a hybrid Next.js + Python app that uses a fullstack Next.js application and FastAPI as another API backend. One great use case of this is to write Next.js apps that use Python AI libraries on the backend.
-
-## How It Works
-
-The Python/FastAPI server is mapped into to Next.js app under `/api/py/`(easily changeable) and the NextJS is mapped to `/api/`.
-
-This is implemented using [`next.config.js` rewrites](https://github.com/digitros/nextjs-fastapi/blob/main/next.config.js) to map any request to `/api/py/:path*` to the FastAPI API, which is hosted in the `/api` folder.
-
-On localhost, the rewrite will be made to the `127.0.0.1:8000` port, which is where the FastAPI server is running.
-
-In production, the FastAPI server is hosted as [Python serverless functions](https://vercel.com/docs/concepts/functions/serverless-functions/runtimes/python) on Vercel.
-
-## Demo
-
-<https://nextjs-fastapi-starter.vercel.app/>
-
-## Deploy Your Own
-
-You can clone & deploy it to Vercel with one click:
-
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fpsycho-baller%2Fnextjs-and-fastapi-backend%2Ftree%2Fmain)
-
-## Developing Locally
-
-You can clone & create this repo with the following command
-
-```bash
-npx create-next-app nextjs-fastapi --example "https://github.com/psycho-baller/nextjs-and-fastapi-backend"
+```powershell
+cd desktop
+npm ci
+npm run desktop
 ```
 
-## Getting Started
+`npm run desktop` builds and launches Electron. This path does not require the
+legacy web servers, Python, PostgreSQL, or Docker.
 
-First, install the dependencies:
+For browser-only UI work, run `npm run dev` from `desktop/` and open
+<http://127.0.0.1:5173/>. The browser uses synthetic in-memory data that resets on
+reload; it does not exercise Electron persistence.
 
-```bash
-npm install
-# or
-yarn
-# or
-pnpm install
-```
+Read [`desktop/README.md`](desktop/README.md) for the architecture, validation
+commands, local packaging experiments, and signed Windows acceptance procedure.
+`desktop/` owns the package manifest and lockfile for the app. Alternatively,
+from the repository root, first run `npm ci --prefix desktop`; root `npm run dev`,
+`npm run desktop`, `npm run build`, and `npm test` forward to desktop scripts.
+Root `npm test` runs initialization, legacy-import validation, and signing-mode
+checks, not the full Electron or clean-VM acceptance suite.
 
-Install [uv](https://docs.astral.sh/uv/) for Python dependency management:
+## Current desktop state
 
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
+The preview includes catalog and patron management, checkout and return,
+CSV preview, reports, settings, selective legacy import, and selected-path SQLite
+backup/restore. Normal fresh profiles start empty; fictional seed data is enabled
+only for isolated `MINIBIBLIO_TEST_DIR` test profiles.
+Electron's main process owns SQLite; the sandboxed renderer uses a typed preload
+interface. See the [bounded parity review](desktop/PARITY_REVIEW.md) for workflow
+and accessibility scope.
 
-Then, run the development server:
+Normal manual preview data lives in
+`%APPDATA%\minibiblio-circulation-preview\fictional-library.sqlite`, separate from
+the legacy database. Tests use disposable `minibiblio-test-*` directories.
+Never point tests at a real library or reuse a live database as a test fixture.
+Automatic local safety copies and transactional writes are not a complete
+recovery strategy.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-```
+### Release blockers
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- Broader legacy datasets and revisions still need validation and staff
+  reconciliation before cutover. The selective exporter currently accepts only
+  merged Alembic revision `a55cdc127c38`.
+- An authorized signing identity and clean Windows 11 x64 VM acceptance evidence
+  are still required: signed install and launch, publisher/signature checks,
+  version/schema upgrade, and offline operation. No trusted signer or signed
+  artifact is supplied by this repository.
+- Backup/restore, ACLs, schema upgrades, and abrupt interruption need clean-VM
+  checks. Local process-kill tests do not establish hardware power-loss recovery.
+- Dependency changes require a rebuilt and retested Windows installer.
+  `npm audit --omit=dev` does not assess Electron, which is a build dependency.
 
-The FastApi server will be running on [http://127.0.0.1:8000](http://127.0.0.1:8000) – feel free to change the port in `package.json` (you'll also need to update it in `next.config.js`).
+`npm run package:win` in `desktop/` produces an **unsigned local experiment**,
+not a distribution release. Follow the
+[desktop release and acceptance guidance](desktop/README.md#outstanding-release-and-acceptance-work)
+before making release claims.
 
-## Validation
+## Legacy retirement and selective exporter
 
-Install and validate the frontend from its lockfile:
+Source retirement is not production cutover approval. Existing legacy
+installations and their data remain separate; this change does not authorize
+modifying, uninstalling, or restoring a live system. Historical web-development
+and deployment instructions in Git history are not current setup instructions.
 
-```bash
-npm ci --legacy-peer-deps
-npm run lint
-npm run typecheck
-npm run test:ci
-npm run build
-```
+For selective migration evaluation, read
+[`desktop/legacy-export/README.md`](desktop/legacy-export/README.md) first.
+The exporter requires an explicitly authorized **offline PostgreSQL copy** and
+an explicit DSN; it does not migrate or restore the source. Keep credentials out
+of command history, logs, screenshots, and committed files. Exports contain
+personal data, are not encrypted or anonymized, and require private storage.
+Full SQL backups are not selective imports; treat dumps as executable, untrusted
+input.
 
-Backend integration tests require an explicitly designated PostgreSQL test database.
-The test database name must contain `test`; pytest refuses to start otherwise because
-the isolation fixture truncates application tables between tests. The `db_test` Compose
-service provides a suitable local database:
-
-```bash
-docker compose up -d db_test
-uv sync --frozen --dev
-DATABASE_URL="postgresql+asyncpg://postgres:password@localhost:5433/testdatabase" uv run alembic upgrade head
-uv run ruff check .
-TEST_DATABASE_URL="postgresql+asyncpg://postgres:password@localhost:5433/testdatabase" uv run pytest
-```
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-- [FastAPI Documentation](https://fastapi.tiangolo.com/) - learn about FastAPI features and API.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js/) - your feedback and contributions are welcome!
+Python and PostgreSQL are needed only for selective export from an authorized
+offline copy, not for desktop development or normal desktop operation. Follow
+the exporter's own dependency and schema instructions; it does not depend on
+the retired API or migration runner.

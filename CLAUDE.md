@@ -2,40 +2,85 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-**When starting work on a Next.js project, ALWAYS call the `init` tool from
-next-devtools-mcp FIRST to set up proper context and establish documentation
-requirements. Do this automatically without being asked.**
+## Primary entrypoint: Windows desktop preview
 
-## Build and Development Commands
+Start with `desktop/README.md` for desktop development, tests, packaging, or
+release verification. The developer path is the Windows-first Electron
+preview. It is **not production-ready**; use fictional
+data only and keep the legacy installation separate.
 
-```bash
-npm run dev          # Run both Next.js and FastAPI servers concurrently
-npm run next-dev     # Run only Next.js (port 3000)
-npm run fastapi-dev  # Run only FastAPI (port 8000)
-npm run build        # Production build
-npm run lint         # Run ESLint
+From the repository root in PowerShell, with Node.js 24+ and npm:
 
-# Python (uv)
-uv sync              # Sync Python dependencies
-uv add <package>     # Add Python dependency
-uv run <command>     # Run command in venv
+```powershell
+cd desktop
+npm ci
+npm run desktop
 ```
 
-## Architecture
+This builds and launches Electron without the legacy servers, Python, PostgreSQL,
+or Docker. `npm run dev` inside `desktop/` runs the browser UI with synthetic
+in-memory data; it does not validate the Electron bridge or SQLite persistence.
+Use `desktop/package.json` and `desktop/README.md` for desktop validation commands.
+Run desktop npm commands from `desktop/`, which owns its manifest and lockfile.
+Root `dev`, `desktop`, `build`, and `test` scripts also forward to desktop;
+install dependencies with `npm ci --prefix desktop` first. Root `npm test` runs
+only initialization, legacy-import validation, and signing-mode checks, not the
+full Electron or clean-VM acceptance suite.
 
-This is a hybrid Next.js + FastAPI application with two API backends:
+### Current state and release limits
 
-- **Next.js API routes** (`/api/*`) - TypeScript handlers in `app/api/`
-- **FastAPI Python backend** (`/api/python/*`) - Python handlers in `api/index.py`
+The preview has catalog/patron management, circulation, CSV preview, reports,
+settings, selective legacy import, and SQLite backup/restore. The Electron main
+process owns the database; the sandboxed renderer uses a narrow typed preload
+interface. Read `desktop/PARITY_REVIEW.md` before claiming workflow parity.
 
-The FastAPI server is proxied through Next.js via rewrites in `next.config.js`. In development, requests to `/api/python/*` are forwarded to `http://127.0.0.1:8000`. FastAPI docs are available at `/api/python/docs` or `/docs`.
+Release remains blocked on broader legacy-data validation and staff
+reconciliation, authorized signed Windows builds and clean Windows 11 x64
+install/upgrade/offline acceptance, and clean-VM recovery/ACL/interruption checks.
+Local process-kill tests do not prove hardware power-loss recovery.
+`desktop/README.md` is the detailed acceptance reference. `package:win` is an
+unsigned local packaging experiment, not a distributable release; the separate
+signed command requires protected signing credentials. Never commit or print
+credentials or claim an artifact is signed without verification.
+
+### Source and operational safety
+
+- The legacy Next.js + FastAPI source, runtime, deployment, and migration tooling
+  are retired from this checkout; Git history preserves the historical source.
+  Source retirement does not authorize changes to an existing installation or
+  its data and does not establish desktop production readiness.
+- Manual desktop preview uses
+  `%APPDATA%\minibiblio-circulation-preview\fictional-library.sqlite`.
+  Normal fresh profiles start empty. Fictional seeding is enabled only for
+  isolated `MINIBIBLIO_TEST_DIR` profiles in disposable `minibiblio-test-*`
+  directories; never target real data.
+- For export/import work, read `desktop/legacy-export/README.md` first. The
+  selective exporter accepts only merged revision `a55cdc127c38` and requires an
+  explicitly authorized offline PostgreSQL copy. Keep DSNs secret and exported
+  personal data in private storage; exports are neither encrypted nor anonymized.
+- Historical SQL restore scripts can drop/recreate their target database. Treat dumps
+  as executable, untrusted input and restore only into an authorized isolated
+  disposable instance, never a live installation.
+- Use only explicitly authorized disposable offline PostgreSQL copies for
+  exporter integration checks; never reuse a production connection.
+- Report the exact validation performed and outstanding acceptance gaps. Local
+  backups and passing development tests do not establish release readiness.
+
+## Retired legacy application
+
+Historical web setup and deployment instructions in Git history are not current
+development instructions. The desktop app needs no Python, PostgreSQL, Docker,
+or web API. For selective export, use the independent dependency and schema
+contract in `desktop/legacy-export/README.md`; the exporter must remain independent
+of the retired API and migration runner.
 
 ## Key Paths
 
-- `app/` - Next.js App Router (pages, layouts, API routes)
-- `api/` - FastAPI Python backend
-- `pyproject.toml` - Python dependencies (managed by uv)
-- `@/*` - TypeScript path alias for project root imports
+- `desktop/` - Electron + React + SQLite development preview; separate npm lockfile
+- `desktop/legacy-export/` - Standalone selective exporter and safety contract
+- `desktop/electron/` - Main-process persistence and typed preload bridge
+- `desktop/src/` - Desktop renderer
+- `desktop/tests/` - Fictional-data browser, Electron, and packaging checks
 
 # Context7 MCP Server
 

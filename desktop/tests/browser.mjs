@@ -28,6 +28,7 @@ try {
   await page.getByRole("dialog").waitFor();
   await tabTo(".dialog label:first-of-type select");
   await page.keyboard.press("ArrowDown");
+  await page.waitForFunction(() => document.querySelector(".dialog label:first-of-type select")?.value === "p2");
   assert.equal(await page.getByLabel("Person").inputValue(), "p2");
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "hidden" });

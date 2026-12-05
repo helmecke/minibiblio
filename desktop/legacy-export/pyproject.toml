@@ -1,0 +1,11 @@
+[project]
+name = "minibiblio-legacy-export"
+version = "1.0.0"
+description = "Standalone selective export from an authorized offline legacy PostgreSQL copy"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "asyncpg==0.31.0",
+]
+
+[tool.uv]
+package = false
