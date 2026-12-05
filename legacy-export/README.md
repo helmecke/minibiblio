@@ -27,12 +27,12 @@ Requirements: Windows x64, [uv](https://docs.astral.sh/uv/getting-started/instal
 and Python 3.13 (uv can install it). The dedicated `pyproject.toml` and `uv.lock`
 pin `asyncpg==0.31.0` and its distribution hashes. No root Python project, npm,
 legacy server, SQLAlchemy, Alembic, or Docker is used.
-The entire `desktop/legacy-export` directory can be copied to another location.
+The entire `legacy-export` directory can be copied to another location.
 
 From the repository root in PowerShell:
 
 ```powershell
-cd desktop\legacy-export
+cd legacy-export
 uv python install 3.13
 uv sync --locked
 uv run --locked --offline python -m unittest discover -s . -p "test_*.py" -v
@@ -240,7 +240,7 @@ row values). Successful output reports no personal values or connection metadata
 
 ## Verification scope
 
-To repeat the independence check, run this from `desktop/legacy-export` in
+To repeat the independence check, run this from `legacy-export` in
 PowerShell. It copies only the standalone project files into a new directory,
 not any legacy source or existing virtual environment, then installs from the
 lockfile and runs offline. It leaves the fictional test directory for inspection.

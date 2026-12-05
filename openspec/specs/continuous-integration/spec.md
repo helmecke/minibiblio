@@ -6,10 +6,10 @@ Defines repeatable automated validation for the Windows desktop preview and its 
 ## Requirements
 
 ### Requirement: Repeatable Windows desktop validation
-The project SHALL provide non-interactive commands in `desktop/` that build the renderer and Electron main/preload bundles, check TypeScript, validate fictional legacy exports, verify database initialization, and verify that signed packaging fails closed without signing credentials.
+The project SHALL provide non-interactive commands in the repository root that build the renderer and Electron main/preload bundles, check TypeScript, validate fictional legacy exports, verify database initialization, and verify that signed packaging fails closed without signing credentials.
 
 #### Scenario: Contributor validates the desktop
-- **WHEN** a contributor installs `desktop/package-lock.json` dependencies with `npm ci`
+- **WHEN** a contributor installs `package-lock.json` dependencies with `npm ci`
 - **THEN** `npm run build`, `npm run test:legacy`, `npm run test:initialization`, and `npm run test:signing-mode` each terminate with a success or failure status
 
 #### Scenario: Database initialization regresses
@@ -21,10 +21,10 @@ The project SHALL provide non-interactive commands in `desktop/` that build the 
 - **THEN** it verifies that the signed command stops at preflight before building or packaging and does not access real signing credentials
 
 ### Requirement: Independent selective exporter validation
-The project SHALL maintain an independent Python project and committed `uv.lock` in `desktop/legacy-export/`. Exporter validation SHALL NOT require the legacy application, root Python dependencies, PostgreSQL, Docker, a source DSN, or real library data.
+The project SHALL maintain an independent Python project and committed `uv.lock` in `legacy-export/`. Exporter validation SHALL NOT require the legacy application, root Python dependencies, PostgreSQL, Docker, a source DSN, or real library data.
 
 #### Scenario: Contributor validates the exporter
-- **WHEN** a contributor runs `uv sync --locked` followed by `uv run --no-sync python -m unittest discover -s . -p "test_*.py" -v` from `desktop/legacy-export/`
+- **WHEN** a contributor runs `uv sync --locked` followed by `uv run --no-sync python -m unittest discover -s . -p "test_*.py" -v` from `legacy-export/`
 - **THEN** dependencies are installed from the exporter lockfile and fictional in-memory exporter tests report a success or failure status
 
 #### Scenario: Export safety behavior regresses
@@ -51,7 +51,7 @@ Continuous integration SHALL install dependencies from the corresponding committ
 
 #### Scenario: CI installs project dependencies
 - **WHEN** either validation job installs dependencies
-- **THEN** it uses `npm ci` in `desktop/` or `uv sync --locked` in `desktop/legacy-export/` and fails rather than silently updating dependency resolution
+- **THEN** it uses `npm ci` in the repository root or `uv sync --locked` in `legacy-export/` and fails rather than silently updating dependency resolution
 
 #### Scenario: CI runs untrusted pull-request code
 - **WHEN** validation runs for a pull request
@@ -80,4 +80,4 @@ Dependabot SHALL target the desktop npm project, the standalone exporter uv proj
 
 #### Scenario: Scheduled dependency checks run
 - **WHEN** Dependabot performs its weekly checks
-- **THEN** it checks `/desktop` with the npm ecosystem, `/desktop/legacy-export` with the uv ecosystem, and repository workflows with the GitHub Actions ecosystem
+- **THEN** it checks `/` with the npm ecosystem, `/legacy-export` with the uv ecosystem, and repository workflows with the GitHub Actions ecosystem

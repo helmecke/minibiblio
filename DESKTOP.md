@@ -42,22 +42,18 @@ real library or backup.
 From the repository root in PowerShell, with Node.js 24+ and npm installed:
 
 ```powershell
-cd desktop
 npm ci
 npm run build
 npm run desktop
 ```
 
-The root `package.json` also forwards `dev`, `desktop`, `build`, and `test` to
-desktop scripts. To use those shortcuts from the repository root, install
-dependencies with `npm ci --prefix desktop` first. Root `npm test` runs only
+Root `npm test` runs only
 initialization, legacy-import validation, and signing-mode checks; it does not
 replace the Electron, browser, packaging, or clean-VM acceptance checks below.
 
 For browser UI work (synthetic in-memory data, reset on reload):
 
 ```powershell
-cd desktop
 npm ci
 npm run dev
 ```
@@ -65,7 +61,6 @@ npm run dev
 Open `http://127.0.0.1:5173/`. In a second terminal:
 
 ```powershell
-cd desktop
 npm run test:browser
 npm run test:desktop
 npm run test:initialization
@@ -115,7 +110,6 @@ For an **unsigned local build**, not release distribution:
 signing variables and never claims the resulting installer is signed.
 
 ```powershell
-cd desktop
 npm run package:win
 npm run test:installer-safety
 ```
@@ -140,7 +134,6 @@ and `win.signAndEditExecutable=true`, so a missing or invalid signature fails
 the package build.
 
 ```powershell
-cd desktop
 npm run test:signing-mode
 npm run package:win:signed
 ```

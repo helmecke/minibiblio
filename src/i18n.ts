@@ -48,6 +48,7 @@ const en: Record<string, string> = {
   "STATUS": "STATUS",
   "AUSGELIEHEN AN": "BORROWER",
   "MEDIEN-NR.": "ITEM NO.",
+  "Inventarnummer": "ITEM NO.",
   "Details": "Details",
   "ansehen": "view",
   "Keine passenden Medien gefunden. Versuche einen anderen Suchbegriff.": "No matching items. Try another search.",

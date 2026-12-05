@@ -1,10 +1,79 @@
 {
-  "name": "minibiblio",
+  "name": "minibiblio-circulation",
+  "productName": "MiniBiblio",
+  "version": "0.3.0",
   "private": true,
+  "type": "module",
+  "main": "dist-electron/main.cjs",
   "scripts": {
-    "dev": "npm --prefix desktop run dev",
-    "desktop": "npm --prefix desktop run desktop",
-    "build": "npm --prefix desktop run build",
-    "test": "npm --prefix desktop run test:initialization && npm --prefix desktop run test:legacy && npm --prefix desktop run test:signing-mode"
+    "test": "npm run test:initialization && npm run test:legacy && npm run test:signing-mode",
+    "dev": "vite --host 127.0.0.1 --strictPort",
+    "build": "tsc --noEmit && vite build && esbuild electron/main.ts electron/preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist-electron --out-extension:.js=.cjs",
+    "desktop": "npm run build && electron .",
+    "desktop:isolated": "npm run build && node scripts/desktop-isolated.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "test:desktop": "npm run build && node tests/desktop.mjs",
+    "test:parity": "node tests/parity-ui.mjs",
+    "test:backup": "node tests/backup-restore-ui.mjs",
+    "test:crash-recovery": "node tests/crash-recovery.mjs",
+    "test:legacy": "node tests/legacy-validation.mjs",
+    "test:initialization": "node tests/database-initialization.mjs",
+    "test:branding": "node tests/branding-ui.mjs",
+    "test:migrated": "node tests/migrated.mjs",
+    "test:installed": "node tests/installed.mjs",
+    "test:installer-safety": "node tests/installed.mjs --static",
+    "package:win": "npm run package:win:unsigned",
+    "package:win:unsigned": "npm run build && electron-builder --win nsis --x64 -c.win.signAndEditExecutable=false -c.win.forceCodeSigning=false",
+    "package:win:signed": "node scripts/require-windows-signing.mjs && npm run build && electron-builder --win nsis --x64 -c.win.signAndEditExecutable=true -c.win.forceCodeSigning=true",
+    "test:signing-mode": "node tests/signing-mode.mjs"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.0.0",
+    "esbuild": "^0.25.0",
+    "playwright": "^1.65.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
+  },
+  "overrides": {
+    "minimatch": "^11.0.10",
+    "tar": "^8.1.2"
+  },
+  "build": {
+    "appId": "org.minibiblio.desktop",
+    "productName": "MiniBiblio",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "executableName": "MiniBiblio"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "guid": "3ebaac74-b752-5c9f-8ddb-c298159cdb33",
+      "allowToChangeInstallationDirectory": false,
+      "allowElevation": false,
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "MiniBiblio",
+      "include": "build/installer.nsh"
+    }
   }
 }
