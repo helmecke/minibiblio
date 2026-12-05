@@ -4,7 +4,7 @@
 
 - [x] 1.1 Add a Playwright-version-compatible `@playwright/test` dev dependency and lockfile, a dedicated runner configuration limited to `tests/behavior`, and a separate `test:behavior` script that runs `npm run build` then that configuration; verify `npm ci` and `npx playwright test --config playwright.behavior.config.mjs --list` succeed without discovering standalone scripts.
 - [x] 1.2 Implement `tests/behavior/checkout.spec.mjs` as the explicitly mapped **checkout remains visible after reopening** test for `specs/circulation/spec.md` scenario **Checkout an available copy and reopen the library**. Use the disposable seeded profile, real Electron and scoped UI assertions described in the design; verify `npm run test:behavior` passes on Windows and reports exactly this scenario.
-- [ ] 1.3 Document in `DESKTOP.md` the mapping, Windows Node 24+ prerequisites, exact command `npm ci` followed by `npm run test:behavior`, disposable profile retention and the limits of the pilot; verify the documented commands run as written on Windows.
+- [x] 1.3 Document in `DESKTOP.md` the mapping, Windows Node 24+ prerequisites, exact command `npm ci` followed by `npm run test:behavior`, disposable profile retention and the limits of the pilot; verify the documented commands run as written on Windows.
 
 ## 2. Integration verification
 
