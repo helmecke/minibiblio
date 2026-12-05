@@ -8,6 +8,6 @@
 
 ## 2. Integration verification
 
-- [ ] 2.1 On Windows run `npm test` and `npm run test:desktop` and confirm their existing behavior still passes; inspect `package.json` and `.github/workflows` diffs to verify `npm test`, existing scripts, and hosted CI triggers/jobs were not changed.
+- [x] 2.1 On Windows run `npm test` and `npm run test:desktop` and confirm their existing behavior still passes; inspect `package.json` and `.github/workflows` diffs to verify `npm test`, existing scripts, and hosted CI triggers/jobs were not changed.
 - [ ] 2.2 Verify the pilot fails if either the post-checkout or post-reopen copy/borrower assertion is deliberately made false, then restore the assertion and rerun `npm run test:behavior` successfully; ensure no deliberate failure edits remain.
 - [ ] 2.3 Run `openspec validate pilot-playwright-behavior-tests --strict` and confirm the scenario-to-test mapping and all scope boundaries remain accurate.
