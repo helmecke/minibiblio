@@ -5,7 +5,7 @@ version: 2
 updates:
   # Standalone exporter dependencies (pyproject.toml and uv.lock)
   - package-ecosystem: "uv"
-    directory: "/desktop/legacy-export"
+    directory: "/legacy-export"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -21,7 +21,7 @@ updates:
 
   # Desktop npm dependencies
   - package-ecosystem: "npm"
-    directory: "/desktop"
+    directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"

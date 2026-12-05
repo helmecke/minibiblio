@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Primary entrypoint: Windows desktop preview
 
-Start with `desktop/README.md` for desktop development, tests, packaging, or
+Start with `DESKTOP.md` for desktop development, tests, packaging, or
 release verification. The developer path is the Windows-first Electron
 preview. It is **not production-ready**; use fictional
 data only and keep the legacy installation separate.
@@ -12,18 +12,15 @@ data only and keep the legacy installation separate.
 From the repository root in PowerShell, with Node.js 24+ and npm:
 
 ```powershell
-cd desktop
 npm ci
 npm run desktop
 ```
 
 This builds and launches Electron without the legacy servers, Python, PostgreSQL,
-or Docker. `npm run dev` inside `desktop/` runs the browser UI with synthetic
+or Docker. `npm run dev` runs the browser UI with synthetic
 in-memory data; it does not validate the Electron bridge or SQLite persistence.
-Use `desktop/package.json` and `desktop/README.md` for desktop validation commands.
-Run desktop npm commands from `desktop/`, which owns its manifest and lockfile.
-Root `dev`, `desktop`, `build`, and `test` scripts also forward to desktop;
-install dependencies with `npm ci --prefix desktop` first. Root `npm test` runs
+Use `package.json` and `DESKTOP.md` for desktop validation commands.
+Run npm commands from the repository root. Root `npm test` runs
 only initialization, legacy-import validation, and signing-mode checks, not the
 full Electron or clean-VM acceptance suite.
 
@@ -32,13 +29,13 @@ full Electron or clean-VM acceptance suite.
 The preview has catalog/patron management, circulation, CSV preview, reports,
 settings, selective legacy import, and SQLite backup/restore. The Electron main
 process owns the database; the sandboxed renderer uses a narrow typed preload
-interface. Read `desktop/PARITY_REVIEW.md` before claiming workflow parity.
+interface. Read `PARITY_REVIEW.md` before claiming workflow parity.
 
 Release remains blocked on broader legacy-data validation and staff
 reconciliation, authorized signed Windows builds and clean Windows 11 x64
 install/upgrade/offline acceptance, and clean-VM recovery/ACL/interruption checks.
 Local process-kill tests do not prove hardware power-loss recovery.
-`desktop/README.md` is the detailed acceptance reference. `package:win` is an
+`DESKTOP.md` is the detailed acceptance reference. `package:win` is an
 unsigned local packaging experiment, not a distributable release; the separate
 signed command requires protected signing credentials. Never commit or print
 credentials or claim an artifact is signed without verification.
@@ -54,7 +51,7 @@ credentials or claim an artifact is signed without verification.
   Normal fresh profiles start empty. Fictional seeding is enabled only for
   isolated `MINIBIBLIO_TEST_DIR` profiles in disposable `minibiblio-test-*`
   directories; never target real data.
-- For export/import work, read `desktop/legacy-export/README.md` first. The
+- For export/import work, read `legacy-export/README.md` first. The
   selective exporter accepts only merged revision `a55cdc127c38` and requires an
   explicitly authorized offline PostgreSQL copy. Keep DSNs secret and exported
   personal data in private storage; exports are neither encrypted nor anonymized.
@@ -71,16 +68,15 @@ credentials or claim an artifact is signed without verification.
 Historical web setup and deployment instructions in Git history are not current
 development instructions. The desktop app needs no Python, PostgreSQL, Docker,
 or web API. For selective export, use the independent dependency and schema
-contract in `desktop/legacy-export/README.md`; the exporter must remain independent
+contract in `legacy-export/README.md`; the exporter must remain independent
 of the retired API and migration runner.
 
 ## Key Paths
 
-- `desktop/` - Electron + React + SQLite development preview; separate npm lockfile
-- `desktop/legacy-export/` - Standalone selective exporter and safety contract
-- `desktop/electron/` - Main-process persistence and typed preload bridge
-- `desktop/src/` - Desktop renderer
-- `desktop/tests/` - Fictional-data browser, Electron, and packaging checks
+- `legacy-export/` - Standalone selective exporter and safety contract
+- `electron/` - Main-process persistence and typed preload bridge
+- `src/` - Desktop renderer
+- `tests/` - Fictional-data browser, Electron, and packaging checks
 
 # Context7 MCP Server
 
