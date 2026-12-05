@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// openspec/changes/pilot-playwright-behavior-tests/specs/circulation/spec.md
+// openspec/specs/circulation/spec.md
 // Scenario: Checkout an available copy and reopen the library
 test("checkout remains visible after reopening", async () => {
   const directory = await mkdtemp(join(tmpdir(), "minibiblio-test-"));

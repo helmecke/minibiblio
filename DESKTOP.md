@@ -93,7 +93,7 @@ The command builds the app and runs only
 `tests/behavior/checkout.spec.mjs`, whose test **checkout remains visible
 after reopening** traces to **Checkout an available copy and reopen the
 library** in
-`openspec/changes/pilot-playwright-behavior-tests/specs/circulation/spec.md`.
+`openspec/specs/circulation/spec.md`.
 It launches real Electron with a newly seeded fictional `minibiblio-test-*`
 profile, prints its path, and leaves it under the OS temp directory for
 inspection. It closes and reopens that same profile; never substitute a normal
