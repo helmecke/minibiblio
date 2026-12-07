@@ -15,17 +15,18 @@ try {
   await page.getByRole("button", { name: "English", exact: true }).click();
   await page.getByRole("button", { name: /Management/ }).click();
   const ui = page.locator(".parity");
-  await ui.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.locator(".management-overview").getByRole("button", { name: "Settings", exact: true }).click();
   await app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }); }, backupPath);
   await ui.getByRole("button", { name: "Create backup" }).click();
   await ui.getByText("Backup created.", { exact: true }).waitFor();
 
-  await ui.getByRole("button", { name: "Catalog", exact: true }).click();
-  await ui.getByRole("button", { name: "Add", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: /Catalog/ }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
   await ui.getByLabel("Title", { exact: true }).fill("Only in current database");
   await ui.getByRole("button", { name: "Save", exact: true }).click();
-  await ui.getByText("Only in current database", { exact: false }).first().waitFor();
-  await ui.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: /Only in current database/ }).first().waitFor();
+  await page.locator(".sidebar nav").getByRole("button", { name: /Management/ }).click();
+  await page.locator(".management-overview").getByRole("button", { name: "Settings", exact: true }).click();
   await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, backupPath);
 
   page.once("dialog", dialog => dialog.accept());
