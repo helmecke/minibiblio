@@ -3,7 +3,7 @@
 ## 1. Workspace shell
 
 - [x] 1.1 Replace the primary navigation with Catalog, Loans, Patrons, and Management, and move nested tool state into the main shell; verify active navigation and keyboard access in German and English.
-- [ ] 1.2 Remove the persistent inner sidebar and duplicate header while retaining full-width content and persistent shell scrolling; verify navigation and layout at narrow and tall content sizes.
+- [x] 1.2 Remove the persistent inner sidebar and duplicate header while retaining full-width content and persistent shell scrolling; verify navigation and layout at narrow and tall content sizes.
 
 ## 2. Everyday workspaces
 
