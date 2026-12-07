@@ -9,7 +9,7 @@
 
 - [x] 2.1 Integrate existing desktop catalog find, add, edit, and delete actions into Catalog, including editing the selected record and refreshing its details; extend Electron UI tests to check valid saves, confirmations, and linked-loan deletion restrictions.
 - [x] 2.2 Place existing desktop person search, add, edit, and delete actions directly in Patrons and refresh shared patron data; extend Electron UI tests for record changes, validation, and linked-loan deletion restrictions.
-- [ ] 2.3 Preserve checkout, return, renewal, loan periods, notes, history, and availability checks in applicable Catalog and Loans contexts; extend Electron circulation tests to exercise both contexts and checkout persistence after restart.
+- [x] 2.3 Preserve checkout, return, renewal, loan periods, notes, history, and availability checks in applicable Catalog and Loans contexts; extend Electron circulation tests to exercise both contexts and checkout persistence after restart.
 - [ ] 2.4 Retain browser fictional-data labeling and in-memory circulation without exposing desktop-only record management; update browser tests to cover navigation, checkout, return, renewal, and unavailable desktop functionality.
 
 ## 3. Administrative tools
