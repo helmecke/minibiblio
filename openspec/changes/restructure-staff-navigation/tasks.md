@@ -14,7 +14,7 @@
 
 ## 3. Administrative tools
 
-- [ ] 3.1 Build the full-width Management overview with Reports, CSV import, Settings, and Migration, and provide breadcrumb return with Management selected; verify each tool opens and returns without a second persistent sidebar.
+- [x] 3.1 Build the full-width Management overview with Reports, CSV import, Settings, and Migration, and provide breadcrumb return with Management selected; verify each tool opens and returns without a second persistent sidebar.
 - [ ] 3.2 Move existing reports, CSV import, and settings including backup/restore into their tools without changing their behavior; update Electron UI tests for reports, CSV preview/import, settings, and restore confirmation.
 - [ ] 3.3 Move legacy migration into Management separately from CSV, retaining notices, preview, confirmation, errors, and data refresh; update migration and validation tests using fictional data.
 
