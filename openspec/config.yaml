@@ -9,9 +9,9 @@ context: |
   Every OpenSpec change ships through a plan PR: a draft pull request holding the
   artifacts, opened before implementation.
 
-  1. Cut `openspec/<change-id>` from `master`.
+  1. Cut `openspec/<change-id>` from the repository's default branch (`main`).
   2. Commit `openspec/changes/<change-id>/` and push the branch.
-  3. Open the draft PR against `master`. Title: the change title. Body: the
+  3. Open the draft PR against the default branch. Title: the change title. Body: the
      proposal's Why and What Changes, the task list, and a line that this is a
      plan awaiting approval.
   4. End the run with the plan PR open. Implementation starts in a separate apply

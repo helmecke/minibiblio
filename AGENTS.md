@@ -1,6 +1,6 @@
 # MiniBiblio
 
-Write code, including identifiers and comments, in English regardless of the session language; use the target language for translations.
+Use English for all development work, including code, identifiers, comments, documentation, and every OpenSpec change artifact. Use other languages only for translations.
 
 ## Interface design
 
