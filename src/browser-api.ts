@@ -1,6 +1,25 @@
 import type { Book, LibraryApi } from "./api";
 import { books, patrons } from "./fixtures";
-const data: Book[] = books.map(book => ({ ...book, history: [] }));
+const additionalBooks: Omit<Book, "history" | "patron">[] = Array.from({ length: 50 }, (_, index) => {
+    const subjects = ["Sterne", "Wälder", "Wolken", "Wellen", "Gärten", "Berge", "Flüsse", "Inseln", "Träume", "Wege"];
+    const beginnings = ["Das Geheimnis der", "Eine Reise zu den", "Geschichten über", "Im Licht der", "Die Farben der"];
+    const authors = ["Mia Fabel", "Jonas Wolke", "Lena Wiese", "Theo Licht", "Nora Tal"];
+    const categories = ["Roman", "Kinderbuch", "Natur & Garten", "Sachbuch", "Abenteuer"];
+    const colors = ["rose", "blue", "green", "sand", "purple", "orange"];
+    const isbnPrefix = `9783000${String(index + 200).padStart(5, "0")}`;
+    const checksum = (10 - [...isbnPrefix].reduce((sum, digit, position) => sum + Number(digit) * (position % 2 ? 3 : 1), 0) % 10) % 10;
+    return {
+      id: `MB-${String(index + 200).padStart(5, "0")}`,
+      title: `${beginnings[Math.floor(index / subjects.length)]} ${subjects[index % subjects.length]}`,
+      author: authors[index % authors.length],
+      category: categories[index % categories.length],
+      year: String(2015 + index % 10),
+      isbn: `${isbnPrefix}${checksum}`,
+      color: colors[index % colors.length],
+      description: "Ein fiktives Medium für die Testbibliothek."
+    };
+  });
+const data: Book[] = [...books, ...additionalBooks].map(book => ({ ...book, history: [] }));
 data[1].history.push({ patron: "Anna Beispiel", checkoutAt: "2026-01-01", returnedAt: null });
 data[4].history.push({ patron: "Max Muster", checkoutAt: "2026-01-01", returnedAt: null });
 data[2].history.push({ patron: "Lea Fantasie", checkoutAt: "2025-11-01", returnedAt: "2025-11-15" });

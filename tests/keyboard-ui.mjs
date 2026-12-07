@@ -9,18 +9,23 @@ const app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBL
 try {
   const page = await app.firstWindow();
   await page.getByLabel("Medien suchen").waitFor();
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    window.setSize(900, 700);
+    window.webContents.setZoomFactor(1.5);
+  });
   async function tabTo(selector) {
     const target = page.locator(selector);
     for (let i = 0; i < 80; i++) {
       if (await target.evaluate(el => el === document.activeElement)) return;
       await page.keyboard.press("Tab");
     }
-    throw new Error(`Not keyboard reachable: ${selector}`);
+    throw new Error(`Not keyboard reachable: ${selector}; active element: ${await page.locator(":focus").evaluate(el => el.outerHTML)}`);
   }
   await page.keyboard.press("Tab");
   assert.equal(await page.locator(".skip").evaluate(el => el === document.activeElement), true);
   await tabTo("nav[aria-label='Hauptnavigation'] button:nth-child(3)");
-  assert.equal(await page.locator(":focus").evaluate(el => getComputedStyle(el).outlineWidth), "3px");
+  assert.ok(await page.locator(":focus").evaluate(el => parseFloat(getComputedStyle(el).outlineWidth)) >= 2.5);
   await page.keyboard.press("Enter");
   await page.locator(".parity").waitFor();
   await tabTo(".parity-sidebar nav button:nth-child(5)");
@@ -65,5 +70,18 @@ try {
   await tabTo(".parity-actions button");
   await page.keyboard.press("Enter");
   await page.getByText("Monatliche Ausleihen", { exact: true }).waitFor();
-  console.log("Electron keyboard: skip link, visible 3px focus, catalog/patron creation, yearly report, settings draft preview and dark theme passed; one main landmark");
+  await tabTo("nav[aria-label='Hauptnavigation'] button:first-child");
+  await page.keyboard.press("Enter");
+  await tabTo(".search input");
+  await page.keyboard.insertText("Wildes Grün");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await tabTo(".detail-head button.primary");
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").waitFor();
+  await tabTo(".dialog label:first-of-type select");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(await page.locator(".detail-head button.primary").evaluate(el => el === document.activeElement), true);
+  console.log("Electron keyboard: zoomed narrow workspace, visible focus, management workflows, dialog and focus restoration passed; one main landmark");
 } finally { await app.close(); }

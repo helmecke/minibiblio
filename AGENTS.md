@@ -2,6 +2,10 @@
 
 Write code, including identifiers and comments, in English regardless of the session language; use the target language for translations.
 
+## Interface design
+
+- Let screen content use the available workspace width without outer main-content padding or margins. Avoid separate introductory page-heading blocks and demo banners; retain functional section headings, detail titles, and safety notices.
+
 ## Desktop development
 
 - Run `npm ci` at the root with Node.js 24+ (Windows CI uses 26). This is a Windows-first Electron development preview; the retired Next.js/FastAPI stack, PostgreSQL, and Docker are not desktop dependencies.

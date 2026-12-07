@@ -15,8 +15,59 @@ try {
   await page.goto("http://127.0.0.1:5173/");
   await page.locator("tbody tr").first().waitFor();
   assert.equal(await page.title(), "MiniBiblio");
-  assert.equal(await page.getByText("Fiktive Testbibliothek", { exact: true }).count(), 1);
-  assert.equal(await page.getByText("Browser-Testdaten bleiben nur bis zum Neuladen erhalten.", { exact: true }).count(), 1);
+  const catalogIds = await page.locator("tbody tr td:nth-child(4)").allTextContents();
+  assert.equal(catalogIds.length, 56);
+  assert.equal(new Set(catalogIds).size, 56);
+  assert.equal(await page.getByText("Fiktive Testbibliothek", { exact: true }).count(), 0);
+  assert.equal(await page.getByText("Fiktiver Beispielbestand", { exact: false }).count(), 1);
+  for (const viewport of [{ width: 1542, height: 895 }, { width: 611, height: 400 }]) {
+    await page.setViewportSize(viewport);
+    const layout = await page.evaluate(() => {
+      const main = document.querySelector("#main");
+      const sidebar = document.querySelector(".sidebar");
+      main.scrollTop = main.scrollHeight;
+      sidebar.scrollTop = sidebar.scrollHeight;
+      window.scrollTo(0, 100);
+      return {
+        mainScroll: main.scrollTop,
+        pageScroll: window.scrollY,
+        headerTop: document.querySelector(".topbar").getBoundingClientRect().top,
+        footerBottom: document.querySelector(".workspace > footer").getBoundingClientRect().bottom,
+        sidebarTop: sidebar.getBoundingClientRect().top,
+        sidebarBottom: sidebar.getBoundingClientRect().bottom,
+        sidebarScroll: sidebar.scrollTop,
+        sidebarMaxScroll: sidebar.scrollHeight - sidebar.clientHeight
+      };
+    });
+    assert.ok(layout.mainScroll > 0);
+    assert.equal(layout.pageScroll, 0);
+    assert.equal(layout.headerTop, 0);
+    assert.equal(layout.footerBottom, viewport.height);
+    assert.equal(layout.sidebarTop, 0);
+    assert.equal(layout.sidebarBottom, viewport.height);
+    assert.equal(layout.sidebarScroll, layout.sidebarMaxScroll);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator("#main").evaluate(el => { el.scrollTop = 0; });
+  await page.locator(".sidebar").evaluate(el => { el.scrollTop = 0; });
+  for (const [view, heading, query, expected] of [
+    ["Katalog", "Medienübersicht", "Wildes Grün", "1 Medium angezeigt"],
+    ["Ausleihen", "Aktuelle Ausleihen", "Zwischen den Zeilen", "1 Medium angezeigt"]
+  ]) {
+    await page.getByRole("button", { name: new RegExp(view) }).first().click();
+    assert.equal(await page.getByRole("heading", { name: heading }).count(), 1);
+    assert.equal(await page.locator(".page-heading, .demo-banner, .table-footer, .search kbd").count(), 0);
+    assert.equal(await page.locator(".catalog-panel").evaluate(el => getComputedStyle(el).borderRadius), "0px");
+    const search = page.getByLabel("Medien suchen");
+    await search.fill(query);
+    assert.equal(await page.locator("tbody tr").count(), 1);
+    assert.match(await page.locator(".catalog-top").innerText(), new RegExp(expected));
+    assert.match(await page.locator(".catalog-top").innerText(), /Fiktiver Beispielbestand/);
+    await search.fill("");
+  }
+  await page.getByRole("button", { name: /Katalog/ }).first().click();
+  await page.reload();
+  await page.locator("tbody tr").first().waitFor();
   await page.keyboard.press("Tab");
   assert.equal(await page.locator("a.skip").evaluate(el => el === document.activeElement), true);
   await tabTo(".search input");
@@ -26,6 +77,7 @@ try {
   assert.equal(await page.locator("tbody tr").count(), 1);
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
+  assert.equal(await page.getByRole("heading", { name: "Wildes Grün" }).count(), 1);
   await tabTo(".detail-head button");
   await page.keyboard.press("Enter");
   await page.getByRole("dialog").waitFor();

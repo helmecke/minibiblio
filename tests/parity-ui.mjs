@@ -9,9 +9,31 @@ const app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBL
 try {
   const page = await app.firstWindow();
   await page.getByLabel("Medien suchen").waitFor();
+  async function checkMainWidth() {
+    const layout = await page.locator("#main").evaluate(main => {
+      const style = getComputedStyle(main);
+      return {
+        main: main.getBoundingClientRect().width,
+        workspace: main.parentElement.getBoundingClientRect().width,
+        padding: style.padding,
+        margin: style.margin
+      };
+    });
+    assert.equal(layout.main, layout.workspace);
+    assert.equal(layout.padding, "0px");
+    assert.equal(layout.margin, "0px");
+  }
+  await checkMainWidth();
+  await page.getByRole("button", { name: /Ausleihen/ }).click();
+  await checkMainWidth();
+  await page.getByRole("button", { name: /Migration/ }).click();
+  await page.getByRole("heading", { name: "Bibliothek importieren" }).waitFor();
+  await page.getByText(/Der Export kann persönliche Daten enthalten/).waitFor();
+  await checkMainWidth();
   await page.getByRole("button", { name: "English", exact: true }).click();
   await page.getByRole("button", { name: /Management/ }).click();
   const ui = page.locator(".parity");
+  await checkMainWidth();
   await ui.getByRole("button", { name: "Add", exact: true }).click();
   await ui.getByLabel("Title", { exact: true }).fill("Fiktion Äpfel");
   await ui.getByLabel("Author", { exact: true }).fill("Öz Demo");
