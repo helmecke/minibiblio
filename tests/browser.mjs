@@ -30,7 +30,16 @@ try {
     assert.equal(await page.locator(".parity-sidebar").count(), 0);
   }
   await page.getByRole("button", { name: "Deutsch", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Personen" }).click();
+  await page.getByText("Personenverwaltung ist nur im Desktop verfügbar.").waitFor();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Verwaltung" }).click();
+  for (const label of ["Berichte", "CSV-Import", "Einstellungen", "Migration"]) {
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await page.getByText(/nur im Desktop verfügbar/).waitFor();
+    await page.locator(".topbar").getByRole("button", { name: "Verwaltung" }).click();
+  }
   await page.locator(".sidebar nav").getByRole("button", { name: "Katalog" }).click();
+  assert.equal(await page.getByRole("button", { name: "Hinzufügen", exact: true }).count(), 0);
   assert.equal(await page.title(), "MiniBiblio");
   const catalogIds = await page.locator("tbody tr td:nth-child(4)").allTextContents();
   assert.equal(catalogIds.length, 56);
@@ -109,6 +118,8 @@ try {
   await page.getByRole("dialog").waitFor();
   await page.getByRole("button", { name: "Ausleihe bestätigen" }).click();
   await page.getByText("Max Muster", { exact: false }).first().waitFor();
+  await page.getByRole("button", { name: "Ausleihe verlängern" }).click();
+  await page.getByText("Die Ausleihe wurde verlängert.").waitFor();
   await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
   await page.getByRole("button", { name: "Rückgabe bestätigen" }).click();
   await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();
