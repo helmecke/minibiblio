@@ -21,4 +21,4 @@
 ## 4. Integration verification
 
 - [x] 4.1 Run `npm run build` and the relevant browser and Electron UI suites, including `npm run test:desktop`, `tests/parity-ui.mjs`, `tests/keyboard-ui.mjs`, `tests/validation-ui.mjs`, `tests/migrated.mjs`, and `tests/backup-restore-ui.mjs`; record any environment limitations.
-- [ ] 4.2 Verify end-to-end navigation, focus, translations, layout, and safety notices in an isolated Electron profile and browser mode using fictional data; confirm existing workspace presentation and desktop persistence requirements still hold.
+- [x] 4.2 Verify end-to-end navigation, focus, translations, layout, and safety notices in an isolated Electron profile and browser mode using fictional data; confirm existing workspace presentation and desktop persistence requirements still hold.

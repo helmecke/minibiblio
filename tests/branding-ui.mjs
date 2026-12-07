@@ -20,7 +20,7 @@ try {
     assert.doesNotMatch(await page.locator("body").innerText(), obsolete);
   }
   await check();
-  for (const name of ["Ausleihen", "Verwaltung", "Migration", "Katalog"]) {
+  for (const name of ["Ausleihen", "Personen", "Verwaltung", "Katalog"]) {
     await page.locator(".sidebar nav").getByRole("button", { name }).click();
     await check();
   }
@@ -31,7 +31,7 @@ try {
   await check();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "English", exact: true }).click();
-  for (const name of ["Loans", "Management", "Migration", "Catalog"]) {
+  for (const name of ["Loans", "Patrons", "Management", "Catalog"]) {
     await page.locator(".sidebar nav").getByRole("button", { name }).click();
     await check();
   }
