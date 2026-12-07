@@ -40,7 +40,8 @@ try {
   const initial = await page.evaluate(() => window.library.parity.listCatalog());
   const initialSnapshot = snapshot();
   await chooseFile(app, invalidPath);
-  await page.getByRole("button", { name: /Migration/ }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: /Verwaltung/ }).click();
+  await page.locator(".management-overview").getByRole("button", { name: "Migration" }).click();
   await page.getByRole("button", { name: "Exportdatei auswählen" }).click();
   await page.getByRole("heading", { name: "Import nicht möglich" }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.library.parity.listCatalog()), initial);

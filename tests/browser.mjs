@@ -14,6 +14,32 @@ try {
   page.on("pageerror", e => console.error("Browser page error:", e));
   await page.goto("http://127.0.0.1:5173/");
   await page.locator("tbody tr").first().waitFor();
+  for (const [language, labels] of [
+    ["de", ["Katalog", "Ausleihen", "Personen", "Verwaltung"]],
+    ["en", ["Catalog", "Loans", "Patrons", "Management"]]
+  ]) {
+    if (language === "en") await page.getByRole("button", { name: "English", exact: true }).click();
+    const navigation = page.locator(".sidebar nav");
+    assert.deepEqual((await navigation.locator("button").allTextContents()).map(text => text.replace("›", "").trim()), labels);
+    for (const label of labels) {
+      const button = navigation.getByRole("button", { name: label });
+      await button.focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await button.getAttribute("aria-current"), "page");
+    }
+    assert.equal(await page.locator(".parity-sidebar").count(), 0);
+  }
+  await page.getByRole("button", { name: "Deutsch", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Personen" }).click();
+  await page.getByText("Personenverwaltung ist nur im Desktop verfügbar.").waitFor();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Verwaltung" }).click();
+  for (const label of ["Berichte", "CSV-Import", "Einstellungen", "Migration"]) {
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await page.getByText(/nur im Desktop verfügbar/).waitFor();
+    await page.locator(".topbar").getByRole("button", { name: "Verwaltung" }).click();
+  }
+  await page.locator(".sidebar nav").getByRole("button", { name: "Katalog" }).click();
+  assert.equal(await page.getByRole("button", { name: "Hinzufügen", exact: true }).count(), 0);
   assert.equal(await page.title(), "MiniBiblio");
   const catalogIds = await page.locator("tbody tr td:nth-child(4)").allTextContents();
   assert.equal(catalogIds.length, 56);
@@ -92,6 +118,8 @@ try {
   await page.getByRole("dialog").waitFor();
   await page.getByRole("button", { name: "Ausleihe bestätigen" }).click();
   await page.getByText("Max Muster", { exact: false }).first().waitFor();
+  await page.getByRole("button", { name: "Ausleihe verlängern" }).click();
+  await page.getByText("Die Ausleihe wurde verlängert.").waitFor();
   await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
   await page.getByRole("button", { name: "Rückgabe bestätigen" }).click();
   await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();

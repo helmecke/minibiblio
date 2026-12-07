@@ -24,11 +24,11 @@ try {
   }
   await page.keyboard.press("Tab");
   assert.equal(await page.locator(".skip").evaluate(el => el === document.activeElement), true);
-  await tabTo("nav[aria-label='Hauptnavigation'] button:nth-child(3)");
+  await tabTo("nav[aria-label='Hauptnavigation'] button:nth-child(4)");
   assert.ok(await page.locator(":focus").evaluate(el => parseFloat(getComputedStyle(el).outlineWidth)) >= 2.5);
   await page.keyboard.press("Enter");
-  await page.locator(".parity").waitFor();
-  await tabTo(".parity-sidebar nav button:nth-child(5)");
+  await page.locator(".management-overview").waitFor();
+  await tabTo(".management-overview button:nth-child(3)");
   await page.keyboard.press("Enter");
   await page.getByLabel("Katalognummernformat").waitFor();
   await tabTo(".parity-form label:first-child input");
@@ -42,16 +42,16 @@ try {
   assert.equal(await page.locator(".app").getAttribute("data-theme"), "dark");
   assert.equal(await page.locator(".parity").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(25, 25, 29)");
   assert.equal(await page.locator("main").count(), 1);
-  await tabTo(".parity-sidebar nav button:nth-child(1)");
+  await tabTo("nav[aria-label='Hauptnavigation'] button:nth-child(1)");
   await page.keyboard.press("Enter");
-  await tabTo(".parity-toolbar > button");
+  await tabTo(".catalog-top > button");
   await page.keyboard.press("Enter");
   await tabTo(".parity-form label:first-child input");
   await page.keyboard.insertText("Tastatur Äpfel");
   await tabTo(".parity-form .parity-actions button:last-child");
   await page.keyboard.press("Enter");
   await page.getByText("Tastatur Äpfel", { exact: false }).first().waitFor();
-  await tabTo(".parity-sidebar nav button:nth-child(2)");
+  await tabTo("nav[aria-label='Hauptnavigation'] button:nth-child(3)");
   await page.keyboard.press("Enter");
   await tabTo(".parity-toolbar > button");
   await page.keyboard.press("Enter");
@@ -62,7 +62,9 @@ try {
   await tabTo(".parity-form .parity-actions button:last-child");
   await page.keyboard.press("Enter");
   await page.getByText("Öz", { exact: true }).waitFor();
-  await tabTo(".parity-sidebar nav button:nth-child(4)");
+  await tabTo("nav[aria-label='Hauptnavigation'] button:nth-child(4)");
+  await page.keyboard.press("Enter");
+  await tabTo(".management-overview button:nth-child(1)");
   await page.keyboard.press("Enter");
   await tabTo(".parity-grid label:first-child select");
   await page.keyboard.press("End");
