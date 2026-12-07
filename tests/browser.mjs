@@ -14,6 +14,23 @@ try {
   page.on("pageerror", e => console.error("Browser page error:", e));
   await page.goto("http://127.0.0.1:5173/");
   await page.locator("tbody tr").first().waitFor();
+  for (const [language, labels] of [
+    ["de", ["Katalog", "Ausleihen", "Personen", "Verwaltung"]],
+    ["en", ["Catalog", "Loans", "Patrons", "Management"]]
+  ]) {
+    if (language === "en") await page.getByRole("button", { name: "English", exact: true }).click();
+    const navigation = page.locator(".sidebar nav");
+    assert.deepEqual((await navigation.locator("button").allTextContents()).map(text => text.replace("›", "").trim()), labels);
+    for (const label of labels) {
+      const button = navigation.getByRole("button", { name: label });
+      await button.focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await button.getAttribute("aria-current"), "page");
+    }
+    assert.equal(await page.locator(".parity-sidebar").count(), 0);
+  }
+  await page.getByRole("button", { name: "Deutsch", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Katalog" }).click();
   assert.equal(await page.title(), "MiniBiblio");
   const catalogIds = await page.locator("tbody tr td:nth-child(4)").allTextContents();
   assert.equal(catalogIds.length, 56);
