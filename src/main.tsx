@@ -11,6 +11,7 @@ import { csvMessage } from "./validation";
 import Parity, { type ParityApi } from "./Parity";
 import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
 import { wrapTitle } from "./wrap-title";
+import { searchMedia } from "./media-search";
 
 const unavailable = async (): Promise<never> => { throw new Error("Desktop bridge unavailable"); };
 const missingBridge: LibraryApi = { listBooks: unavailable, listPatrons: unavailable, checkout: unavailable, returnBook: unavailable, extendLoan: unavailable };
@@ -61,7 +62,7 @@ function App() {
       setBooks(items); setPatrons(people); setPatron(people[0]?.id ?? "");
     }).catch(() => setError("Bibliothek konnte nicht geladen werden. Die Desktop-Verbindung ist möglicherweise nicht verfügbar."));
   }, []);
-  const filtered = books.filter((item) => (!onLoan || item.patron) && `${item.title} ${item.author} ${item.id} ${item.catalogId ?? ""} ${item.isbn} ${item.patron ?? ""}`.toLocaleLowerCase("de").includes(query.toLocaleLowerCase("de").trim()));
+  const filtered = searchMedia(books.filter(item => !onLoan || item.patron), query);
   function navigate(next: View) {
     setView(next); setTool(null); setCatalogEditor(null); setSelected(null); setQuery(""); setNotice("");
     if (next === "catalog") {

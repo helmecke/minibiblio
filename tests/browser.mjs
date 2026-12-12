@@ -46,6 +46,16 @@ try {
   assert.equal(new Set(catalogIds).size, 56);
   assert.equal(await page.getByText("Fiktive Testbibliothek", { exact: true }).count(), 0);
   assert.equal(await page.getByText("Fiktiver Beispielbestand", { exact: false }).count(), 1);
+  const wordSearch = page.getByLabel("Medien suchen");
+  await wordSearch.fill("  Johanna  Wild Grün ");
+  assert.equal(await page.locator("tbody tr").count(), 1);
+  assert.match(await page.locator("tbody").innerText(), /Wildes Grün/);
+  await wordSearch.fill("Johanna Wild fehlt");
+  assert.equal(await page.locator("tbody tr").count(), 0);
+  await wordSearch.fill("9783000001278");
+  assert.equal(await page.locator("tbody tr").count(), 1);
+  assert.match(await page.locator("tbody").innerText(), /Wildes Grün/);
+  await wordSearch.fill("");
   for (const viewport of [{ width: 1542, height: 895 }, { width: 611, height: 400 }]) {
     await page.setViewportSize(viewport);
     const layout = await page.evaluate(() => {
