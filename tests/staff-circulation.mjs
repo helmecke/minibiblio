@@ -26,10 +26,13 @@ try {
   await page.getByText("Max Muster", { exact: false }).first().waitFor();
   await app.close();
   ({ app, page } = await open());
-  await page.locator(".sidebar nav").getByRole("button", { name: /Ausleihen/ }).click();
+  await page.getByRole("button", { name: "Ausgeliehen", exact: true }).click();
+  assert.equal(await page.getByRole("button", { name: "Hinzufügen", exact: true }).count(), 0);
   await page.getByLabel("Medien suchen").fill("Wildes Grün");
   await page.getByRole("button", { name: /Wildes Grün Johanna/ }).click();
   await page.getByText("Max Muster", { exact: false }).first().waitFor();
+  assert.equal(await page.getByRole("button", { name: "Bearbeiten", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Löschen", exact: true }).count(), 0);
   await page.getByRole("button", { name: "Ausleihe verlängern" }).click();
   await page.getByText("Die Ausleihe wurde verlängert.").waitFor();
   await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
