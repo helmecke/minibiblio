@@ -11,7 +11,7 @@
     "build": "tsc --noEmit && vite build && esbuild electron/main.ts electron/preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist-electron --out-extension:.js=.cjs",
     "desktop": "npm run build && electron .",
     "desktop:isolated": "npm run build && node scripts/desktop-isolated.mjs",
-    "test:browser": "node tests/browser.mjs",
+    "test:browser": "node --test tests/media-search.mjs && node tests/browser.mjs",
     "test:desktop": "npm run build && node tests/desktop.mjs",
     "test:behavior": "npm run build && playwright test --config playwright.behavior.config.mjs",
     "test:parity": "node tests/parity-ui.mjs",

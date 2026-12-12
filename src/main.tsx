@@ -11,23 +11,28 @@ import { csvMessage } from "./validation";
 import Parity, { type ParityApi } from "./Parity";
 import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
 import { wrapTitle } from "./wrap-title";
+import { searchMedia } from "./media-search";
 
 const unavailable = async (): Promise<never> => { throw new Error("Desktop bridge unavailable"); };
 const missingBridge: LibraryApi = { listBooks: unavailable, listPatrons: unavailable, checkout: unavailable, returnBook: unavailable, extendLoan: unavailable };
 const browserMode = import.meta.env.DEV && !window.library;
 const api = window.library ?? (import.meta.env.DEV ? browserApi : missingBridge);
-type View = "catalog" | "loans" | "patrons" | "manage";
+type View = "catalog" | "patrons" | "manage";
+type MediaView = "all" | "on-loan";
 type Tool = "reports" | "csv" | "settings" | "migration";
 function App() {
   const [books, setBooks] = useState<Book[]>([]);
   const [patrons, setPatrons] = useState<Patron[]>([]);
   const [view, setView] = useState<View>("catalog");
+  const [mediaView, setMediaView] = useState<MediaView>("all");
+  const onLoan = mediaView === "on-loan";
   const [tool, setTool] = useState<Tool | null>(null);
   const [catalogEditor, setCatalogEditor] = useState<string | null>(null);
   const [language, setLanguage] = useState<Language>("de");
   const t = (text: string) => translate(language, text);
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [action, setAction] = useState<"checkout" | "return" | null>(null);
   const [patron, setPatron] = useState("");
@@ -58,10 +63,14 @@ function App() {
       setBooks(items); setPatrons(people); setPatron(people[0]?.id ?? "");
     }).catch(() => setError("Bibliothek konnte nicht geladen werden. Die Desktop-Verbindung ist möglicherweise nicht verfügbar."));
   }, []);
-  const filtered = books.filter((item) => (view === "catalog" || item.patron) && `${item.title} ${item.author} ${item.id} ${item.catalogId ?? ""} ${item.isbn} ${item.patron ?? ""}`.toLocaleLowerCase("de").includes(query.toLocaleLowerCase("de").trim()));
+  const filtered = searchMedia(books.filter(item =>
+    (!onLoan || item.patron) && (!onlyAvailable || mediaStatus(item) === "available")
+  ), query);
   function navigate(next: View) {
     setView(next); setTool(null); setCatalogEditor(null); setSelected(null); setQuery(""); setNotice("");
-    if (next === "catalog" || next === "loans") {
+    if (next === "catalog") {
+      setMediaView("all");
+      setOnlyAvailable(false);
       void Promise.all([api.listBooks(), api.listPatrons()]).then(([items, people]) => {
         setBooks(items); setPatrons(people);
         setPatron(current => people.some(person => person.id === current) ? current : (people[0]?.id ?? ""));
@@ -127,24 +136,43 @@ function App() {
       <div className="side-label">{t("ARBEITSBEREICH")}</div>
       <nav aria-label={t("Hauptnavigation")}>
         <button className={view === "catalog" ? "nav active" : "nav"} aria-current={view === "catalog" ? "page" : undefined} onClick={() => navigate("catalog")}><Library size={18}/> {t("Katalog")} <span>›</span></button>
-        <button className={view === "loans" ? "nav active" : "nav"} aria-current={view === "loans" ? "page" : undefined} onClick={() => navigate("loans")}><ArrowDownLeft size={18}/> {t("Ausleihen")} <span>›</span></button>
         <button className={view === "patrons" ? "nav active" : "nav"} aria-current={view === "patrons" ? "page" : undefined} onClick={() => navigate("patrons")}><Users size={18}/> {language === "de" ? "Personen" : "Patrons"} <span>›</span></button>
         <button className={view === "manage" ? "nav active" : "nav"} aria-current={view === "manage" ? "page" : undefined} onClick={() => navigate("manage")}><Users size={18}/> {language === "de" ? "Verwaltung" : "Management"} <span>›</span></button>
       </nav>
       <div className="side-bottom">{browserMode && <div className="prototype-box"><span className="sparkle">✳</span><div><strong>{t("Testbibliothek")}</strong><p>{t("Nur fiktive Daten. Nicht für den Bibliotheksbetrieb.")}</p></div></div>}<button className="theme" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>{theme === "light" ? <Moon size={17}/> : <Sun size={17}/>} {t(theme === "light" ? "Dunkles Design" : "Helles Design")}</button><button className="theme" onClick={() => setLanguage(language === "de" ? "en" : "de")}>{language === "de" ? "English" : "Deutsch"}</button></div>
     </aside>
     <div className="workspace">
-      <header className="topbar"><div><span className="breadcrumb">{t("Bibliothek")}</span><ChevronRight size={14}/>{view === "manage" && tool ? <><button className="breadcrumb" onClick={() => setTool(null)}>{language === "de" ? "Verwaltung" : "Management"}</button><ChevronRight size={14}/><strong>{({ reports: language === "de" ? "Berichte" : "Reports", csv: language === "de" ? "CSV-Import" : "CSV import", settings: language === "de" ? "Einstellungen" : "Settings", migration: "Migration" })[tool]}</strong></> : <strong>{view === "manage" ? (language === "de" ? "Verwaltung" : "Management") : view === "patrons" ? (language === "de" ? "Personen" : "Patrons") : t(view === "catalog" ? "Katalog" : "Ausleihen")}</strong>}{book && <><ChevronRight size={14}/><span>{book.title}</span></>}</div>{browserMode && <div className="top-right"><span className="demo-dot"/> {t("Browsermodus")}</div>}</header>
+      <header className="topbar"><div><span className="breadcrumb">{t("Bibliothek")}</span><ChevronRight size={14}/>{view === "manage" && tool ? <><button className="breadcrumb" onClick={() => setTool(null)}>{language === "de" ? "Verwaltung" : "Management"}</button><ChevronRight size={14}/><strong>{({ reports: language === "de" ? "Berichte" : "Reports", csv: language === "de" ? "CSV-Import" : "CSV import", settings: language === "de" ? "Einstellungen" : "Settings", migration: "Migration" })[tool]}</strong></> : <strong>{view === "manage" ? (language === "de" ? "Verwaltung" : "Management") : view === "patrons" ? (language === "de" ? "Personen" : "Patrons") : t("Katalog")}</strong>}{book && <><ChevronRight size={14}/><span>{book.title}</span></>}</div>{browserMode && <div className="top-right"><span className="demo-dot"/> {t("Browsermodus")}</div>}</header>
       <main id="main">
         {error && <div className="notice" role="alert">{t(error)}</div>}
         {notice && <div className="notice" role="status"><Check size={17}/>{notice}<button aria-label={t("Meldung schließen")} onClick={() => setNotice("")}><X size={16}/></button></div>}
         {view === "manage" ? (!tool ? <div className="management-overview">{(["reports", "csv", "settings", "migration"] as Tool[]).map(item => <button key={item} onClick={() => setTool(item)}>{({ reports: language === "de" ? "Berichte" : "Reports", csv: language === "de" ? "CSV-Import" : "CSV import", settings: language === "de" ? "Einstellungen" : "Settings", migration: "Migration" })[item]}</button>)}</div> : tool === "migration" ? (window.library ? <LegacyImport lang={language} api={window.library as LegacyImportApi} onImported={() => { void api.listBooks().then(setBooks); void api.listPatrons().then(setPatrons); }} /> : <p>{language === "de" ? "Migration ist nur im Desktop verfügbar." : "Migration is available in the desktop app."}</p>) : parityApi ? <Parity key={tool} api={parityApi} lang={language} view={tool}/> : <p>{language === "de" ? "Verwaltung ist nur im Desktop verfügbar." : "Management is available in the desktop app."}</p>) : view === "patrons" ? (parityApi ? <Parity api={parityApi} lang={language} view="patrons"/> : <p>{language === "de" ? "Personenverwaltung ist nur im Desktop verfügbar." : "Patron management is available in the desktop app."}</p>) : catalogEditor && parityApi ? <Parity api={parityApi} lang={language} view="catalog" catalogEditor={catalogEditor} onCatalogClose={() => setCatalogEditor(null)} onCatalogChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
-          <button className="back" onClick={() => setSelected(null)}><ArrowLeft size={16}/> {t("Zurück zu")} {t(view === "catalog" ? "Katalog" : "Ausleihen")}</button>
-          <div className="detail-head"><div><div className="eyebrow">{t("MEDIUM")} · {book.catalogId ?? book.id}</div><h1>{book.title}</h1><p className="subtitle">{t("von")} {book.author}</p></div><div>{view === "catalog" && parityApi && <><button className="secondary" onClick={() => setCatalogEditor(book.id)}>{language === "de" ? "Bearbeiten" : "Edit"}</button> <button className="secondary" onClick={() => void deleteCatalog(book.id)}>{language === "de" ? "Löschen" : "Delete"}</button> </>}{book.patron && <button className="secondary" disabled={busy} onClick={extend}>{t("Ausleihe verlängern")}</button>} <button ref={actionButton} className="primary" disabled={!book.patron && !!book.status && book.status !== "available"} onClick={beginAction}>{t(book.patron ? "Rückgabe erfassen" : "Medium ausleihen")} <ArrowRight size={16}/></button></div></div>
+          <button className="back" onClick={() => setSelected(null)}><ArrowLeft size={16}/> {t("Zurück zu")} {t(onLoan ? "Ausleihen" : "Katalog")}</button>
+          <div className="detail-head"><div><div className="eyebrow">{t("MEDIUM")} · {book.catalogId ?? book.id}</div><h1>{book.title}</h1><p className="subtitle">{t("von")} {book.author}</p></div><div>{!onLoan && parityApi && <><button className="secondary" onClick={() => setCatalogEditor(book.id)}>{language === "de" ? "Bearbeiten" : "Edit"}</button> <button className="secondary" onClick={() => void deleteCatalog(book.id)}>{language === "de" ? "Löschen" : "Delete"}</button> </>}{book.patron && <button className="secondary" disabled={busy} onClick={extend}>{t("Ausleihe verlängern")}</button>} <button ref={actionButton} className="primary" disabled={!book.patron && !!book.status && book.status !== "available"} onClick={beginAction}>{t(book.patron ? "Rückgabe erfassen" : "Medium ausleihen")} <ArrowRight size={16}/></button></div></div>
           <div className="detail-grid"><div className={`cover large ${book.color}`}><BookOpen size={28}/><strong>{book.title}</strong><span>{book.author}</span></div><div className="detail-body"><div className="panel"><div className="panel-title"><h2>{t("Über dieses Medium")}</h2><Status book={book} language={language}/></div><p>{book.description}</p><div className="facts"><div><span>{t("Autorin / Autor")}</span><strong>{book.author}</strong></div><div><span>{t("Kategorie")}</span><strong>{book.category}</strong></div><div><span>{t("Erscheinungsjahr")}</span><strong>{book.year}</strong></div><div><span>ISBN</span><strong>{book.isbn}</strong></div></div></div><div className="panel"><h2>{t("Ausleihe")}</h2><p>{book.patron ? <>{t("Aktuell ausgeliehen an")} <strong>{book.patron}</strong>.</> : book.status && book.status !== "available" ? t("Dieses Medium ist nicht verfügbar.") : t("Dieses Medium ist verfügbar und bereit zur Ausleihe.")}</p><h2>{t("Verlauf")}</h2>{book.history.length ? book.history.map((loan, index) => <p key={`${loan.checkoutAt}-${index}`}>{loan.patron} · {t(loan.status === "lost" ? "Verloren" : loan.status === "overdue" ? "Überfällig" : loan.returnedAt ? "Zurückgegeben" : "Ausgeliehen")} · {loan.checkoutAt.slice(0, 10)}{loan.dueDate && ` · ${t("Fällig")}: ${loan.dueDate.slice(0, 10)}`}{loan.returnedAt && ` – ${loan.returnedAt.slice(0, 10)}`}</p>) : <p>{t("Noch keine Ausleihen.")}</p>}</div></div></div>
         </section> : <section>
-          <div className="catalog-panel"><div className="catalog-top"><div><h2>{t(view === "catalog" ? "Medienübersicht" : "Aktuelle Ausleihen")}</h2><p>{t(view === "catalog" ? "Durchsuche deinen Bestand" : "Medien auswählen, um sie zurückzugeben")} · {filtered.length} {t(filtered.length === 1 ? "Medium" : "Medien")} {t("angezeigt")}{browserMode && <> · {t("Fiktiver Beispielbestand")}</>}</p></div>{view === "catalog" && parityApi && <button className="primary" onClick={() => setCatalogEditor("new")}>{language === "de" ? "Hinzufügen" : "Add"}</button>}<label className="search"><Search size={18}/><span className="sr-only">{t("Medien suchen")}</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Titel, Autor oder ISBN suchen")} /></label></div>
-            <div className="table-wrap"><table><thead><tr><th>{t("MEDIUM")}</th><th>{t("KATEGORIE")}</th><th>{t("STATUS")}</th><th>{t(view === "loans" ? "AUSGELIEHEN AN" : "Inventarnummer")}</th><th><span className="sr-only">{t("Details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><button className="book-link" onClick={() => {setSelected(item.id); setNotice("");}}><div className={`cover small ${item.color}`}><BookOpen size={16}/></div><span><strong style={view === "catalog" ? { whiteSpace: "pre" } : undefined}>{view === "catalog" ? wrapTitle(item.title) : item.title}</strong><small>{item.author} · {item.year}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{view === "loans" ? item.patron : item.catalogId ?? item.id}</td><td><button className="row-arrow" aria-label={`${item.title} ${t("ansehen")}`} onClick={() => {setSelected(item.id); setNotice("");}}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("Keine passenden Medien gefunden. Versuche einen anderen Suchbegriff.")}</div>}</div>
+          <div className="catalog-panel">
+            <div className="catalog-top">
+              <div>
+                <h2>{t(onLoan ? "Aktuelle Ausleihen" : "Medienübersicht")}</h2>
+                <p>{filtered.length} {t(filtered.length === 1 ? "Medium" : "Medien")} {t("angezeigt")}{browserMode && <> · {t("Fiktiver Beispielbestand")}</>}</p>
+              </div>
+              {!onLoan && parityApi && <button className="primary" onClick={() => setCatalogEditor("new")}>{language === "de" ? "Hinzufügen" : "Add"}</button>}
+              <div className="media-filters" role="group" aria-label={t("Medienansicht")}>
+                <button className="secondary" aria-pressed={!onLoan} onClick={() => setMediaView("all")}>{t("Alle Medien")}</button>
+                <button className="secondary" aria-pressed={onLoan} onClick={() => setMediaView("on-loan")}>{t("Ausgeliehen")}</button>
+              </div>
+              <label className="availability-filter">
+                <input type="checkbox" checked={onlyAvailable} onChange={event => setOnlyAvailable(event.target.checked)} />
+                {t("Nur verfügbare Medien")}
+              </label>
+              <label className="search">
+                <Search size={18} aria-hidden="true"/>
+                <span className="sr-only">{t("Medien suchen")}</span>
+                <input value={query} onChange={event => setQuery(event.target.value)} placeholder={t("Titel, Autor, Nr., ISBN, Person")} />
+              </label>
+            </div>
+            <div className="table-wrap"><table><thead><tr><th>{t("MEDIUM")}</th><th>{t("KATEGORIE")}</th><th>{t("STATUS")}</th><th>{t(onLoan ? "AUSGELIEHEN AN" : "Inventarnummer")}</th><th><span className="sr-only">{t("Details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><button className="book-link" onClick={() => {setSelected(item.id); setNotice("");}}><div className={`cover small ${item.color}`}><BookOpen size={16}/></div><span><strong style={onLoan ? undefined : { whiteSpace: "pre" }}>{onLoan ? item.title : wrapTitle(item.title)}</strong><small>{item.author} · {item.year}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{onLoan ? item.patron : item.catalogId ?? item.id}</td><td><button className="row-arrow" aria-label={`${item.title} ${t("ansehen")}`} onClick={() => {setSelected(item.id); setNotice("");}}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("Keine passenden Medien gefunden. Versuche einen anderen Suchbegriff.")}</div>}</div>
           </div>
         </section>}
       </main><footer>MiniBiblio <span>{t("Ein ruhiger Ort für deinen Bibliotheksalltag.")}</span></footer>
@@ -166,9 +194,14 @@ function App() {
     </Dialog.Root>
   </div>;
 }
+function mediaStatus(book: Book) {
+  return book.status ?? (book.patron ? "borrowed" : "available");
+}
+
 function Status({book, language}: {book: Book; language: Language}) {
   const labels = { available: "Verfügbar", borrowed: "Ausgeliehen", reserved: "Reserviert", damaged: "Beschädigt", lost: "Verloren" } as const;
-  return <span className={`status ${book.patron || (book.status && book.status !== "available") ? "on-loan" : ""}`}><span/> {translate(language, labels[book.status ?? (book.patron ? "borrowed" : "available")])}</span>;
+  const status = mediaStatus(book);
+  return <span className={`status ${status !== "available" ? "on-loan" : ""}`}><span/> {translate(language, labels[status])}</span>;
 }
 
 createRoot(document.getElementById("root")!).render(<App/>);

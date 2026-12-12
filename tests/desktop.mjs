@@ -66,6 +66,26 @@ try {
   });
   assert.equal(secondExit, 0);
   console.log("Electron: second instance exited while first owned the library");
+  await page.evaluate(async () => {
+    for (const status of ["available", "borrowed", "reserved", "damaged", "lost"]) {
+      await window.library.parity.saveCatalog({
+        title: `Availability fixture ${status}`, status, type: "book", language: "English",
+        author: "", isbn: "", publisher: "", year: "", description: "", genre: "", location: ""
+      });
+    }
+  });
+  await page.reload();
+  await page.getByLabel("Medien suchen").fill("Availability fixture");
+  await page.getByRole("button", { name: "Availability fixture lost ansehen" }).waitFor();
+  const availability = page.getByRole("checkbox", { name: "Nur verfügbare Medien" });
+  const statuses = page.locator("tbody .status");
+  assert.equal(await availability.isChecked(), false);
+  assert.deepEqual((await statuses.allTextContents()).map(text => text.trim()), ["Verfügbar", "Ausgeliehen", "Reserviert", "Beschädigt", "Verloren"]);
+  await availability.check();
+  assert.deepEqual((await statuses.allTextContents()).map(text => text.trim()), ["Verfügbar"]);
+  await availability.uncheck();
+  assert.equal(await statuses.count(), 5);
+  console.log("Electron: availability filter includes all five statuses when off and only available media when on");
   await page.getByLabel("Medien suchen").fill("Grün");
   await page.getByRole("button", { name: /Wildes Grün Johanna/ }).click();
   await page.getByRole("button", { name: /Medium ausleihen/ }).click();
@@ -87,16 +107,34 @@ try {
   console.log("Electron: sandbox and isolation enabled; duplicate loan and unknown patron rejected");
   await app.close();
   ({ app, page: globalThis.page } = await open());
+  const loans = page.getByRole("button", { name: "Ausgeliehen", exact: true });
+  const allMedia = page.getByRole("button", { name: "Alle Medien", exact: true });
+  await loans.click();
+  assert.equal(await page.locator(".sidebar nav").getByRole("button", { name: /Katalog/ }).getAttribute("aria-current"), "page");
   await page.getByLabel("Medien suchen").fill("Grün");
+  await page.getByRole("cell", { name: "Max Muster", exact: true }).waitFor();
   await page.getByRole("button", { name: /Wildes Grün Johanna/ }).click();
-  await page.getByText("Max Muster", { exact: false }).first().waitFor();
+  await page.getByText("Aktuell ausgeliehen an").waitFor();
+  const readDueDate = () => page.evaluate(async () =>
+    (await window.library.listBooks()).find(book => book.id === "MB-00127").history.find(loan => loan.status === "active").dueDate
+  );
+  const beforeRenewal = await readDueDate();
+  await page.getByRole("button", { name: "Ausleihe verlängern" }).click();
+  await page.getByRole("status").getByText("Die Ausleihe wurde verlängert.").waitFor();
+  assert.ok(Date.parse(await readDueDate()) > Date.parse(beforeRenewal));
   await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
   await page.getByRole("button", { name: "Rückgabe bestätigen" }).click();
+  await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();
+  await page.getByRole("button", { name: "Zurück zu Ausleihen" }).click();
+  assert.equal(await loans.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("tbody tr").count(), 0);
+  await allMedia.click();
+  await page.getByRole("button", { name: /Wildes Grün Johanna/ }).waitFor();
   await app.close();
   ({ app, page: globalThis.page } = await open());
   await page.getByLabel("Medien suchen").fill("Grün");
   await page.getByRole("button", { name: /Wildes Grün Johanna/ }).click();
   await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();
   assert.match(await page.locator(".panel-title").innerText(), /Verfügbar/);
-  console.log(`Electron: checkout, return and history persisted across restarts. Disposable DB: ${directory}`);
+  console.log(`Electron: checkout persisted in the on-loan view, renewal advanced the due date, and return/history persisted. Disposable DB: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }
