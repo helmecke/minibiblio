@@ -166,7 +166,11 @@ function App() {
                 <input type="checkbox" checked={onlyAvailable} onChange={event => setOnlyAvailable(event.target.checked)} />
                 {t("Nur verfügbare Medien")}
               </label>
-              <label className="search"><Search size={18}/><span className="sr-only">{t("Medien suchen")}</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Titel, Autor oder ISBN suchen")} /></label>
+              <label className="search">
+                <Search size={18} aria-hidden="true"/>
+                <span className="sr-only">{t("Medien suchen")}</span>
+                <input value={query} onChange={event => setQuery(event.target.value)} placeholder={t("Titel, Autor, Nr., ISBN, Person")} />
+              </label>
             </div>
             <div className="table-wrap"><table><thead><tr><th>{t("MEDIUM")}</th><th>{t("KATEGORIE")}</th><th>{t("STATUS")}</th><th>{t(onLoan ? "AUSGELIEHEN AN" : "Inventarnummer")}</th><th><span className="sr-only">{t("Details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><button className="book-link" onClick={() => {setSelected(item.id); setNotice("");}}><div className={`cover small ${item.color}`}><BookOpen size={16}/></div><span><strong style={onLoan ? undefined : { whiteSpace: "pre" }}>{onLoan ? item.title : wrapTitle(item.title)}</strong><small>{item.author} · {item.year}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{onLoan ? item.patron : item.catalogId ?? item.id}</td><td><button className="row-arrow" aria-label={`${item.title} ${t("ansehen")}`} onClick={() => {setSelected(item.id); setNotice("");}}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("Keine passenden Medien gefunden. Versuche einen anderen Suchbegriff.")}</div>}</div>
           </div>

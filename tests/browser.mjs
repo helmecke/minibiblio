@@ -14,13 +14,27 @@ try {
   page.on("pageerror", e => console.error("Browser page error:", e));
   await page.goto("http://127.0.0.1:5173/");
   await page.locator("tbody tr").first().waitFor();
-  for (const [language, labels] of [
-    ["de", ["Katalog", "Personen", "Verwaltung"]],
-    ["en", ["Catalog", "Patrons", "Management"]]
+  for (const { language, labels, group, all, loan, search, available, placeholder } of [
+    {
+      language: "de", labels: ["Katalog", "Personen", "Verwaltung"],
+      group: "Medienansicht", all: "Alle Medien", loan: "Ausgeliehen",
+      search: "Medien suchen", available: "Nur verfügbare Medien", placeholder: "Titel, Autor, Nr., ISBN, Person"
+    },
+    {
+      language: "en", labels: ["Catalog", "Patrons", "Management"],
+      group: "Media view", all: "All media", loan: "On loan",
+      search: "Search items", available: "Only available media", placeholder: "Title, author, item no., ISBN, borrower"
+    }
   ]) {
     if (language === "en") await page.getByRole("button", { name: "English", exact: true }).click();
     const navigation = page.locator(".sidebar nav");
     assert.deepEqual((await navigation.locator("button").allTextContents()).map(text => text.replace("›", "").trim()), labels);
+    await navigation.getByRole("button", { name: labels[0] }).click();
+    const views = page.getByRole("group", { name: group, exact: true });
+    await views.getByRole("button", { name: loan, exact: true }).click();
+    assert.equal(await views.getByRole("button", { name: all, exact: true }).getAttribute("aria-pressed"), "false");
+    assert.equal(await page.getByRole("textbox", { name: search, exact: true }).getAttribute("placeholder"), placeholder);
+    assert.equal(await page.getByRole("checkbox", { name: available, exact: true }).isChecked(), false);
     for (const label of labels) {
       const button = navigation.getByRole("button", { name: label });
       await button.focus();

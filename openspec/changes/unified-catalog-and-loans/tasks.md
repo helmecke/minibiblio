@@ -10,7 +10,7 @@
 
 - [x] 2.1 Implement all-query-word matching across the existing searchable fields and exact inventory-number/normalized-ISBN ranking; add tests for reordered cross-field terms, partial-word coverage, and ranking.
 - [x] 2.2 Add the initially-off availability filter to the shared media list; test that it includes all statuses when off and only available media when on.
-- [ ] 2.3 Update translations and search/filter accessible labels for the shared list; verify English and German UI labels.
+- [x] 2.3 Update translations and search/filter accessible labels for the shared list; verify English and German UI labels.
 
 ## 3. Verify integration
 
