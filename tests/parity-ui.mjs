@@ -24,7 +24,7 @@ try {
     assert.equal(layout.margin, "0px");
   }
   await checkMainWidth();
-  await page.getByRole("button", { name: /Ausleihen/ }).click();
+  await page.getByRole("button", { name: "Ausgeliehen", exact: true }).click();
   await checkMainWidth();
   await page.locator(".sidebar nav").getByRole("button", { name: /Verwaltung/ }).click();
   await page.locator(".management-overview").getByRole("button", { name: "Migration" }).click();

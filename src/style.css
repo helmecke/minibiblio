@@ -3,3 +3,6 @@
 .management-overview button{min-height:100px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);cursor:pointer}
 .topbar button.breadcrumb{border:0;background:none;color:inherit;cursor:pointer;font:inherit;padding:0}
 .parity{min-height:0}
+.catalog-top{flex-wrap:wrap}
+.media-filters{display:flex;flex-wrap:wrap;gap:6px}
+.media-filters button[aria-pressed="true"]{background:var(--hover);border-color:var(--accent)}

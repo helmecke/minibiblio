@@ -15,8 +15,8 @@ try {
   await page.goto("http://127.0.0.1:5173/");
   await page.locator("tbody tr").first().waitFor();
   for (const [language, labels] of [
-    ["de", ["Katalog", "Ausleihen", "Personen", "Verwaltung"]],
-    ["en", ["Catalog", "Loans", "Patrons", "Management"]]
+    ["de", ["Katalog", "Personen", "Verwaltung"]],
+    ["en", ["Catalog", "Patrons", "Management"]]
   ]) {
     if (language === "en") await page.getByRole("button", { name: "English", exact: true }).click();
     const navigation = page.locator(".sidebar nav");
@@ -77,10 +77,13 @@ try {
   await page.locator("#main").evaluate(el => { el.scrollTop = 0; });
   await page.locator(".sidebar").evaluate(el => { el.scrollTop = 0; });
   for (const [view, heading, query, expected] of [
-    ["Katalog", "Medienübersicht", "Wildes Grün", "1 Medium angezeigt"],
-    ["Ausleihen", "Aktuelle Ausleihen", "Zwischen den Zeilen", "1 Medium angezeigt"]
+    ["Alle Medien", "Medienübersicht", "Wildes Grün", "1 Medium angezeigt"],
+    ["Ausgeliehen", "Aktuelle Ausleihen", "Zwischen den Zeilen", "1 Medium angezeigt"]
   ]) {
-    await page.getByRole("button", { name: new RegExp(view) }).first().click();
+    const control = page.getByRole("button", { name: view, exact: true });
+    await control.click();
+    assert.equal(await control.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator(".sidebar nav").getByRole("button", { name: /Katalog/ }).getAttribute("aria-current"), "page");
     assert.equal(await page.getByRole("heading", { name: heading }).count(), 1);
     assert.equal(await page.locator(".page-heading, .demo-banner, .table-footer, .search kbd").count(), 0);
     assert.equal(await page.locator(".catalog-panel").evaluate(el => getComputedStyle(el).borderRadius), "0px");

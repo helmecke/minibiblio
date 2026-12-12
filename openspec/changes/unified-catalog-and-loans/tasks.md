@@ -2,7 +2,7 @@
 
 ## 1. Unify the media workspace
 
-- [ ] 1.1 Replace the separate Catalog and Loans primary navigation destinations with the shared media workspace and all-media/on-loan view controls; verify the active navigation and each view in the browser UI.
+- [x] 1.1 Replace the separate Catalog and Loans primary navigation destinations with the shared media workspace and all-media/on-loan view controls; verify the active navigation and each view in the browser UI.
 - [ ] 1.2 Preserve catalog add/edit/delete actions in the all-media view and return/renew actions in the on-loan view; verify existing validation, restrictions, and circulation confirmations remain available.
 - [ ] 1.3 Add browser coverage for switching views, counts, detail/back navigation, and circulation actions; run the focused browser tests.
 
