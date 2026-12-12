@@ -15,4 +15,4 @@
 ## 3. Verify integration
 
 - [x] 3.1 Run `npm run build` and `npm run test:browser` with the dev server on `127.0.0.1:5173`; verify existing browser fixture identification and no regressions in Catalog, Loans, or circulation workflows.
-- [ ] 3.2 Run `npm run test:desktop` with fictional isolated data; verify the shared views and checkout/return/renewal behavior through the Electron API.
+- [x] 3.2 Run `npm run test:desktop` with fictional isolated data; verify the shared views and checkout/return/renewal behavior through the Electron API.
