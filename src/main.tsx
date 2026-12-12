@@ -32,6 +32,7 @@ function App() {
   const t = (text: string) => translate(language, text);
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [action, setAction] = useState<"checkout" | "return" | null>(null);
   const [patron, setPatron] = useState("");
@@ -62,11 +63,14 @@ function App() {
       setBooks(items); setPatrons(people); setPatron(people[0]?.id ?? "");
     }).catch(() => setError("Bibliothek konnte nicht geladen werden. Die Desktop-Verbindung ist möglicherweise nicht verfügbar."));
   }, []);
-  const filtered = searchMedia(books.filter(item => !onLoan || item.patron), query);
+  const filtered = searchMedia(books.filter(item =>
+    (!onLoan || item.patron) && (!onlyAvailable || mediaStatus(item) === "available")
+  ), query);
   function navigate(next: View) {
     setView(next); setTool(null); setCatalogEditor(null); setSelected(null); setQuery(""); setNotice("");
     if (next === "catalog") {
       setMediaView("all");
+      setOnlyAvailable(false);
       void Promise.all([api.listBooks(), api.listPatrons()]).then(([items, people]) => {
         setBooks(items); setPatrons(people);
         setPatron(current => people.some(person => person.id === current) ? current : (people[0]?.id ?? ""));
@@ -158,6 +162,10 @@ function App() {
                 <button className="secondary" aria-pressed={!onLoan} onClick={() => setMediaView("all")}>{t("Alle Medien")}</button>
                 <button className="secondary" aria-pressed={onLoan} onClick={() => setMediaView("on-loan")}>{t("Ausgeliehen")}</button>
               </div>
+              <label className="availability-filter">
+                <input type="checkbox" checked={onlyAvailable} onChange={event => setOnlyAvailable(event.target.checked)} />
+                {t("Nur verfügbare Medien")}
+              </label>
               <label className="search"><Search size={18}/><span className="sr-only">{t("Medien suchen")}</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Titel, Autor oder ISBN suchen")} /></label>
             </div>
             <div className="table-wrap"><table><thead><tr><th>{t("MEDIUM")}</th><th>{t("KATEGORIE")}</th><th>{t("STATUS")}</th><th>{t(onLoan ? "AUSGELIEHEN AN" : "Inventarnummer")}</th><th><span className="sr-only">{t("Details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><button className="book-link" onClick={() => {setSelected(item.id); setNotice("");}}><div className={`cover small ${item.color}`}><BookOpen size={16}/></div><span><strong style={onLoan ? undefined : { whiteSpace: "pre" }}>{onLoan ? item.title : wrapTitle(item.title)}</strong><small>{item.author} · {item.year}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{onLoan ? item.patron : item.catalogId ?? item.id}</td><td><button className="row-arrow" aria-label={`${item.title} ${t("ansehen")}`} onClick={() => {setSelected(item.id); setNotice("");}}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("Keine passenden Medien gefunden. Versuche einen anderen Suchbegriff.")}</div>}</div>
@@ -182,9 +190,14 @@ function App() {
     </Dialog.Root>
   </div>;
 }
+function mediaStatus(book: Book) {
+  return book.status ?? (book.patron ? "borrowed" : "available");
+}
+
 function Status({book, language}: {book: Book; language: Language}) {
   const labels = { available: "Verfügbar", borrowed: "Ausgeliehen", reserved: "Reserviert", damaged: "Beschädigt", lost: "Verloren" } as const;
-  return <span className={`status ${book.patron || (book.status && book.status !== "available") ? "on-loan" : ""}`}><span/> {translate(language, labels[book.status ?? (book.patron ? "borrowed" : "available")])}</span>;
+  const status = mediaStatus(book);
+  return <span className={`status ${status !== "available" ? "on-loan" : ""}`}><span/> {translate(language, labels[status])}</span>;
 }
 
 createRoot(document.getElementById("root")!).render(<App/>);

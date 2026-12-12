@@ -6,3 +6,5 @@
 .catalog-top{flex-wrap:wrap}
 .media-filters{display:flex;flex-wrap:wrap;gap:6px}
 .media-filters button[aria-pressed="true"]{background:var(--hover);border-color:var(--accent)}
+.availability-filter{display:flex;align-items:center;gap:6px;cursor:pointer}
+.availability-filter input{accent-color:var(--accent)}

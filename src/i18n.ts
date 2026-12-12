@@ -43,6 +43,7 @@ const en: Record<string, string> = {
   "Durchsuche deinen Bestand": "Search your collection",
   "Medien auswählen, um sie zurückzugeben": "Select an item to return it",
   "Medien suchen": "Search items",
+  "Nur verfügbare Medien": "Only available media",
   "Titel, Autor oder ISBN suchen": "Search title, author or ISBN",
   "KATEGORIE": "CATEGORY",
   "STATUS": "STATUS",
