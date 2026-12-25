@@ -145,6 +145,7 @@ const messages = {
   remove: ["Löschen", "Delete"],
   add: ["Hinzufügen", "Add"],
   search: ["Suchen", "Search"],
+  patronSearchPlaceholder: ["Name, E-Mail, Mitgliedsnr.", "Name, email, member no."],
   noEntries: ["Keine Einträge gefunden.", "No entries found."],
   confirmDelete: ["Diesen Eintrag wirklich löschen?", "Delete this entry?"],
   loading: ["Wird geladen…", "Loading…"],

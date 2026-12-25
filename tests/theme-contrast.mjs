@@ -31,7 +31,8 @@ const pairs = [
   [4.5, ["ok"], ["ok-bg"]],
   [4.5, ["loan"], ["loan-bg", "surface", "hover"]],
   [4.5, ["overdue"], ["overdue-bg", "surface", "hover"]],
-  // The focus outline and the borders of controls.
+  // The focus outline and the borders of inputs, selects and checkboxes. --button-border has no minimum:
+  // a button is identified by its text, and the check below keeps that token on buttons.
   [3, ["accent"], grounds],
   [3, ["control-border"], ["bg", "surface", "hover"]]
 ];
@@ -97,7 +98,15 @@ const files = (await readdir("src", { recursive: true, withFileTypes: true }))
   .filter(entry => entry.isFile() && /\.(css|tsx?)$/.test(entry.name))
   .map(entry => join(entry.parentPath, entry.name).replaceAll("\\", "/"))
   .filter(path => path !== "src/theme.css");
-const outside = [];
-for (const path of files) outside.push(...violations(path, await readFile(path, "utf8")));
+const outside = [], lightlyBordered = [];
+for (const path of files) {
+  const text = await readFile(path, "utf8");
+  outside.push(...violations(path, text));
+  for (const [, selectors, body] of text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (body.includes("--button-border")) lightlyBordered.push(...selectors.split(",").map(selector => selector.trim()));
+  }
+}
 assert.deepEqual(outside, [], "colours and shadows belong in src/theme.css");
+assert.ok(lightlyBordered.length);
+assert.deepEqual(lightlyBordered.filter(selector => !/(\.secondary|button)(:[\w-]+(\([^)]*\))?)*$/.test(selector)), [], "only buttons have the light border");
 console.log(`Theme: ${files.length} files without own colours or shadows, contrast of both themes passed`);

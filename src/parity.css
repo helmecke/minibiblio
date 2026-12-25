@@ -9,7 +9,7 @@
 .parity-message[role="alert"] { background: var(--overdue-bg); color: var(--overdue); }
 .parity-message.budget-warning { background: var(--loan-bg); color: var(--loan); border: 1px solid var(--loan); border-width: 1px 0; font-weight: 600; }
 
-.parity button, .parity input[type="file"]::file-selector-button { cursor: pointer; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 7px 12px; font-size: 13px; font-weight: 600; }
+.parity button, .parity input[type="file"]::file-selector-button { cursor: pointer; border: 1px solid var(--button-border); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 7px 12px; font-size: 13px; font-weight: 600; }
 .parity input[type="file"]::file-selector-button { margin-right: 10px; }
 .parity button:hover:not(:disabled) { background: var(--hover); }
 .parity button:disabled { opacity: .55; cursor: not-allowed; }
@@ -18,12 +18,18 @@
 .parity-toolbar, .parity-actions { display: flex; align-items: end; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
 .parity-actions { justify-content: flex-end; margin: 18px 0 0; }
 /* Backup and restore are not the save of this screen, and restore must not invite. */
-.parity .parity-actions.plain button:last-child { background: var(--surface); color: var(--text); border-color: var(--control-border); }
+.parity .parity-actions.plain button:last-child { background: var(--surface); color: var(--text); border-color: var(--button-border); }
 .parity .parity-actions.plain button:last-child:hover:not(:disabled) { background: var(--hover); }
 .parity-toolbar h2 { margin: 0; }
 .parity-toolbar label { width: min(22rem, 100%); }
-.parity-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 24px 0; }
-.parity-tabs button[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+/* The patron search is the catalog search field, not a labelled form field. */
+.parity label.search { display: flex; width: 290px; max-width: 100%; font-weight: 400; }
+.parity .search input { border: 0; margin: 0; padding: 0; background: transparent; }
+.parity-tabs { display: flex; flex-wrap: wrap; gap: 18px; padding: 8px 24px 0; }
+/* The tabs of style.css, not the management button above. */
+.parity .parity-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); padding: 7px 0 5px; }
+.parity .parity-tabs button:hover { color: var(--text); }
+.parity .parity-tabs button[aria-pressed="true"] { border-bottom-color: var(--accent); color: var(--accent); }
 
 .parity label { display: block; font-size: 13px; font-weight: 600; }
 .parity input, .parity select, .parity textarea { display: block; width: 100%; margin-top: 6px; padding: 7px 10px; font-weight: 400; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
@@ -31,6 +37,8 @@
 .parity-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin-top: 16px; }
 .parity-form { margin-top: 32px; }
 .parity-panel > .parity-form:first-child { margin-top: 0; }
+/* The patron form opens between the search and the list. */
+.parity-toolbar + .parity-form { margin: 0 0 32px; }
 .parity .reading + h2, .parity .reading + .parity-table { margin-top: 24px; }
 /* Forms stop at a reading width; tables beside them keep the whole panel. */
 .parity-panel form { max-width: 46rem; }

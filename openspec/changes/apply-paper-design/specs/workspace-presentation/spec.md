@@ -85,11 +85,17 @@ The application SHALL show an opened medium as a full page with its serif title,
 - **AND** they come before the label and value rows and the loan history
 
 ### Requirement: Media are marked by a coloured spine
-The application SHALL mark each medium in the media list and on its item page with a small coloured spine and SHALL NOT show cover pictures.
+The application SHALL mark each medium in the media list and on its item page with a small coloured spine and SHALL NOT show cover pictures. The colour SHALL follow the medium's category, and a medium without a category SHALL have a neutral spine.
 
 #### Scenario: View a medium
 - **WHEN** a user views a medium in the list or on its page
 - **THEN** a small coloured spine is shown beside it and no cover picture appears
+
+#### Scenario: Recognise a category
+- **GIVEN** two media of the same category, one of them added in the application, and one without a category
+- **WHEN** a user views them, also after restarting the application
+- **THEN** the two have the same spine colour as before
+- **AND** the medium without a category has a neutral spine
 
 ### Requirement: Display choices survive a restart
 The application SHALL keep the selected language and light or dark theme until the user changes them. A new installation SHALL start in German with the light theme.

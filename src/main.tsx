@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Dialog } from "@base-ui/react/dialog";
-import { ArrowDownLeft, ArrowLeft, ArrowRight, BookOpen, ChartColumn, Check, ChevronRight, DatabaseBackup, FileSpreadsheet, Library, Moon, Receipt, Search, Settings, Sun, Users, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowRight, BookOpen, ChartColumn, Check, ChevronRight, DatabaseBackup, FileSpreadsheet, Languages, Library, Moon, Receipt, Search, Settings, Sun, Users, X } from "lucide-react";
 import "@fontsource-variable/public-sans";
 import "@fontsource-variable/source-serif-4";
 import "./theme.css";
@@ -24,6 +24,7 @@ import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
 import RetireDialog from "./RetireDialog";
 import { wrapTitle } from "./wrap-title";
 import { searchMedia } from "./media-search";
+import { spineColor } from "./spine";
 
 const unavailable = async (): Promise<never> => { throw new Error("Desktop bridge unavailable"); };
 const missingBridge: LibraryApi = { listBooks: unavailable, listPatrons: unavailable, checkout: unavailable, returnBook: unavailable, extendLoan: unavailable };
@@ -196,7 +197,7 @@ function App() {
           {tools.map(navEntry)}
         </div>
       </nav>
-      <div className="side-bottom">{browserMode && <div className="prototype-box"><span className="sparkle">✳</span><div><strong>{t("testLibrary")}</strong><p>{t("testDataOnly")}</p></div></div>}<button className="theme" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>{theme === "light" ? <Moon size={17}/> : <Sun size={17}/>} {t(theme === "light" ? "darkTheme" : "lightTheme")}</button><button className="theme" onClick={() => setLanguage(language === "de" ? "en" : "de")}>{t("otherLanguage")}</button></div>
+      <div className="side-bottom">{browserMode && <div className="prototype-box"><span className="sparkle">✳</span><div><strong>{t("testLibrary")}</strong><p>{t("testDataOnly")}</p></div></div>}<button className="theme" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>{theme === "light" ? <Moon size={17}/> : <Sun size={17}/>} {t(theme === "light" ? "darkTheme" : "lightTheme")}</button><button className="theme" onClick={() => setLanguage(language === "de" ? "en" : "de")}><Languages size={17} aria-hidden="true"/> {t("otherLanguage")}</button></div>
     </aside>
     <div className="workspace">
       <header className="topbar"><div><span className="breadcrumb">{t("library")}</span><ChevronRight size={14}/>{screen !== "catalog" && screen !== "patrons" && <><span className="breadcrumb">{t("management")}</span><ChevronRight size={14}/></>}<strong>{t(screenLabels[screen])}</strong>{book && <><ChevronRight size={14}/><span>{book.title}</span></>}</div>{browserMode && <div className="top-right"><span className="demo-dot"/> {t("browserMode")}</div>}</header>
@@ -206,7 +207,7 @@ function App() {
         {screen === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={() => { void api.listBooks().then(setBooks); void api.listPatrons().then(setPatrons); }} /> : <p className="unavailable">{t("migrationDesktopOnly")}</p>) : screen !== "catalog" && screen !== "patrons" ? (parityApi ? screen === "reports" ? <Reports api={parityApi} language={language}/> : screen === "acquisitions" ? <Acquisitions library={window.library!} language={language}/> : screen === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language}/> : <p className="unavailable">{t("managementDesktopOnly")}</p>) : screen === "patrons" ? (parityApi ? <Patrons api={parityApi} language={language}/> : <p className="unavailable">{t("patronsDesktopOnly")}</p>) : catalogEditor && parityApi ? <CatalogEditor key={catalogEditor} api={parityApi} language={language} itemId={catalogEditor} retired={books.some(item => item.id === catalogEditor && item.retirement)} onClose={() => setCatalogEditor(null)} onChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
           <button ref={backButton} className="back" onClick={() => setSelected(null)}><ArrowLeft size={16}/> {t("backTo")} {t(onLoan ? "loans" : "catalog")}</button>
           <div className="detail-head">
-            <span className={`spine ${book.color}`} aria-hidden="true"/>
+            <span className={`spine ${spineColor(book.category)}`} aria-hidden="true"/>
             <div>
               <div className="eyebrow">{t("itemEyebrow")} · {book.catalogId ?? book.id}</div>
               <h1>{book.title}</h1>
@@ -261,9 +262,9 @@ function App() {
               </div>
               {mediaView === "all" && parityApi && <button className="primary" onClick={() => setCatalogEditor("new")}>{t("add")}</button>}
               <div className="media-filters" role="group" aria-label={t("mediaView")}>
-                <button className="secondary" aria-pressed={mediaView === "all"} onClick={() => showMedia("all")}>{t("allMedia")}</button>
-                <button className="secondary" aria-pressed={onLoan} onClick={() => showMedia("on-loan")}>{t("onLoan")}</button>
-                {window.library && <button className="secondary" aria-pressed={retiredView} onClick={() => showMedia("retired")}>{t("retired")}</button>}
+                <button className="tab" aria-pressed={mediaView === "all"} onClick={() => showMedia("all")}>{t("allMedia")}</button>
+                <button className="tab" aria-pressed={onLoan} onClick={() => showMedia("on-loan")}>{t("onLoan")}</button>
+                {window.library && <button className="tab" aria-pressed={retiredView} onClick={() => showMedia("retired")}>{t("retired")}</button>}
               </div>
               <label className="availability-filter">
                 <input type="checkbox" checked={onlyAvailable} onChange={event => setOnlyAvailable(event.target.checked)} />
@@ -280,7 +281,7 @@ function App() {
               <button className="secondary" disabled={!chosen.length} onClick={event => openRetire(chosen, event.currentTarget)}>{t("retire")}</button>
               <button className="secondary" disabled={!chosen.length} onClick={() => setSelection(new Set())}>{t("clearSelection")}</button>
             </div>}
-            <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t(onLoan ? "borrowerColumn" : "itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} disabled={!canRetire(item)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => {setSelected(item.id); setNotice("");}}><span className={`spine ${item.color}`} aria-hidden="true"/><span><strong style={onLoan ? undefined : { whiteSpace: "pre" }}>{onLoan ? item.title : wrapTitle(item.title)}</strong><small>{[item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{onLoan ? item.patron : item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => {setSelected(item.id); setNotice("");}}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("noMatchingItems")}</div>}</div>
+            <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t(onLoan ? "borrowerColumn" : "itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} disabled={!canRetire(item)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => {setSelected(item.id); setNotice("");}}><span className={`spine ${spineColor(item.category)}`} aria-hidden="true"/><span><strong style={onLoan ? undefined : { whiteSpace: "pre" }}>{onLoan ? item.title : wrapTitle(item.title)}</strong><small>{[item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{onLoan ? item.patron : item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => {setSelected(item.id); setNotice("");}}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("noMatchingItems")}</div>}</div>
           </div>
         </section>}
       </main><footer>MiniBiblio <span>{t("footer")}</span></footer>

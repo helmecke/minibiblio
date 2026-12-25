@@ -31,7 +31,7 @@ See `proposal.md` for motivation. The relevant current state:
 
 A new `src/theme.css` defines all colours, the two font families, radii, and the floating shadow on `.app` and `.app[data-theme="dark"]`, including `color-scheme` so that native selects, date inputs, and scrollbars follow. Dialogs drawn by the application portal into `.app`, so they inherit; native confirm and file dialogs belong to the operating system and are not themed. `style.css`, `tailwind.css`, and `parity.css` keep only layout and component rules that reference the tokens; the `--p-*` set and the dark overrides for `.parity` are removed. No colour value or shadow may remain outside `theme.css` (see the check below). Merging all stylesheets into one file was rejected: it enlarges the diff without changing the result.
 
-Initial values (our own; all text pairs are at least 5.6:1, control borders at least 3:1):
+Initial values (our own; all text pairs are at least 5.6:1, the borders of inputs, selects, and checkboxes at least 3:1):
 
 | Token | Light | Dark |
 | --- | --- | --- |
@@ -42,7 +42,8 @@ Initial values (our own; all text pairs are at least 5.6:1, control borders at l
 | ink | `#1d1c19` | `#ece9e1` |
 | muted ink | `#5d5950` | `#aca79b` |
 | thin rule | `#e3dfd5` | `#35332d` |
-| control border | `#858074` | `#7a766b` |
+| control border (inputs, selects, checkboxes) | `#858074` | `#7a766b` |
+| button border (buttons with text) | `#cbc6b9` | `#4b483f` |
 | accent (ink blue) | `#2a4a7c` | `#9db9e8` |
 | text on accent | `#ffffff` | `#111a28` |
 | accent tint | `#e7ecf5` | `#252e40` |
@@ -50,9 +51,11 @@ Initial values (our own; all text pairs are at least 5.6:1, control borders at l
 | on loan | `#77500d` on `#f7eeda` | `#e3bd74` on `#322917` |
 | overdue | `#9c2b20` on `#fae7e4` | `#f3a197` on `#3b221e` |
 
-Corners are 3 to 4 px; panels and lists are separated by 1 px rules; only dialogs and the skip link have a shadow. The media list panel stays flush with square corners. The focus indicator is a 3 px accent outline. The six spine colours, the text on covers while they still exist, the dialog backdrop, and the floating shadow are tokens too.
+Corners are 3 to 4 px; panels and lists are separated by 1 px rules; only dialogs and the skip link have a shadow. The media list panel stays flush with square corners. The focus indicator is a 3 px accent outline. A button is identified by its text, which meets 4.5:1, so its border is light and has no contrast minimum; only button rules may use that token. Views and sections (media views, acquisitions) are text tabs without a box, with a 2 px accent underline on the open one; they stay buttons with `aria-pressed`.
 
-`tests/theme-contrast.mjs` runs in `npm test` and does two things. It reads the tokens from `theme.css` and computes the WCAG ratios for every used text pair (4.5:1) and for focus and control borders (3:1). And it fails on any colour written outside `theme.css` in `src/**/*.{css,ts,tsx}`:
+The six spine colours, the neutral spine, the text on covers while they still exist, the dialog backdrop, and the floating shadow are tokens too.
+
+`tests/theme-contrast.mjs` runs in `npm test` and does two things. It reads the tokens from `theme.css` and computes the WCAG ratios for every used text pair (4.5:1) and for focus and field borders (3:1); it also fails if the button border token is used outside a button rule. And it fails on any colour written outside `theme.css` in `src/**/*.{css,ts,tsx}`:
 
 - hex values and `rgb`, `hsl`, `hwb`, `lab`, `lch`, `oklab`, `oklch`, and `color()` functions;
 - in colour, background, border, outline, fill, stroke, accent-colour, caret, and shadow declarations (stylesheets and style props), any word left after removing `var()`, lengths, line styles, and `none`, `transparent`, `currentColor`, `inherit`, and `inset`, which catches named colours such as `color:white`;
@@ -78,7 +81,9 @@ Serif applies to screen, section, and dialog titles and to media titles in the l
 
 The list rows use a spine about 6 by 32 px instead of the 37 by 48 px cover, with about 50 px row height. The top bar, list header, selection bar, table header, and footer are tightened so that eight rows fit into a 1366 by 688 content area, the realistic maximized window on a 1366 by 768 screen. The footer stays, slimmer. `wrapTitle` and its existing test are unchanged.
 
-The item page drops the cover column: spine, serif title, author, status badge, and actions form the head; details, description, and retirement data follow as label and value rows (`.facts`), then the loan section with history. At 1366 by 688 the head is fully visible without scrolling; the spine has a `.spine` class that the test uses. The status badge moves from the "About this item" panel into the head, so tests that read it there change their selector.
+The spine colour is computed in the renderer from the category text (trimmed, case-insensitive hash onto the six colours; neutral without a category). Nothing is stored, and the colour the database still returns is not used. With six colours, different categories can share one. Choosing colours per category was rejected: it needs a setting and stored data.
+
+The item page drops the cover column: spine, serif title, author, status badge, and actions form the head; details, description, and retirement data follow as label and value rows (`.facts`), then the loan section with history. At 1366 by 688 the head is fully visible without scrolling; the spine has a `.spine` class that the test uses. The patron form opens above the patron list with its first field focused, so that opening it is visible however long the list is; the patron search looks like the catalog search. The status badge is larger on the item page than in lists, and moves from the "About this item" panel into the head, so tests that read it there change their selector.
 
 ### Overdue is decided in one place
 

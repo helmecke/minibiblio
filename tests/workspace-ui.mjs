@@ -193,7 +193,7 @@ async function readingWidth() {
     await span(page.locator(".parity-table table"), "patron list");
     await page.locator(".parity-toolbar > button").click();
     await check(page.locator(".parity form"), form, "patron form");
-    await span(page.locator(".parity-table table"), "patron list above the form");
+    await span(page.locator(".parity-table table"), "patron list below the form");
 
     await nav("Einstellungen");
     await check(page.locator(".parity form"), form, "settings");
@@ -240,10 +240,10 @@ async function readingWidth() {
   await page.setViewportSize({ width: 1366, height: 688 });
 }
 
-async function addMedia(titles) {
-  await page.evaluate(async titles => {
-    for (const title of titles) await window.library.parity.saveCatalog({ title, author: "Test", isbn: "", publisher: "", year: "2024", description: "", genre: "Roman", language: "German", location: "", type: "book", status: "available" });
-  }, titles);
+async function addMedia(titles, genre = "Roman") {
+  await page.evaluate(async ({ titles, genre }) => {
+    for (const title of titles) await window.library.parity.saveCatalog({ title, author: "Test", isbn: "", publisher: "", year: "2024", description: "", genre, language: "German", location: "", type: "book", status: "available" });
+  }, { titles, genre });
   await page.reload();
   await page.locator("tbody tr").first().waitFor();
 }
@@ -283,7 +283,9 @@ async function itemPage() {
   const head = page.locator(".detail-head");
   const actions = async () => (await head.locator(".detail-actions button").allTextContents()).map(text => text.trim());
   const openItem = async title => { await nav("Katalog"); await page.getByRole("button", { name: `${title} ansehen`, exact: true }).click(); };
+  const listSize = parseFloat(await computed("tbody .status", "font-size"));
   await openItem("Wildes Grün");
+  assert.ok(parseFloat(await computed(".detail-head .status", "font-size")) >= listSize + 4, "the status is larger on the item page");
   assert.deepEqual(await actions(), ["Medium ausleihen", "Bearbeiten", "Aussondern", "Löschen"]);
   assert.match(await head.locator("h1").evaluate(element => getComputedStyle(element).fontFamily), /^"Source Serif 4 Variable"/);
   const layout = await page.evaluate(() => {
@@ -310,6 +312,103 @@ async function itemPage() {
   assert.ok(await page.getByRole("button", { name: "Aussonderung zurücknehmen" }).isVisible());
 }
 
+const edges = {
+  light: { field: "rgb(133, 128, 116)", button: "rgb(203, 198, 185)" },
+  dark: { field: "rgb(122, 118, 107)", button: "rgb(75, 72, 63)" }
+};
+/** Views and sections are underlined text; buttons have light borders, fields keep the strong one. */
+async function quietControls() {
+  const clear = "rgba(0, 0, 0, 0)";
+  async function tabs(selector, theme) {
+    const [open, other] = [`${selector}[aria-pressed="true"]`, `${selector}[aria-pressed="false"]`];
+    for (const tab of [open, other]) {
+      assert.equal(await computed(tab, "border-top-width"), "0px", `${theme}: ${tab}`);
+      assert.equal(await computed(tab, "border-bottom-width"), "2px", `${theme}: ${tab}`);
+      assert.equal(await computed(tab, "background-color"), clear, `${theme}: ${tab}`);
+    }
+    assert.equal(await computed(open, "border-bottom-color"), paper[theme].accent, `${theme}: ${open}`);
+    assert.equal(await computed(other, "border-bottom-color"), clear, `${theme}: ${other}`);
+  }
+  for (const theme of themes) {
+    await setTheme(theme);
+    await nav("Katalog");
+    await page.mouse.move(0, 0);
+    await tabs(".media-filters button", theme);
+    assert.equal(await computed(".search", "border-top-color"), edges[theme].field);
+    assert.equal(await computed(".selection-bar button", "border-top-color"), edges[theme].button);
+    const headers = await page.locator("thead th").evaluateAll(cells => cells.map(cell => getComputedStyle(cell).textTransform));
+    assert.deepEqual([...new Set(headers)], ["uppercase"]);
+    await nav("Erwerbung");
+    await page.locator(".parity-tabs button").first().waitFor();
+    await page.mouse.move(0, 0);
+    await tabs(".parity-tabs button", theme);
+    await nav("Personen");
+    assert.equal(await computed(".parity .search", "border-top-color"), edges[theme].field);
+    await page.locator(".parity-toolbar > button").click();
+    assert.equal(await computed(".parity-form select", "border-top-color"), edges[theme].field);
+    assert.equal(await computed(".parity-form .parity-actions button:first-child", "border-top-color"), edges[theme].button);
+  }
+  await setTheme("light");
+}
+
+/** The colour follows the category text alone, in the list and on the item page, also after a restart. */
+async function spines() {
+  await nav("Katalog");
+  await addMedia(["Ohne Kategorie"], "");
+  await addMedia(["Neuer Roman"]);
+  const colour = title => page.locator("tbody tr", { hasText: title }).locator(".spine").evaluate(element => getComputedStyle(element).backgroundColor);
+  const read = async () => {
+    const found = {};
+    for (const title of ["Zwischen den Zeilen", "Das Haus am Meer", "Neuer Roman", "Wildes Grün", "Eine Karte für morgen", "Ohne Kategorie"]) found[title] = await colour(title);
+    return found;
+  };
+  const colours = await read();
+  assert.equal(colours["Neuer Roman"], colours["Zwischen den Zeilen"]);
+  assert.equal(colours["Das Haus am Meer"], colours["Zwischen den Zeilen"]);
+  assert.ok(new Set(Object.values(colours)).size > 2, JSON.stringify(colours));
+  assert.equal(colours["Ohne Kategorie"], "rgb(154, 149, 138)");
+  assert.equal(Object.values(colours).filter(value => value === colours["Ohne Kategorie"]).length, 1);
+  await app.close();
+  await open();
+  assert.deepEqual(await read(), colours, "a restart keeps the colours");
+  await page.locator(".book-link", { hasText: "Neuer Roman" }).click();
+  assert.equal(await computed(".detail-head .spine", "background-color"), colours["Neuer Roman"]);
+}
+
+/** The patron form opens above a long list, with its first field focused. */
+async function patronForm() {
+  await page.setViewportSize({ width: 1366, height: 688 });
+  await page.evaluate(async () => {
+    for (let number = 1; number <= 30; number++) await window.library.parity.savePatron({ first_name: "Fiktiv", last_name: `Person ${number}`, email: "", phone: "", address: "", birthdate: "", status: "active" });
+  });
+  await nav("Personen");
+  await page.locator(".parity-table tbody tr").nth(29).waitFor();
+  const first = page.getByLabel("Vorname", { exact: true });
+  const ready = async label => {
+    await first.waitFor();
+    assert.ok(await first.evaluate(element => element === document.activeElement), `${label}: the first field has focus`);
+    const box = await first.boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height <= 688, `${label}: the first field is in view`);
+    assert.ok(box.y < (await page.locator(".parity-table").boundingBox()).y, `${label}: the form is above the list`);
+  };
+  await page.locator(".parity-toolbar > button").click();
+  await ready("add");
+  await page.getByRole("button", { name: "Bearbeiten" }).last().click();
+  await ready("edit from the end of the list");
+  await page.getByLabel("Nachname", { exact: true }).focus();
+  await page.locator(".parity-toolbar > button").click();
+  await ready("opened again");
+}
+
+/** In a narrow window the language button shows an icon instead of nothing. */
+async function languageIcon() {
+  await page.setViewportSize({ width: 620, height: 688 });
+  const icon = page.getByRole("button", { name: "English", exact: true }).locator("svg");
+  const box = await icon.boundingBox();
+  assert.ok(box?.width >= 16, JSON.stringify(box));
+  await page.setViewportSize({ width: 1366, height: 688 });
+}
+
 try {
   await open();
   await typefaces();
@@ -319,5 +418,9 @@ try {
   await readingWidth();
   await compactList();
   await itemPage();
-  console.log(`Workspace UI: bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed. Disposable profile: ${directory}`);
+  await quietControls();
+  await spines();
+  await patronForm();
+  await languageIcon();
+  console.log(`Workspace UI: bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed, as did tabs and borders, category spines, the patron form and the language icon. Disposable profile: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }
