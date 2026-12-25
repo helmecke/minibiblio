@@ -732,10 +732,146 @@ async function personPage() {
   console.log("Loans UI: person page with loans, Extend, Return, Undo, Edit, Delete, Back and Ctrl+F passed");
 }
 
+async function lendSeveral() {
+  await open();
+  await returnFixtureLoans();
+  const nina = await addPerson("Nina", "Nutzer");
+  const other = await addPerson("Otto", "Anders");
+  await addPerson("Ines", "Inaktiv", "inactive");
+  await addPerson("Susi", "Gesperrt", "suspended");
+  const ids = {};
+  for (const [title, author] of [["Erstes Buch", "Ada Autorin"], ["Zweites Buch", "Ben Autor"], ["Drittes Buch", "Cleo Autorin"], ["Viertes Buch", "Dora Autorin"], ["Kaputtes Buch", "Test"], ["Altbestand", "Test"]]) ids[title] = await addMedium(title, author);
+  await bridge("checkout", ids.Altbestand, nina);
+  await whileClosed(db => db.prepare("UPDATE parity_catalog_items SET status='damaged' WHERE id=?").run(ids["Kaputtes Buch"]));
+  await nav("Personen");
+  const openPerson = async name => { await page.getByRole("button", { name, exact: true }).press("Enter"); await page.getByRole("heading", { name, exact: true }).waitFor(); };
+  const backToPatrons = page.getByRole("button", { name: "Zurück zu Personen" });
+  for (const name of ["Ines Inaktiv", "Susi Gesperrt"]) {
+    await openPerson(name);
+    await page.getByText("Nur aktive Personen können ausleihen.").waitFor();
+    assert.equal(await page.locator(".lending input").count(), 0);
+    await backToPatrons.click();
+  }
+  await openPerson("Nina Nutzer");
+  const search = page.getByLabel("Medium zum Ausleihen suchen");
+  const collected = async () => page.getByRole("list", { name: "Zum Ausleihen" }).locator("strong").allTextContents();
+  const lendButton = page.locator(".lending .primary");
+  /** Types a search and adds a medium, all by keyboard. */
+  async function add(text, title) {
+    await search.focus();
+    await press("Control+a");
+    await type(text);
+    const button = page.getByRole("button", { name: `Hinzufügen: ${title}`, exact: true });
+    await button.press("Enter");
+    await search.and(page.locator(":focus")).waitFor();
+  }
+  const remove = title => page.getByRole("button", { name: `Entfernen: ${title}`, exact: true }).press("Enter");
+  const niLoans = () => read(db => db.prepare("SELECT catalog_item_id AS item, due_date, checkout_date, notes FROM parity_loans WHERE patron_id=? AND return_date IS NULL").all(nina)).map(row => ({ ...row }));
+
+  // Unavailable media are shown with their state and cannot be added.
+  await search.fill("Kaputtes");
+  await page.locator(".matches").getByText("Beschädigt").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Hinzufügen: Kaputtes Buch" }).isDisabled(), true);
+  await search.fill("Altbestand");
+  await page.locator(".matches").getByText("Ausgeliehen").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Hinzufügen: Altbestand" }).isDisabled(), true);
+  await search.fill("gibt es nicht");
+  await page.locator(".lending").getByText("Keine passenden Medien gefunden.", { exact: false }).waitFor();
+
+  // By title and by author; added media cannot be added twice; removed ones are not lent.
+  await add("erstes", "Erstes Buch");
+  await add("ben autor", "Zweites Buch");
+  await add("drittes", "Drittes Buch");
+  assert.equal(await page.getByRole("button", { name: "Hinzugefügt: Drittes Buch" }).isDisabled(), true);
+  assert.deepEqual(await collected(), ["Erstes Buch", "Zweites Buch", "Drittes Buch"]);
+  await remove("Zweites Buch");
+  assert.deepEqual(await collected(), ["Erstes Buch", "Drittes Buch"]);
+  await add("zweites", "Zweites Buch");
+
+  // Unsaved: Ctrl+F asks, and a current loan opened and left keeps everything.
+  await page.getByLabel("Leihfrist").selectOption("21");
+  await page.getByLabel("Notizen").fill("Zusammen für Fiktion");
+  async function asksAndKeeps() {
+    await press("Control+f");
+    await page.getByRole("button", { name: "Weiter bearbeiten" }).press("Enter");
+  }
+  await asksAndKeeps();
+  await personList("Aktuelle Ausleihen").locator(".book-link", { hasText: "Altbestand" }).click();
+  await page.getByRole("heading", { name: "Altbestand" }).waitFor();
+  await asksAndKeeps();
+  await page.getByRole("button", { name: "Zurück zu Nina Nutzer" }).click();
+  assert.deepEqual(await collected(), ["Erstes Buch", "Drittes Buch", "Zweites Buch"]);
+  assert.equal(await page.getByLabel("Notizen").inputValue(), "Zusammen für Fiktion");
+  // The offered periods are loaded anew with the page.
+  await page.locator(".lending option").first().waitFor({ state: "attached" });
+  assert.equal(await page.getByLabel("Leihfrist").inputValue(), "21");
+  await page.locator(".person-head").getByRole("button", { name: "Bearbeiten" }).click();
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  assert.equal((await collected()).length, 3, "editing the person keeps them");
+
+  // Two lent elsewhere meanwhile: nothing is lent, and the first of them in the list is named.
+  await bridge("checkout", ids["Zweites Buch"], other);
+  await bridge("checkout", ids["Drittes Buch"], other);
+  await lendButton.press("Enter");
+  await page.locator(".lending").getByRole("alert").filter({ hasText: "Nichts wurde ausgeliehen: „Drittes Buch“ ist bereits ausgeliehen." }).waitFor();
+  assert.deepEqual(niLoans().map(loan => loan.item), [ids.Altbestand]);
+  assert.deepEqual(await collected(), ["Erstes Buch", "Drittes Buch", "Zweites Buch"]);
+  await remove("Drittes Buch");
+  await lendButton.press("Enter");
+  await page.locator(".lending").getByRole("alert").filter({ hasText: "„Zweites Buch“ ist bereits ausgeliehen." }).waitFor();
+  await remove("Zweites Buch");
+  assert.equal(await page.locator(".lending").getByRole("alert").count(), 0);
+  await add("viertes", "Viertes Buch");
+  await bridge("parity.saveCatalog", { ...(await bridge("parity.listCatalog")).value.find(item => item.id === ids["Viertes Buch"]), status: "reserved" });
+  await lendButton.press("Enter");
+  await page.locator(".lending").getByRole("alert").filter({ hasText: "„Viertes Buch“ ist reserviert." }).waitFor();
+  await remove("Viertes Buch");
+
+  // Correct and retry, with three media, one period and one note.
+  await bridge("returnBook", ids["Zweites Buch"]);
+  await bridge("returnBook", ids["Drittes Buch"]);
+  // Returned past the screen: an extension reloads it, and the collected media stay.
+  await page.getByRole("button", { name: "Verlängern: Altbestand" }).press("Enter");
+  await page.getByText("Die Ausleihe wurde verlängert.").waitFor();
+  await add("zweites", "Zweites Buch");
+  await add("drittes", "Drittes Buch");
+  assert.equal(await lendButton.innerText(), "3 Medien ausleihen");
+  await lendButton.press("Enter");
+  await page.getByRole("status").filter({ hasText: "3 Medien wurden an Nina Nutzer ausgeliehen." }).waitFor();
+  const lent = niLoans().filter(loan => loan.item !== ids.Altbestand);
+  assert.deepEqual(lent.map(loan => loan.item).sort(), [ids["Erstes Buch"], ids["Zweites Buch"], ids["Drittes Buch"]].sort());
+  assert.equal(new Set(lent.map(loan => localDay(loan.due_date))).size, 1);
+  assert.equal(localDay(lent[0].due_date), localDay(dayFromNow(21)));
+  assert.ok(lent.every(loan => loan.notes === "Zusammen für Fiktion"));
+  await personList("Aktuelle Ausleihen").locator("tr", { hasText: "Erstes Buch" }).waitFor();
+  assert.equal(await page.getByRole("list", { name: "Zum Ausleihen" }).count(), 0);
+  assert.equal(await search.inputValue(), "");
+  // Nothing is left to ask about.
+  await bridge("parity.saveCatalog", { ...(await bridge("parity.listCatalog")).value.find(item => item.id === ids["Viertes Buch"]), status: "available" });
+  await press("Control+f");
+  await page.getByLabel("Medien suchen").and(page.locator(":focus")).waitFor();
+
+  // Who was deactivated meanwhile gets the reason, and no media can be collected.
+  await nav("Personen");
+  await openPerson("Nina Nutzer");
+  await add("viertes", "Viertes Buch");
+  assert.equal(await page.getByLabel("Notizen").inputValue(), "");
+  assert.equal(await page.getByLabel("Leihfrist").inputValue(), "14");
+  const record = (await bridge("parity.listPatrons")).value.find(entry => entry.id === nina);
+  await bridge("parity.savePatron", { ...record, status: "inactive" });
+  await lendButton.press("Enter");
+  await page.locator(".lending").getByRole("alert").filter({ hasText: "Die Person ist nicht aktiv" }).waitFor();
+  await page.getByText("Nur aktive Personen können ausleihen.").waitFor();
+  assert.equal(niLoans().length, 4);
+  await close();
+  console.log("Loans UI: several media lent together by keyboard, refusals, retry and unsaved input passed");
+}
+
 try {
   await bridgeCalls();
   await borrowerField();
   await returnOnItemPage();
   await loansList();
   await personPage();
+  await lendSeveral();
 } finally { await close(); }

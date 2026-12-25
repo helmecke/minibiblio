@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { Book } from "../api";
 import { isOpenLoan, localDate, type Patron, type PatronLoan } from "../domain";
@@ -8,8 +8,10 @@ import { openLoans } from "../loans";
 import { spineColor } from "../spine";
 import { wrapTitle } from "../wrap-title";
 
-export default function Person({ person, books, loans, onLoans, onLoadError, revision, language, actions, saving, onBack, onEdit, onDelete }: {
+export default function Person({ lending, person, books, loans, onLoans, onLoadError, revision, language, actions, saving, onBack, onEdit, onDelete }: {
   person: Patron & { id: string }; books: Book[];
+  /** The section that lends several media. */
+  lending: ReactNode;
   /** Every loan of the person; null while the first load runs. */
   loans: PatronLoan[] | null; onLoans: (loans: PatronLoan[]) => void; onLoadError: () => void;
   /** Changes with every change to loans. */
@@ -46,6 +48,7 @@ export default function Person({ person, books, loans, onLoans, onLoadError, rev
         <tbody>{current.map(item => <LoanRow key={item.id} item={item} language={language} {...actions}/>)}</tbody></table></div>}
       {loans && current.length === 0 && <p className="none">{t("noCurrentLoans")}</p>}
     </div>
+    {lending}
     <div className="catalog-panel">
       <h2>{t("pastLoans")}</h2>
       {past.length > 0 && <div className="table-wrap"><table><thead><tr><th>{t("itemColumn")}</th><th>{t("loanedColumn")}</th><th>{t("dueColumn")}</th><th>{t("returnedColumn")}</th></tr></thead>

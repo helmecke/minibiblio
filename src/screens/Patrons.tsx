@@ -5,21 +5,25 @@ import { patronStatuses, type Patron, type PatronLoan, type PatronStatus } from 
 import { translate, type Language, type MessageKey } from "../i18n";
 import { useUnsaved } from "../unsaved";
 import type { LoanActions } from "../LoanRow";
+import Lending, { noLending, type LendingDraft } from "./Lending";
 import Person from "./Person";
 import { Screen, useLoaded, useScreenStatus } from "./Screen";
 
 /** Held by the app, because a medium opened from a person page replaces Patrons on screen. */
-export type People = { records: Patron[]; query: string; person: string | null; loans: PatronLoan[] | null };
-export const noPeople: People = { records: [], query: "", person: null, loans: null };
+export type People = { records: Patron[]; query: string; person: string | null; loans: PatronLoan[] | null; lending: LendingDraft };
+/** No person page open, and nothing collected on one. */
+export const noPerson = { person: null, loans: null, lending: noLending };
+export const noPeople: People = { records: [], query: "", ...noPerson };
 
 const blankPatron = (): Patron => ({ first_name: "", last_name: "", email: "", phone: "", address: "", birthdate: "", status: "active" });
 const fields = ["first_name", "last_name", "email", "phone", "address", "birthdate"] as const;
 
-export default function Patrons({ api, language, people, onPeople, books, revision, actions, onOpenPerson, onChanged }: {
+export default function Patrons({ api, language, people, onPeople, books, revision, actions, onOpenPerson, onChanged, onLent }: {
   api: ParityApi; language: Language; people: People; onPeople: (change: Partial<People>) => void;
   books: Book[]; revision: number; actions: LoanActions; onOpenPerson: (id: string) => void;
   /** After a person was saved or deleted: borrowers and loans may read differently. */
   onChanged: () => void;
+  onLent: () => Promise<void>;
 }) {
   const t = (key: MessageKey) => translate(language, key);
   const status = useScreenStatus(language);
@@ -43,7 +47,9 @@ export default function Patrons({ api, language, people, onPeople, books, revisi
     {status.error && <div className="notice" role="alert">{t(status.error)}</div>}
     {status.notice && <div className="notice" role="status">{t(status.notice)}</div>}
     <Person person={{ ...person, id: person.id! }} books={books} loans={people.loans} onLoans={loans => onPeople({ loans })} onLoadError={() => status.setError("failed")} revision={revision} language={language} actions={actions} saving={status.busy}
-      onBack={() => onPeople({ person: null, loans: null })} onEdit={() => open({ ...person })} onDelete={() => void remove(person.id!, () => onPeople({ person: null, loans: null }))}/>
+      onBack={() => onPeople(noPerson)} onEdit={() => open({ ...person })} onDelete={() => void remove(person.id!, () => onPeople(noPerson))}
+      lending={<Lending key={person.id} person={{ ...person, id: person.id! }} books={books} draft={people.lending} onDraft={lending => onPeople({ lending })} api={api} language={language} onLent={onLent}
+        onPatronError={() => void api.listPatrons().then(setPatrons).catch(() => status.setError("failed"))}/>}/>
   </>;
   return <Screen language={language} status={status}>
     <section className="parity-panel">

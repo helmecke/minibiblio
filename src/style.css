@@ -158,6 +158,25 @@ td.due { font-variant-numeric: tabular-nums; }
 .person-head .facts > div { grid-template-columns: 6.5rem minmax(0, 1fr); padding: 6px 0; }
 .person > .catalog-panel > h2 { padding: 12px 24px 8px; }
 .person > .catalog-panel > .none { margin: 0; padding: 0 24px 14px; color: var(--muted); font-size: 13px; }
+/* Lending several media keeps the reading width inside its full-width rule. */
+.lending > h2 { padding: 12px 24px 8px; }
+.lending-body { max-width: 52rem; padding: 0 24px 16px; }
+.lending-body .search { width: min(24rem, 100%); }
+.lending-body h3 { font-family: var(--font-sans); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 18px 0 6px; }
+.media-lines { list-style: none; margin: 8px 0 0; padding: 0; }
+.media-lines li { display: flex; align-items: center; gap: 12px; padding: 5px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.media-lines .medium { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.media-lines .medium strong, .media-lines .medium small { display: block; }
+.media-lines .medium strong { font-family: var(--font-serif); font-size: 15px; font-weight: 600; line-height: 1.3; }
+.media-lines .medium small { color: var(--muted); font-size: 12px; }
+.media-lines .status { white-space: nowrap; }
+.media-lines .secondary { padding: 4px 10px; font-size: 12px; min-width: 7.5rem; }
+.lending-terms { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 16px; margin: 12px 0 14px; }
+.lending-terms .field ~ .field { margin-top: 0; }
+.lending-terms textarea { height: 36px; margin-bottom: 0; }
+.lending-body .none { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.lending-done, .lending-error { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--radius); background: var(--accent-bg); font-size: 13px; }
+.lending-error { margin-top: 12px; background: var(--overdue-bg); color: var(--overdue); }
 .history p { border-top: 1px solid var(--border); padding-top: 8px; margin: 8px 0 0; font-size: 13px; }
 
 .notice { display: flex; align-items: center; gap: 9px; padding: 10px 24px; background: var(--accent-bg); border-bottom: 1px solid var(--border); font-size: 13px; }
