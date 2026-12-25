@@ -22,6 +22,40 @@ try {
   assert.equal(await page.getByLabel("Notizen").inputValue(), "");
   await page.getByRole("button", { name: "Abbrechen" }).click();
 
+  // Both media views: a return dialog starts empty too, and a language change keeps view and filter.
+  await nav(/Katalog/);
+  const views = page.getByRole("group", { name: "Medienansicht" });
+  await views.getByRole("button", { name: "Ausgeliehen" }).click();
+  await page.locator(".book-link").first().click();
+  await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
+  await page.getByLabel("Notizen").fill("Fictional discarded return");
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
+  assert.equal(await page.getByLabel("Notizen").inputValue(), "");
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await page.getByRole("button", { name: /Zurück zu/ }).click();
+  await page.getByLabel("Nur verfügbare Medien").check();
+  await page.getByText("Keine passenden Medien gefunden.", { exact: false }).waitFor();
+  await language("English");
+  assert.equal(await page.getByRole("button", { name: "On loan" }).getAttribute("aria-pressed"), "true");
+  assert.equal(await page.getByLabel("Only available media").isChecked(), true);
+  await language("Deutsch");
+
+  // A stale load error disappears when the media view changes.
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.listBooks = ipcMain._invokeHandlers.get("library:listBooks");
+    ipcMain.removeHandler("library:listBooks");
+    ipcMain.handle("library:listBooks", () => { throw new Error("ERR_REQUEST"); });
+  });
+  await nav(/Katalog/);
+  await page.getByRole("alert").waitFor();
+  await views.getByRole("button", { name: "Ausgeliehen" }).click();
+  await page.getByRole("alert").waitFor({ state: "hidden" });
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("library:listBooks");
+    ipcMain.handle("library:listBooks", globalThis.listBooks);
+  });
+
   // A late initial load must not wipe a new item being typed.
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler("parity:listCatalog");
