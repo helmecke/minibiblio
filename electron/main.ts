@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from "electron";
-import { mkdirSync, openSync, fstatSync, readSync, closeSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, openSync, fstatSync, readSync, closeSync, existsSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -7,6 +7,8 @@ import { pathToFileURL } from "node:url";
 import { openLibrary } from "./database";
 import { clearFolder, readSelection, suggestedName, writeForOpening } from "./files";
 import { summaryHtml } from "./summary-html";
+import { allowedAddress, createLookup, type Fetch } from "./lookup";
+import { recordedAnswers } from "./recorded-lookup";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
 import { isLoanDays, LibraryError, MAX_COVER_BYTES } from "../src/domain";
@@ -89,6 +91,33 @@ function checkpointForTests(checkpoint: string): void {
   const wait = new Int32Array(new SharedArrayBuffer(4));
   while (!existsSync(release)) Atomics.wait(wait, 0, 0, 50);
 }
+/**
+ * The only way out to the internet: a session held in memory, without cache or cookies, that reaches nothing but the
+ * permitted services. A test profile never uses the network: recorded answers take its place, or all is refused.
+ */
+function lookupFetch(): Fetch {
+  const network = session.fromPartition("lookup", { cache: false });
+  const recordings = testDir ? process.env.MINIBIBLIO_TEST_LOOKUP : undefined;
+  const refuseAll = Boolean(testDir) && !recordings;
+  // Redirects pass here too.
+  network.webRequest.onBeforeRequest((details, callback) => callback({ cancel: refuseAll || !allowedAddress(details.url) }));
+  network.setUserAgent("MiniBiblio", "en");
+  if (recordings) {
+    const answers = recordedAnswers(recordings);
+    network.protocol.handle("https", async request => {
+      for (let url = request.url; ;) {
+        appendFileSync(join(resolve(testDir!), "lookup-requests.log"), `${JSON.stringify({ method: request.method, url })}\n`);
+        const response = await answers(url, { signal: request.signal });
+        // An intercepted redirect would keep its status, so a permitted one is followed here. Any other is left to
+        // the network stack, where the filter has to stop it.
+        const location = response.headers.get("location");
+        if (!location || !allowedAddress(location)) return response;
+        url = location;
+      }
+    });
+  }
+  return (url, { signal }) => network.fetch(url, { signal, credentials: "omit", cache: "no-store" });
+}
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   /** Copies written for opening. One folder per profile, so that each run clears only its own. */
@@ -145,6 +174,11 @@ else {
         }
       });
     };
+    const lookup = createLookup(lookupFetch());
+    register("lookup:find", 1, isbn => {
+      if (typeof isbn !== "string" || isbn.length > 100) throw new LibraryError("ERR_INPUT");
+      return lookup.find(isbn);
+    });
     const library = database.library, backups = database.backups, acquisitions = database.acquisitions;
     register("library:listBooks", 0, () => library.listBooks());
     register("library:listPatrons", 0, () => library.listBorrowers());

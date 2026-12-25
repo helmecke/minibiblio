@@ -124,7 +124,7 @@ The offers and the "language untouched" mark are state outside the draft, becaus
 
 ### Tests never contact the real services
 
-In a test profile, and only there, `MINIBIBLIO_TEST_LOOKUP` names a folder of recorded answers that replaces the network, including failures and delays. A test profile without it refuses all outgoing requests. A separate manual check against the real services belongs to acceptance.
+In a test profile, and only there, `MINIBIBLIO_TEST_LOOKUP` names a folder of recorded answers that replaces the network, including failures and delays. A test profile without it refuses all outgoing requests. The recorded answers are served by intercepting `https` in the lookup session, so the host filter stays in front of them, and each request is noted in `lookup-requests.log` in the test profile. With a filter attached, Electron keeps the status of an intercepted redirect, so the test handler follows permitted redirects itself and leaves any other to the filter; followed redirects over the real network report the final status. A separate manual check against the real services belongs to acceptance.
 
 ## Risks / Trade-offs
 

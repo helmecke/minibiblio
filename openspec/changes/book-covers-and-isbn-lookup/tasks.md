@@ -16,7 +16,7 @@
 
 - [x] 3.1 Write `src/isbn-lookup.ts` with the ISBN check and the merge into a draft; verify with a new headless `tests/isbn-lookup.mjs` covering ISBN-10 and ISBN-13, empty, equal, and different values, and the preset language
 - [x] 3.2 Write `electron/lookup.ts` with the MARC and Open Library readers, merging, cover order, limits, and deadline; verify with trimmed recorded answers for non-sorting marks, bracketed years, volumes, several titles, unknown ISBN, malformed answers, one failing source, and a slow source
-- [ ] 3.3 Add the restricted in-memory session, the host filter, the `MINIBIBLIO_TEST_LOOKUP` replacement, and the IPC and preload calls; verify with an Electron test that a redirect to another host is not followed, that a test profile without recorded answers sends nothing, and that a request contains only the ISBN
+- [x] 3.3 Add the restricted in-memory session, the host filter, the `MINIBIBLIO_TEST_LOOKUP` replacement, and the IPC and preload calls; verify with an Electron test that a redirect to another host is not followed, that a test profile without recorded answers sends nothing, and that a request contains only the ISBN
 - [ ] 3.4 Add `tests/isbn-lookup.mjs` to `npm test` and the Windows CI job; verify that both run it
 
 ## 4. Showing covers

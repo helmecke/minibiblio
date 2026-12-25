@@ -1,4 +1,5 @@
 import type { Catalog, CatalogInput, CatalogStatus, CoverInfo, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
+import type { LookupResult } from "./isbn-lookup";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
 
 /** A borrower to choose; the membership number tells equal names apart. */
@@ -36,6 +37,7 @@ export interface DesktopLibraryApi extends LibraryApi {
   listPatronLoans(patronId: string): Promise<PatronLoan[]>;
   parity: ParityBridge;
   acquisitions: AcquisitionsBridge;
+  lookup: LookupBridge;
   chooseLegacyExport(): Promise<ImportSummary | null>;
   commitLegacyExport(): Promise<ImportSummary>;
 }
@@ -61,6 +63,11 @@ export interface AcquisitionsBridge {
   undoRetirement(itemId: string): Promise<void>;
   saveMoney(entry: MoneyInput): Promise<void>;
   deleteMoney(id: string): Promise<void>;
+}
+/** Finding a medium on the internet. Only staff start it. */
+export interface LookupBridge {
+  /** Rejects an invalid ISBN without a request; failing services are reported in the result. */
+  find(isbn: string): Promise<LookupResult>;
 }
 /** Management operations across the preload bridge. Save methods create when id is absent and update otherwise. */
 export interface ParityBridge {
