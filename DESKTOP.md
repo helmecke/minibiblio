@@ -37,6 +37,16 @@ directory; the app accepts `MINIBIBLIO_TEST_DIR` only within such a folder.
 Those test folders are left in place for inspection. Never point tests at a
 real library or backup.
 
+## Interface
+
+The application starts in the catalog with the search field focused. Ctrl+F
+returns there from any screen and asks first if an open form holds changed
+input. The tools under Management open directly from the sidebar. Language and
+light or dark theme are kept per Windows account in the application profile;
+backups and legacy imports do not carry them. A new profile starts in German
+with the light theme. Both typefaces ship with the application, with their
+licences in `licenses/` inside it.
+
 ## Acquisitions
 
 The desktop application records invoices with their files, donated media, money
@@ -100,9 +110,10 @@ npm run build
 npm run desktop
 ```
 
-Root `npm test` runs only
-initialization, legacy-import validation, and signing-mode checks; it does not
-replace the Electron, browser, packaging, or clean-VM acceptance checks below.
+Root `npm test` runs headless checks only (database initialization,
+legacy-import validation, signing mode, review regressions, library and
+acquisition rules, theme colours and contrast); it does not replace the
+Electron, browser, packaging, or clean-VM acceptance checks below.
 
 For browser UI work (synthetic in-memory data, reset on reload):
 
@@ -126,7 +137,14 @@ node tests/validation-ui.mjs
 node tests/keyboard-ui.mjs
 node tests/backup-restore-ui.mjs
 node tests/crash-recovery.mjs
+node tests/workspace-ui.mjs
+node tests/screenshots-ui.mjs
 ```
+
+`workspace-ui` checks theme, layout, navigation, the search shortcut, unsaved
+input and remembered preferences. `screenshots-ui` captures every screen and
+dialog in both themes at 1366 by 688 into `evidence/screenshots/` for review by
+eye; it asserts nothing about their looks.
 
 The browser test uses Microsoft Edge at the standard Windows path; set
 `$env:BROWSER_PATH` to an alternate Chromium executable if needed. It opens

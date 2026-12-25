@@ -5,6 +5,10 @@ Use English for all development work, including code, identifiers, comments, doc
 ## Interface design
 
 - Let lists and tables use the available workspace width without outer main-content padding or margins, and limit item pages and forms to a reading width (`.reading`, `.details`). Avoid separate introductory page-heading blocks and demo banners; retain functional section headings, detail titles, and safety notices.
+- Colours and shadows live only in `src/theme.css` (light and dark); `tests/theme-contrast.mjs` enforces that and the text contrast. Fields keep `--control-border`; only buttons with text use the lighter `--button-border`.
+- Titles use Source Serif 4, everything else Public Sans, both bundled as files (never `data:` URLs, which the CSP blocks).
+- Each administrative tool opens from its own sidebar entry; there is no Management overview page.
+- A form holds its input as one draft object and registers it with `useUnsaved(draft, baseline)` (`src/unsaved.ts`); without that, Ctrl+F drops the input unasked.
 
 ## Desktop development
 
@@ -16,7 +20,7 @@ Use English for all development work, including code, identifiers, comments, doc
 
 - `npm run build` type-checks before bundling the renderer and Electron. `npm run test:desktop` builds first; other Electron UI scripts require a current build (for example, `node tests/catalog-title-wrap.mjs`).
 - For `npm run test:browser`, first start `npm run dev` on `127.0.0.1:5173`. The test defaults to Windows Edge; set `BROWSER_PATH` for another Chromium executable, and `BROWSER_TEST_URL` if this checkout's server is on another port.
-- `npm test` runs headless checks only: database initialization, legacy-import validation, signing mode, review regressions, and library rules. Windows CI also runs `node tests/profile-isolation.mjs` and `npm run test:installer-safety`; GUI and installed-app acceptance are manual. See `DESKTOP.md` for focused checks and `PARITY_REVIEW.md` before claiming legacy workflow parity.
+- `npm test` runs headless checks only: database initialization, legacy-import validation, signing mode, review regressions, library and acquisition rules, and the theme check. `node tests/workspace-ui.mjs` covers theme, layout, navigation, the search shortcut and remembered preferences; `node tests/screenshots-ui.mjs` writes every screen to `evidence/screenshots/` for review by eye. Windows CI also runs `node tests/profile-isolation.mjs` and `npm run test:installer-safety`; GUI and installed-app acceptance are manual. See `DESKTOP.md` for focused checks and `PARITY_REVIEW.md` before claiming legacy workflow parity.
 
 ## Legacy data and releases
 
