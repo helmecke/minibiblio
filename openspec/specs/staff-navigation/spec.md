@@ -7,7 +7,7 @@ Give library staff direct access to everyday workspaces and a coherent location 
 ## Requirements
 
 ### Requirement: Staff have one persistent primary navigation
-The application SHALL provide one persistent primary sidebar with Catalog, Patrons, and Management in that order. The Catalog entry SHALL open the shared media workspace, which SHALL provide views for all catalog media and for media currently on loan. The sidebar SHALL indicate the active workspace and SHALL NOT display a second persistent sidebar.
+The application SHALL provide one persistent primary sidebar with Catalog, Patrons, and Management in that order. The Catalog entry SHALL open the shared media workspace, which SHALL provide views for all catalog media in the current collection, for media currently on loan, and, in the desktop application, for retired media. The sidebar SHALL indicate the active workspace and SHALL NOT display a second persistent sidebar.
 
 #### Scenario: Navigate between workspaces
 - **WHEN** a staff member selects one of the primary entries
@@ -15,7 +15,7 @@ The application SHALL provide one persistent primary sidebar with Catalog, Patro
 
 #### Scenario: Switch media views
 - **GIVEN** a staff member is in the shared media workspace
-- **WHEN** they select the view for all media or media currently on loan
+- **WHEN** they select the view for all media, media currently on loan, or retired media
 - **THEN** the shared list shows the corresponding media without navigating to a separate primary workspace
 
 #### Scenario: Open an administrative tool
@@ -26,7 +26,7 @@ The application SHALL provide one persistent primary sidebar with Catalog, Patro
 #### Scenario: Display German translations
 - **WHEN** a staff member selects German
 - **THEN** the primary labels include "Katalog", "Personen", and "Verwaltung"
-- **AND** the administrative tool labels are "Berichte", "CSV-Import", "Einstellungen", and "Migration"
+- **AND** the administrative tool labels are "Berichte", "Erwerbung", "CSV-Import", "Einstellungen", and "Migration"
 
 ### Requirement: Catalog work is available in Catalog
 The application SHALL let staff find, add, edit, and delete catalog records from the all-media view in the shared media workspace, subject to existing validation and deletion restrictions. Staff SHALL be able to edit the record already open without navigating to a separate management workspace.
@@ -64,7 +64,7 @@ The application SHALL support existing checkout, return, and renewal workflows i
 - **AND** existing availability checks, loan periods, notes, and confirmations continue to apply
 
 ### Requirement: Management presents administrative tools
-The application SHALL provide a full-width Management overview linking to Reports, CSV import, Settings, and Migration. Migration SHALL remain distinct from CSV import, and backup and restore SHALL remain in Settings.
+The application SHALL provide a full-width Management overview linking to Reports, Acquisitions, CSV import, Settings, and Migration. Migration SHALL remain distinct from CSV import, and backup and restore SHALL remain in Settings.
 
 #### Scenario: Open and return from a tool
 - **WHEN** a staff member opens any tool from Management
