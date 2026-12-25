@@ -2,7 +2,7 @@
 
 ## 1. Library format version 5
 
-- [ ] 1.1 Add the `item_covers` table with its checks as migration to version 5, with safety copy, second copy name, and checkpoint; verify in `tests/library-rules.mjs` that libraries of versions 3 and 4 upgrade with unchanged records, that an interrupted or failed upgrade leaves the previous version, and that a DNB row with a picture is refused
+- [x] 1.1 Add the `item_covers` table with its checks as migration to version 5, with safety copy, second copy name, and checkpoint; verify in `tests/library-rules.mjs` that libraries of versions 3 and 4 upgrade with unchanged records, that an interrupted or failed upgrade leaves the previous version, and that a DNB row with a picture is refused
 - [ ] 1.2 Accept backups of versions 3, 4, and 5 in `electron/backup.ts`; verify that a round trip returns identical covers, that older backups restore without covers, and that a damaged or unknown version is refused
 - [ ] 1.3 Delete covers with their medium and on legacy import, and extend the import notice in both languages; verify with rule tests
 - [ ] 1.4 Update the version expectations in the existing tests and the upgrade and rollback section of `DESKTOP.md`; verify that `npm test`, `node tests/crash-recovery.mjs`, `node tests/backup-restore-ui.mjs`, and `node tests/preview-backup-restore.mjs` pass

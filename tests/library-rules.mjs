@@ -1,7 +1,7 @@
 import { build } from "esbuild";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -23,7 +23,7 @@ const sql = (path, work) => {
   try { return work(db); } finally { db.close(); }
 };
 /** Removes what version 4 added, to simulate an earlier library. */
-const dropAcquisitions = ["acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`).join("; ");
+const dropAcquisitions = ["item_covers", "acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`).join("; ");
 const loans = path => sql(path, db => db.prepare("SELECT * FROM parity_loans ORDER BY rowid").all());
 /** Calendar days between the local dates of two moments. */
 const days = (from, to) => {
@@ -284,15 +284,15 @@ test("duplicate identifiers and missing records have their own codes", () => {
   } finally { close(); }
 });
 
-test("a v0 database migrates to version 4 and keeps a safety copy per step", () => {
+test("a v0 database migrates to version 5 and keeps a safety copy per step", () => {
   const path = nextPath();
   sql(path, db => db.exec("CREATE TABLE sentinel (value TEXT); INSERT INTO sentinel VALUES ('fictional v0')"));
   openLibrary(path).close();
-  assert.equal(sql(path, db => db.prepare("PRAGMA user_version").get().user_version), 4);
-  for (const step of [1, 2, 3, 4]) {
+  assert.equal(sql(path, db => db.prepare("PRAGMA user_version").get().user_version), 5);
+  for (const step of [1, 2, 3, 4, 5]) {
     assert.equal(sql(`${path}.before-v${step}.bak`, db => db.prepare("SELECT value FROM sentinel").get().value), "fictional v0");
   }
-  sql(path, db => db.exec("PRAGMA user_version=5"));
+  sql(path, db => db.exec("PRAGMA user_version=6"));
   assert.throws(() => openLibrary(path), /newer version/);
 });
 
@@ -311,6 +311,94 @@ test("a v2 database upgrades only next to a matching safety copy", async () => {
   const upgraded = openLibrary(clean);
   try { assert.equal(upgraded.library.listCatalog()[0].title, "Changed since the copy"); }
   finally { upgraded.close(); }
+});
+
+const version3Tables = ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
+const version4Tables = [...version3Tables, "acq_invoices", "acq_invoice_items", "acq_donations", "acq_money", "acq_retirements", "acq_files", "acq_closed_years"];
+const tableRows = (path, tables) => sql(path, db => Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all()])));
+const userVersion = path => sql(path, db => db.prepare("PRAGMA user_version").get().user_version);
+const copiesOf = async (path, step) => (await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-v${step}`)).sort();
+
+/** Rows in every acquisitions table, written directly. */
+function seedAcquisitions(path, bookId, second) {
+  sql(path, db => {
+    const at = "2025-03-01T10:00:00.000Z";
+    db.prepare("INSERT INTO acq_invoices VALUES ('inv', 'Fictional Books', '2025-03-01', 395, 'note', ?, ?)").run(at, at);
+    db.prepare("INSERT INTO acq_invoice_items VALUES (?, 'inv', 1299)").run(bookId);
+    db.prepare("INSERT INTO acq_donations VALUES (?, '2025-04-01', 'Fictional Donor')").run(second);
+    db.prepare("INSERT INTO acq_money VALUES ('money', 'funding', '2025-02-01', 5000, '', '', ?, ?)").run(at, at);
+    db.prepare("INSERT INTO acq_retirements VALUES (?, '2025-05-01', 'sold', '', ?)").run(second, at);
+    db.prepare("INSERT INTO acq_files VALUES ('file', 'inv', 'invoice.pdf', 256, ?, ?)").run(Uint8Array.from({ length: 256 }, (_, n) => n), at);
+    db.prepare("INSERT INTO acq_closed_years VALUES (2024, '{}')").run();
+  });
+}
+
+/** A library as an earlier version left it, holding a loan and, for version 4, acquisitions data. */
+async function earlierLibrary(version) {
+  const { path, library: rules, close, bookId, patronId } = library();
+  rules.checkout(bookId, patronId);
+  const second = addItem(rules, "Second item");
+  close();
+  if (version === 4) seedAcquisitions(path, bookId, second);
+  sql(path, db => db.exec(version === 4 ? "DROP TABLE item_covers; PRAGMA user_version=4" : `${dropAcquisitions}; PRAGMA user_version=3`));
+  for (const step of [4, 5]) await rm(`${path}.before-v${step}.bak`);
+  return path;
+}
+
+test("libraries of versions 3 and 4 upgrade to version 5 with unchanged records and a safety copy", async () => {
+  for (const [version, tables] of [[3, version3Tables], [4, version4Tables]]) {
+    const path = await earlierLibrary(version), before = tableRows(path, tables);
+    openLibrary(path).close();
+    assert.equal(userVersion(path), 5);
+    assert.deepEqual(tableRows(path, tables), before);
+    assert.deepEqual(tableRows(path, ["item_covers"]).item_covers, []);
+    assert.deepEqual(await copiesOf(path, 5), [`${basename(path)}.before-v5.bak`]);
+    assert.equal(userVersion(`${path}.before-v5.bak`), 4);
+    assert.deepEqual(tableRows(`${path}.before-v5.bak`, tables), before);
+  }
+});
+
+test("an interrupted or failed version 5 upgrade leaves version 4 and the retry reuses the safety copy", async () => {
+  const path = await earlierLibrary(4), before = tableRows(path, version4Tables);
+  assert.throws(() => openLibrary(path, checkpoint => { if (checkpoint === "schema-v5-before-commit") throw new Error("Injected upgrade failure."); }), /Injected/);
+  assert.equal(userVersion(path), 4);
+  assert.deepEqual(tableRows(path, version4Tables), before);
+  assert.deepEqual(sql(path, db => db.prepare("SELECT name FROM sqlite_master WHERE name='item_covers'").all()), []);
+  const copy = await readFile(`${path}.before-v5.bak`);
+  openLibrary(path).close();
+  assert.equal(userVersion(path), 5);
+  assert.deepEqual(tableRows(path, version4Tables), before);
+  assert.deepEqual(await copiesOf(path, 5), [`${basename(path)}.before-v5.bak`]);
+  assert.deepEqual(await readFile(`${path}.before-v5.bak`), copy);
+});
+
+test("an unlike version 5 safety copy is kept and a second one written, also when only a file differs", async () => {
+  for (const change of ["UPDATE acq_files SET content=x'00'", "UPDATE acq_money SET amount_cents=1"]) {
+    const path = await earlierLibrary(4);
+    openLibrary(path).close();
+    const first = await readFile(`${path}.before-v5.bak`);
+    await writeFile(path, first);
+    sql(path, db => db.exec(change));
+    openLibrary(path).close();
+    assert.equal(userVersion(path), 5);
+    assert.deepEqual(await readFile(`${path}.before-v5.bak`), first, change);
+    const copies = await copiesOf(path, 5);
+    assert.equal(copies.length, 2, change);
+    assert.match(copies.find(name => name !== `${basename(path)}.before-v5.bak`), /\.before-v5-[0-9a-f-]{36}\.bak$/);
+  }
+});
+
+test("the covers table refuses a stored picture of the German National Library and incomplete covers", () => {
+  const { path, close, bookId } = library();
+  close();
+  sql(path, db => {
+    const insert = db.prepare("INSERT OR REPLACE INTO item_covers VALUES (?, ?, ?, ?, '2026-01-01T00:00:00.000Z')");
+    const picture = Uint8Array.of(0xff, 0xd8, 0xff);
+    for (const [source, isbn, image] of [["dnb", "9783551551672", picture], ["dnb", null, null], ["file", null, null], ["openlibrary", null, null], ["google", null, picture]]) {
+      assert.throws(() => insert.run(bookId, source, isbn, image), /CHECK constraint/, `${source} ${isbn} ${image}`);
+    }
+    for (const [source, isbn, image] of [["dnb", "9783551551672", null], ["file", null, picture], ["openlibrary", null, picture]]) insert.run(bookId, source, isbn, image);
+  });
 });
 
 test("restore accepts a complete backup and rejects incompatible ones before changing anything", () => {

@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { books, patrons } from "../src/fixtures";
 import type { Book } from "../src/api";
 import { snapshot } from "./backup";
@@ -17,10 +17,10 @@ function atomic(db: DatabaseSync, work: () => void): void {
   catch (error) { db.exec("ROLLBACK"); throw error; }
 }
 
-/** Brings the library at `path` to schema version 4, keeping a safety copy of every earlier state. */
+/** Brings the library at `path` to schema version 5, keeping a safety copy of every earlier state. */
 export function migrate(db: DatabaseSync, path: string, existing: boolean, { testCheckpoint, seedFixtures }: Options): void {
   const version = userVersion(db);
-  if (version > 4) throw new Error("The database was created by a newer version.");
+  if (version > 5) throw new Error("The database was created by a newer version.");
   if (version < 1) {
     if (existing) snapshot(db, `${path}.before-v1.bak`);
     atomic(db, () => { createV1(db, seedFixtures); db.exec("PRAGMA user_version=1"); });
@@ -38,13 +38,32 @@ export function migrate(db: DatabaseSync, path: string, existing: boolean, { tes
     });
   }
   if (version < 4) {
-    ensureV4SafetyCopy(db, `${path}.before-v4`);
+    ensureSafetyCopy(db, `${path}.before-v4`, 3, legacyTables);
     atomic(db, () => {
       createAcquisitions(db);
       testCheckpoint?.("schema-v4-before-commit");
       db.exec("PRAGMA user_version=4");
     });
   }
+  if (version < 5) {
+    ensureSafetyCopy(db, `${path}.before-v5`, 4, version4Tables);
+    atomic(db, () => {
+      createCovers(db);
+      testCheckpoint?.("schema-v5-before-commit");
+      db.exec("PRAGMA user_version=5");
+    });
+  }
+}
+
+/** Version 5 only adds a table. A cover of the German National Library is a reference: its picture cannot be stored. */
+function createCovers(db: DatabaseSync): void {
+  db.exec(`CREATE TABLE item_covers (
+    catalog_item_id TEXT PRIMARY KEY NOT NULL REFERENCES parity_catalog_items(id),
+    source TEXT NOT NULL CHECK (source IN ('openlibrary', 'file', 'dnb')),
+    isbn TEXT, image BLOB, updated_at TEXT NOT NULL,
+    CHECK ((source = 'dnb') = (image IS NULL)),
+    CHECK (source <> 'dnb' OR isbn IS NOT NULL)
+  );`);
 }
 
 /** Version 4 only adds tables. Amounts are cents, dates local calendar days (YYYY-MM-DD). */
@@ -141,34 +160,42 @@ function upgradeToV2(db: DatabaseSync): void {
   for (const l of oldLoans) records.addLoan({ id: `v1-${l.id}`, loan_id: `v1-${l.id}`, catalog_item_id: l.book_id, patron_id: l.patron_id, checkout_date: l.checkout_at, due_date: new Date(Date.parse(l.checkout_at) + 14 * 86400000).toISOString(), return_date: l.returned_at, status: l.returned_at ? "returned" : "active", notes: null, created_at: l.checkout_at, updated_at: l.returned_at ?? l.checkout_at });
 }
 
+/** Versions 2 and 3 hold the same tables. */
+const legacyTables = ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
+const version4Tables = [...legacyTables, "acq_invoices", "acq_invoice_items", "acq_donations", "acq_money", "acq_retirements", "acq_files", "acq_closed_years"];
+
+/** The rows of one table in a comparable form. File contents count by their hash, so they are never held twice. */
+function comparableRows(db: DatabaseSync, table: string): string {
+  const rows: string[] = [];
+  for (const row of db.prepare(`SELECT * FROM main."${table}"`).iterate()) {
+    rows.push(JSON.stringify(Object.values(row).map(value => value instanceof Uint8Array ? createHash("sha256").update(value).digest("hex") : value)));
+  }
+  return JSON.stringify(rows.sort());
+}
+
 /** Why the safety copy at `path` cannot stand in for the library at schema `version`; undefined if it can. */
-function copyMismatch(db: DatabaseSync, path: string, version: number): "is not valid" | "does not match the library" | undefined {
+function copyMismatch(db: DatabaseSync, path: string, version: number, tables: string[]): "is not valid" | "does not match the library" | undefined {
   const backup = new DatabaseSync(path, { readOnly: true });
   try {
     const integrity = backup.prepare("PRAGMA integrity_check").all().map(row => Object.values(row)[0]);
     if (userVersion(backup) !== version || integrity.length !== 1 || integrity[0] !== "ok" || backup.prepare("PRAGMA foreign_key_check").all().length) return "is not valid";
-    // Versions 2 and 3 hold the same tables.
-    for (const table of ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"]) {
-      const currentRows = db.prepare(`SELECT * FROM main."${table}"`).all().map(row => JSON.stringify(row)).sort();
-      const backupRows = backup.prepare(`SELECT * FROM main."${table}"`).all().map(row => JSON.stringify(row)).sort();
-      if (JSON.stringify(currentRows) !== JSON.stringify(backupRows)) return "does not match the library";
-    }
+    for (const table of tables) if (comparableRows(db, table) !== comparableRows(backup, table)) return "does not match the library";
   } finally { backup.close(); }
 }
 
 /** An interrupted v3 upgrade leaves its safety copy behind; reuse it only if it still matches. */
 function ensureV3SafetyCopy(db: DatabaseSync, path: string): void {
   if (!existsSync(path)) { snapshot(db, path); return; }
-  const mismatch = copyMismatch(db, path, 2);
+  const mismatch = copyMismatch(db, path, 2, legacyTables);
   if (mismatch) throw new Error(`Existing migration safety copy ${mismatch}; migration aborted.`);
 }
 
 /** After a rollback and further use, or a partly written copy, a second copy is taken. Nothing is overwritten. */
-function ensureV4SafetyCopy(db: DatabaseSync, stem: string): void {
+function ensureSafetyCopy(db: DatabaseSync, stem: string, version: number, tables: string[]): void {
   const path = `${stem}.bak`;
   if (!existsSync(path)) { snapshot(db, path); return; }
   let matches = false;
   // A file that cannot be read as a database is kept as it is.
-  try { matches = !copyMismatch(db, path, 3); } catch { /* copy again below */ }
+  try { matches = !copyMismatch(db, path, version, tables); } catch { /* copy again below */ }
   if (!matches) snapshot(db, `${stem}-${randomUUID()}.bak`);
 }
