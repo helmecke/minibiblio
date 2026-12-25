@@ -6,6 +6,50 @@ Let staff take copies out of the collection without losing their history, and pr
 
 ## ADDED Requirements
 
+### Requirement: Retiring is offered in the catalog
+The desktop application SHALL let staff retire the copy of an open catalog record, or several copies selected in the list of all media, in one dialog asking for date, reason and optional note, in the selected language. Browser mode SHALL offer no selection, retiring, undoing or retired view.
+
+#### Scenario: Retire from the record
+- **WHEN** a staff member chooses to retire on an open catalog record and confirms date and reason
+- **THEN** that copy is retired
+
+#### Scenario: Retire a selection
+- **WHEN** a staff member selects two copies in the list of all media and chooses to retire them
+- **THEN** one dialog lists both by catalog ID and title, and confirming it retires both
+
+#### Scenario: Cancel
+- **WHEN** a staff member cancels or presses Escape in the dialog
+- **THEN** nothing is retired and the selection is unchanged
+
+#### Scenario: Browser mode
+- **WHEN** a staff member opens the media list or a record in browser mode
+- **THEN** no selection, retire action or retired view is offered
+
+### Requirement: Selecting copies works by keyboard
+The list of all media SHALL let staff select and unselect each copy with the keyboard, with a control named after the copy, and SHALL show how many copies are selected with a way to clear the selection. A copy on loan SHALL NOT be selectable or retirable from its record.
+
+#### Scenario: Select by keyboard
+- **WHEN** a staff member moves to a copy's selection control with Tab and presses Space
+- **THEN** the copy is selected and the shown number rises
+
+#### Scenario: Copy on loan
+- **GIVEN** a copy on loan
+- **WHEN** a staff member views it in the list or opens its record
+- **THEN** it cannot be selected or retired
+
+### Requirement: The selection survives search and filtering
+Changing the search or the availability filter SHALL keep the selection. The application SHALL show how many selected copies are currently not displayed. Leaving the list of all media for another media view or workspace SHALL clear the selection, as SHALL a successful retirement.
+
+#### Scenario: Search between selections
+- **GIVEN** one selected copy
+- **WHEN** a staff member searches for another copy and selects it
+- **THEN** two copies are selected, one of them reported as not displayed, and the dialog lists both
+
+#### Scenario: Switch view
+- **GIVEN** selected copies
+- **WHEN** a staff member switches to the media on loan and back
+- **THEN** no copy is selected
+
 ### Requirement: Staff can retire copies
 The application SHALL let staff retire one or several copies at once with one date, one reason (worn out, outdated, lost, sold, given away, other) and an optional note. Either all selected copies are retired or none.
 
@@ -47,11 +91,11 @@ The application SHALL NOT allow a retired copy to be borrowed or its status to b
 - **THEN** its details are updated and it stays retired
 
 ### Requirement: A retirement can be undone
-The application SHALL let staff undo a retirement in an open year. The copy SHALL return to the current collection with the status, origin and loan history it had.
+The application SHALL let staff undo a retirement dated in an open year from the copy's record in the retired view. The copy SHALL return to the current collection with the status, origin and loan history it had.
 
 #### Scenario: Undo
 - **GIVEN** a retired copy that had the status "damaged"
-- **WHEN** a staff member undoes the retirement
+- **WHEN** a staff member undoes the retirement on its record
 - **THEN** it appears in the view of all media as damaged
 
 ### Requirement: Copies that records depend on cannot be deleted

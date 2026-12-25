@@ -7,7 +7,7 @@ Acceptance criteria and their proof. "Rules" is `tests/acquisition-rules.mjs` (h
 | AC1 | Invoice | Rules: invoice; UI: invoice | 3.1, 3.2 |
 | AC2 | Donated media | Rules: donations; UI: donations | 4.1 |
 | AC3 | Balance exact to the cent, negative warns only | Rules: money, balance; UI: budget | 2.1, 2.2, 3.1 |
-| AC4 | Retirement and undo | Rules: retirement; UI: retirement | 5.1, 5.2 |
+| AC4 | Retirement and undo | Rules: retirement; UI: selection, retiring and undo in the catalog | 5.1, 5.2, 5.3 |
 | AC5 | Yearly PDF without donor names or notes | Rules: summary data and HTML; UI: text of the generated PDF | 8.1, 8.2 |
 | AC6 | Closing and reopening in every edit path | Rules: one case per writer; UI: closing | 7.1, 7.2 |
 | AC7 | Upgrade, v3 restore, new backup | Rules: upgrade, backup, restore | 1.1, 1.2, 6.1 |
@@ -39,7 +39,8 @@ Acceptance criteria and their proof. "Rules" is `tests/acquisition-rules.mjs` (h
 ## 5. Retirement
 
 - [ ] 5.1 (AC4, AC9) Add retire and undo, refuse checkout and status changes of retired copies, and remove the retirement when a deletable copy is deleted. Verify with rules covering several copies at once, atomic refusal with one on loan, undo restoring status, origin and history, a lost copy staying current until retired, and CSV update of a retired copy.
-- [ ] 5.2 (AC4) Add the retirement section, the retired media view and date and reason on the record, without checkout there and with the status control disabled. Verify with the UI run that a retired copy is absent from the other views and their search, is found in the retired view with its history, and returns after undo.
+- [ ] 5.2 (AC4) Add the retired media view, the record's date, reason and note, "Retire" on the open record with the dialog, and "Undo retirement", without checkout there and with the status control disabled. Verify with the UI run in German and English that a retired copy is absent from the other views and their search, is found in the retired view with its history, returns after undo, and that a copy on loan cannot be retired.
+- [ ] 5.3 (AC4) Add selection in the list of all media and retiring the selection through the same dialog, as in design.md. Verify with the UI run using only the keyboard that several copies are selected across two searches, the hidden count and the dialog list are right, filtering keeps and switching views clears the selection, and cancel changes nothing; with `npm run test:browser` that browser mode has no selection, retire action or retired view; and that `node tests/catalog-title-wrap.mjs` and `node tests/keyboard-ui.mjs` still pass with the added column.
 
 ## 6. Invoice files
 
@@ -48,12 +49,12 @@ Acceptance criteria and their proof. "Rules" is `tests/acquisition-rules.mjs` (h
 
 ## 7. Year closing
 
-- [ ] 7.1 (AC6, AC9) Add close and reopen and the `assertOpen` guard on every writer listed in design.md, including deletion protection for copies counted in a closed year. Verify with rules that close order, current year and latest-first reopening hold, that each writer is rejected for a closed year and for moving a record into or out of one, and that it succeeds after reopening.
-- [ ] 7.2 (AC6) Add closing and reopening with confirmation and locked state in the lists and forms. Verify with the UI run that locked records cannot be changed from any section or the catalog record, files can still be opened and saved, and reopening restores editing.
+- [ ] 7.1 (AC6, AC9) Add close and reopen and the `assertOpen` guard on every writer listed in design.md, including deletion protection for copies counted in a closed year, and reject adding, changing or deleting the opening balance while any year is closed. Verify with rules that an opening balance dated after a closed year is refused and that year's balances stay the same, that change and delete are refused and work after reopening every year, that close order, current year and latest-first reopening hold, that each writer is rejected for a closed year and for moving a record into or out of one, and that it succeeds after reopening.
+- [ ] 7.2 (AC6) Add closing and reopening with confirmation and locked state in the lists and forms. Verify with the UI run that locked records cannot be changed from any section, the opening balance is disabled with its reason, a retirement of a closed year cannot be undone on the record and the dialog cannot date a retirement into it, files can still be opened and saved, and reopening restores editing.
 
 ## 8. Yearly summary
 
-- [ ] 8.1 (AC5) Add the summary data and its escaped German and English HTML. Verify with rules that only the chosen year's records appear, the balances reconcile, the opening-year and earlier-year cases match the specs, markup in titles is escaped, and no donor name or note occurs.
+- [ ] 8.1 (AC5) Add the summary data and its escaped German and English HTML. Verify with rules that only the chosen year's records appear, the balances reconcile, the opening-year and earlier-year cases match the specs, markup in titles is escaped, no donor name or note occurs, and a closed year's summary data is identical before and after every kind of write dated in an open year, including a CSV update that changes no title.
 - [ ] 8.2 (AC5) Add PDF export through the hidden window and the `pdfjs-dist` development dependency. Verify with the UI run that the extracted text of the generated PDF contains the expected records and totals in both languages and none of the seeded donor names or notes, and that attached files are not in it.
 
 ## 9. Integration

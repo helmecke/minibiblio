@@ -53,7 +53,11 @@ Alternative: a `retired` status. Rejected: it widens the legacy format, loses th
 
 A class `Acquisitions` (`electron/acquisitions.ts`) holds the rules of the new tables, next to `Library`, sharing its database and nestable `records.transaction`. New copies go through one `Library` method that reserves the catalog ID and adds the item, so numbering has one implementation. `Library` itself keeps the two rules on existing operations: deletion protection and refusing checkout or status change of retired copies.
 
-One function `assertOpen(date)` guards closed years. Every writer calls it for the old and the new date of the record. The writers are: save and delete invoice; add and remove invoice file; add, change and remove donation; save and delete money entry; retire and undo; delete catalog item (through the protection rule). `saveCatalog` and `importCsv` write no locked data. Restore and legacy import replace the whole library, including `acq_closing`, and are deliberately not blocked.
+One function `assertOpen(date)` guards closed years. Every writer calls it for the old and the new date of the record. The writers are: save and delete invoice; add and remove invoice file; add, change and remove donation; save and delete money entry; retire and undo; delete catalog item (through the protection rule). The opening balance is the exception: its date decides which records count, so adding, changing or deleting it can rewrite years it is not dated in. `saveMoney` and `deleteMoney` therefore reject any write to an `opening` entry while `acq_closing` has a row (`ERR_OPENING_LOCKED`). Alternative: allow it when no closed year's figures would differ. Rejected: it means recomputing every closed year to permit a rare correction, and the answer is harder to explain to staff than "reopen first".
+
+With that rule, no other write dated in an open year reaches a closed year: open years are all later than closed ones, so their records are in no closed balance; both the old and new date are checked; a copy has one origin, so a locked line or donation cannot be taken over; copies on an invoice or counted in a closed year cannot be deleted; catalog IDs cannot be changed by editing or CSV update. Titles can, which is accepted.
+
+`saveCatalog` and `importCsv` write no locked data. Restore and legacy import replace the whole library, including `acq_closing`, and are deliberately not blocked.
 
 Alternative: SQLite triggers. Rejected: a second copy of each rule, with one writer in the application.
 
@@ -116,13 +120,17 @@ One `acquisitions` object on the preload API, channels `acquisitions:*`, each va
 | `addFiles`, `openFile`, `saveFile`, `deleteFile` | invoice files |
 | `exportSummary(year, language)` | PDF |
 
-`listBooks` additionally returns each copy's origin and retirement, which drive the catalog record, the three media views and the copy pickers. A single overview call is enough at a small library's volume.
+`listBooks` additionally returns each copy's origin and retirement (with its `locked` flag), which drive the catalog record, the three media views, selection and the copy picker. The catalog calls `retire` and `undoRetirement` from the same `acquisitions` object and then reloads the list. `overview()` needs no retirement list; only the main process reads retirements for summaries and closing. A single overview call is enough at a small library's volume.
 
-New error codes: `ERR_YEAR_CLOSED`, `ERR_YEAR_ORDER`, `ERR_ORIGIN`, `ERR_OPENING`, `ERR_RETIRED`, `ERR_RETIRE_ON_LOAN`, `ERR_ACQUIRED`, `ERR_FILE_SIZE`, `ERR_FILE_TYPE`, each with a German and English message and no row values.
+New error codes: `ERR_YEAR_CLOSED`, `ERR_YEAR_ORDER`, `ERR_ORIGIN`, `ERR_OPENING`, `ERR_OPENING_LOCKED`, `ERR_RETIRED`, `ERR_RETIRE_ON_LOAN`, `ERR_ACQUIRED`, `ERR_FILE_SIZE`, `ERR_FILE_TYPE`, each with a German and English message and no row values.
 
-### Screen
+### Screens
 
-Acquisitions is one tool with sections for budget, invoices, donated media, retirement and year closing, including the summary export. Invoice, donation and retirement share one copy picker built on the existing media search. A new copy in a form takes title, author, type, ISBN and language; further details are edited on the catalog record. Files are attached on the saved invoice, which opens after saving. Retiring and undoing happen in this module; the catalog record only shows the state.
+Acquisitions is one tool with sections for budget, invoices, donated media and year closing, including the summary export. Invoice and donation forms share one copy picker built on the existing media search. A new copy in a form takes title, author, type, ISBN and language; further details are edited on the catalog record. Files are attached on the saved invoice, which opens after saving. While a year is closed the opening balance controls are disabled with the reason.
+
+Retiring belongs to the catalog, where staff see the copies. In the desktop application the list of all media gains a column of native checkboxes, labelled with title and catalog ID and disabled for copies on loan, and a bar with the number selected, the number of those not displayed, "Retire" and "Clear selection". The open record gets "Retire" next to "Edit" and "Delete". Both open one dialog, built like the checkout dialog (focus kept inside, Escape cancels, focus returns), which lists the copies and asks for date (today by default), reason and note. The record of a retired copy shows date, reason and note and offers "Undo retirement", disabled in a closed year.
+
+The selection is a set of copy IDs in the renderer. Search and availability filter do not change it, so staff can look up one catalog ID after another; the hidden count and the dialog's list prevent retiring a copy unnoticed. It is cleared on leaving the list of all media and after retiring, and drops copies that have since been lent, retired or deleted. Alternative: unselect what a search hides. Rejected: it makes collecting copies by search impossible. A "select all" control is not provided.
 
 ## Risks / Trade-offs
 

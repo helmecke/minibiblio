@@ -100,6 +100,24 @@ The application SHALL accept one opening balance with a date; it may be negative
 - **THEN** the copy shows the invoice as its origin
 - **AND** the invoice is marked as not counted and the balance is unchanged
 
+### Requirement: The opening balance is fixed while a year is closed
+Because its date decides which records count in every year, the application SHALL add, change or delete the opening balance only while no year is closed, whatever its date.
+
+#### Scenario: Add an opening balance after closing
+- **GIVEN** 2026 is closed and there is no opening balance
+- **WHEN** a staff member tries to add an opening balance dated 2027
+- **THEN** it is rejected with a message that all closed years must be reopened first
+- **AND** the balances and summary of 2026 are unchanged
+
+#### Scenario: Change or delete it after closing
+- **GIVEN** a closed year and an opening balance
+- **WHEN** a staff member tries to change its date or amount, or delete it
+- **THEN** it is rejected
+
+#### Scenario: After reopening
+- **WHEN** every closed year has been reopened
+- **THEN** the opening balance can be changed again
+
 ### Requirement: A negative balance warns without blocking
 The application SHALL warn while the balance is negative and SHALL NOT refuse any entry because of the balance.
 
@@ -109,7 +127,7 @@ The application SHALL warn while the balance is negative and SHALL NOT refuse an
 - **THEN** the invoice is saved and a warning shows the balance of -5.00
 
 ### Requirement: Entries in open years can be corrected
-While the affected year is open, the application SHALL let staff edit and delete invoices, money entries and donation records. Removing a copy from an invoice, deleting an invoice or removing a donation record SHALL keep the copy and set its origin to "not recorded".
+While the affected year is open, the application SHALL let staff edit and delete invoices, money entries other than the opening balance, and donation records. Removing a copy from an invoice, deleting an invoice or removing a donation record SHALL keep the copy and set its origin to "not recorded".
 
 #### Scenario: Delete an invoice
 - **GIVEN** an invoice in an open year
@@ -194,6 +212,14 @@ The application SHALL reject every addition, change or deletion of money entries
 - **GIVEN** a copy counted in a closed year
 - **WHEN** a staff member edits its title or location
 - **THEN** the edit is saved
+
+### Requirement: Open years cannot alter closed years
+No entry or change dated in an open year SHALL alter the balances, totals or listed records of a closed year's summary. Only edits of catalog titles, which are not locked, may change how a closed year lists a copy.
+
+#### Scenario: Work in the current year
+- **GIVEN** a closed year
+- **WHEN** staff add, correct, delete or retire in an open year
+- **THEN** the closed year's summary has the same balances, totals and records as before
 
 ### Requirement: Closed years are reopened latest first
 The application SHALL let staff deliberately reopen only the latest closed year, after a confirmation.
