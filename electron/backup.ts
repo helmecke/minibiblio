@@ -26,7 +26,7 @@ function validateSource(path: string): void {
   try {
     const version = Number((source.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
     const integrity = source.prepare("PRAGMA integrity_check").get() as { integrity_check: string };
-    if (version !== 3 || integrity.integrity_check !== "ok") throw reject("Unsupported or damaged backup.");
+    if ((version !== 3 && version !== 4) || integrity.integrity_check !== "ok") throw reject("Unsupported or damaged backup.");
     const tables = source.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => (row as { name: string }).name);
     for (const [table, columns] of Object.entries(requiredColumns)) {
       if (!tables.includes(table)) throw reject("Backup is missing required tables.");

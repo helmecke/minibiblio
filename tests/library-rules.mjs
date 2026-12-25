@@ -22,6 +22,8 @@ const sql = (path, work) => {
   const db = new DatabaseSync(path);
   try { return work(db); } finally { db.close(); }
 };
+/** Removes what version 4 added, to simulate an earlier library. */
+const dropAcquisitions = ["acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`).join("; ");
 const loans = path => sql(path, db => db.prepare("SELECT * FROM parity_loans ORDER BY rowid").all());
 /** Calendar days between the local dates of two moments. */
 const days = (from, to) => {
@@ -282,15 +284,15 @@ test("duplicate identifiers and missing records have their own codes", () => {
   } finally { close(); }
 });
 
-test("a v0 database migrates to version 3 and keeps a safety copy per step", () => {
+test("a v0 database migrates to version 4 and keeps a safety copy per step", () => {
   const path = nextPath();
   sql(path, db => db.exec("CREATE TABLE sentinel (value TEXT); INSERT INTO sentinel VALUES ('fictional v0')"));
   openLibrary(path).close();
-  assert.equal(sql(path, db => db.prepare("PRAGMA user_version").get().user_version), 3);
-  for (const step of [1, 2, 3]) {
+  assert.equal(sql(path, db => db.prepare("PRAGMA user_version").get().user_version), 4);
+  for (const step of [1, 2, 3, 4]) {
     assert.equal(sql(`${path}.before-v${step}.bak`, db => db.prepare("SELECT value FROM sentinel").get().value), "fictional v0");
   }
-  sql(path, db => db.exec("PRAGMA user_version=4"));
+  sql(path, db => db.exec("PRAGMA user_version=5"));
   assert.throws(() => openLibrary(path), /newer version/);
 });
 
@@ -299,7 +301,7 @@ test("a v2 database upgrades only next to a matching safety copy", async () => {
   source.close();
   const path = source.path;
   await rm(`${path}.before-v3.bak`);
-  sql(path, db => db.exec("ALTER TABLE parity_catalog_items DROP COLUMN condition_notes; PRAGMA user_version=2"));
+  sql(path, db => db.exec(`${dropAcquisitions}; ALTER TABLE parity_catalog_items DROP COLUMN condition_notes; PRAGMA user_version=2`));
   sql(path, db => db.exec(`VACUUM INTO '${`${path}.stale`.replaceAll("'", "''")}'`));
   sql(path, db => db.exec("UPDATE parity_catalog_items SET title='Changed since the copy'"));
   sql(`${path}.stale`, db => db.exec(`VACUUM INTO '${`${path}.before-v3.bak`.replaceAll("'", "''")}'`));

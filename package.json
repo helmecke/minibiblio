@@ -6,7 +6,7 @@
   "type": "module",
   "main": "dist-electron/main.cjs",
   "scripts": {
-    "test": "npm run test:initialization && npm run test:legacy && npm run test:signing-mode && npm run test:review && npm run test:rules",
+    "test": "npm run test:initialization && npm run test:legacy && npm run test:signing-mode && npm run test:review && npm run test:rules && npm run test:acquisitions",
     "dev": "vite --host 127.0.0.1 --strictPort",
     "build": "tsc --noEmit && vite build && esbuild electron/main.ts electron/preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist-electron --out-extension:.js=.cjs",
     "desktop": "npm run build && electron .",
@@ -29,7 +29,9 @@
     "test:signing-mode": "node tests/signing-mode.mjs",
     "test:review": "node tests/review-findings.mjs",
     "test:rules": "node tests/library-rules.mjs",
-    "test:review-ui": "node tests/review-ui.mjs"
+    "test:review-ui": "node tests/review-ui.mjs",
+    "test:acquisitions": "node tests/acquisition-rules.mjs",
+    "test:acquisitions-ui": "npm run build && node tests/acquisitions-ui.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
