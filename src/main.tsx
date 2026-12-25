@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Dialog } from "@base-ui/react/dialog";
 import { ArrowDownLeft, ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, Library, Moon, Search, Sun, Users, X } from "lucide-react";
+import "@fontsource-variable/public-sans";
+import "@fontsource-variable/source-serif-4";
 import "./style.css";
 import "./tailwind.css";
 import type { Book, Patron, LibraryApi } from "./api";
