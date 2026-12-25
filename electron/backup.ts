@@ -20,7 +20,18 @@ const requiredColumns: Record<string, string[]> = {
   parity_settings: ["key", "value", "updated_at"],
   parity_display: ["catalog_item_id", "color"]
 };
-function validateSource(path: string): void {
+/** Added by version 4, listed children first. */
+const acquisitionColumns: Record<string, string[]> = {
+  acq_files: ["id", "invoice_id", "name", "size", "content", "added_at"],
+  acq_invoice_items: ["catalog_item_id", "invoice_id", "price_cents"],
+  acq_invoices: ["id", "supplier", "invoice_date", "shipping_cents", "note", "created_at", "updated_at"],
+  acq_donations: ["catalog_item_id", "donated_on", "donor"],
+  acq_money: ["id", "kind", "entry_date", "amount_cents", "donor", "note", "created_at", "updated_at"],
+  acq_retirements: ["catalog_item_id", "retired_on", "reason", "note", "created_at"],
+  acq_closed_years: ["year", "summary"]
+};
+/** Returns the tables a restorable source holds. */
+function validateSource(path: string): string[] {
   const source = new DatabaseSync(path, { readOnly: true });
   const reject = (reason: string) => new LibraryError("ERR_BACKUP_INVALID", reason);
   try {
@@ -28,12 +39,14 @@ function validateSource(path: string): void {
     const integrity = source.prepare("PRAGMA integrity_check").get() as { integrity_check: string };
     if ((version !== 3 && version !== 4) || integrity.integrity_check !== "ok") throw reject("Unsupported or damaged backup.");
     const tables = source.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => (row as { name: string }).name);
-    for (const [table, columns] of Object.entries(requiredColumns)) {
+    const expected = version === 3 ? requiredColumns : { ...acquisitionColumns, ...requiredColumns };
+    for (const [table, columns] of Object.entries(expected)) {
       if (!tables.includes(table)) throw reject("Backup is missing required tables.");
       const found = source.prepare(`PRAGMA table_info("${table}")`).all().map(row => (row as { name: string }).name);
       if (found.length !== columns.length || columns.some(column => !found.includes(column))) throw reject("Backup has an unsupported schema.");
     }
     if (source.prepare("PRAGMA foreign_key_check").all().length) throw reject("Backup contains invalid references.");
+    return Object.keys(expected);
   } finally { source.close(); }
 }
 
@@ -70,17 +83,17 @@ export class Backups {
   restoreFrom(path: string, failAfterClear = false): void {
     const sourcePath = realpathSync(path);
     if (sourcePath === realpathSync(this.path)) throw new LibraryError("ERR_BACKUP_INVALID", "Restore source must differ from the library.");
-    validateSource(sourcePath);
+    const restored = validateSource(sourcePath);
     snapshot(this.db, `${this.path}.before-restore-${randomUUID()}.bak`);
     this.db.exec(`ATTACH DATABASE '${sourcePath.replaceAll("'", "''")}' AS restore_source`);
-    const tables = ["loans", "books", "patrons", "parity_loans", "parity_display", "parity_catalog_items", "parity_patrons", "parity_settings"];
+    const tables = [...Object.keys(acquisitionColumns), "loans", "books", "patrons", "parity_loans", "parity_display", "parity_catalog_items", "parity_patrons", "parity_settings"];
     try {
       this.db.exec("BEGIN IMMEDIATE");
       try {
         this.db.exec("PRAGMA defer_foreign_keys=ON");
         for (const table of tables) this.db.exec(`DELETE FROM main."${table}"`);
         if (failAfterClear) throw new Error("Injected restore interruption.");
-        for (const table of [...tables].reverse()) this.db.exec(`INSERT INTO main."${table}" SELECT * FROM restore_source."${table}"`);
+        for (const table of [...tables].reverse()) if (restored.includes(table)) this.db.exec(`INSERT INTO main."${table}" SELECT * FROM restore_source."${table}"`);
         this.testCheckpoint?.("restore-before-commit");
         this.db.exec("COMMIT");
       } catch (error) { this.db.exec("ROLLBACK"); throw error; }

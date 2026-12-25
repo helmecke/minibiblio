@@ -27,6 +27,8 @@ const person = { first_name: "Fictional", last_name: "Patron", email: "", phone:
 
 const version3Tables = ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
 const acquisitionTables = ["acq_invoices", "acq_invoice_items", "acq_donations", "acq_money", "acq_retirements", "acq_files", "acq_closed_years"];
+/** Removes what version 4 added, to simulate an earlier library. */
+const dropAll = ["acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`).join("; ");
 const rows = (path, tables) => sql(path, db => Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all()])));
 const version = path => sql(path, db => db.prepare("PRAGMA user_version").get().user_version);
 const safetyCopies = async path => (await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-v4`)).sort();
@@ -39,7 +41,7 @@ async function version3Library() {
   opened.library.savePatron(person);
   opened.library.checkout(opened.library.listCatalog()[0].id, opened.library.listPatrons()[0].id);
   opened.close();
-  sql(path, db => db.exec(`${["acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`).join("; ")}; PRAGMA user_version=3`));
+  sql(path, db => db.exec(`${dropAll}; PRAGMA user_version=3`));
   await rm(`${path}.before-v4.bak`);
   return path;
 }
@@ -93,4 +95,79 @@ test("a partly written version 4 safety copy is kept and a new one is taken", as
   assert.equal(version(path), 4);
   assert.equal(await readFile(`${path}.before-v4.bak`, "utf8"), "partly written");
   assert.equal((await safetyCopies(path)).length, 2);
+});
+
+const code = expected => ({ name: "LibraryError", code: expected });
+/** Rows in every acquisitions table, written directly. The file holds bytes that no text encoding would keep. */
+function seedAcquisitions(path) {
+  sql(path, db => {
+    db.exec("PRAGMA foreign_keys=ON");
+    const [first, second] = db.prepare("SELECT id FROM parity_catalog_items ORDER BY rowid").all().map(row => row.id);
+    const at = "2025-03-01T10:00:00.000Z";
+    db.prepare("INSERT INTO acq_invoices VALUES ('inv', 'Fictional Books', '2025-03-01', 395, 'note', ?, ?)").run(at, at);
+    db.prepare("INSERT INTO acq_invoice_items VALUES (?, 'inv', 1299)").run(first);
+    db.prepare("INSERT INTO acq_donations VALUES (?, '2025-04-01', 'Fictional Donor')").run(second);
+    db.prepare("INSERT INTO acq_money VALUES ('money', 'funding', '2025-02-01', 5000, '', '', ?, ?)").run(at, at);
+    db.prepare("INSERT INTO acq_retirements VALUES (?, '2025-05-01', 'sold', '', ?)").run(first, at);
+    db.prepare("INSERT INTO acq_files VALUES ('file', 'inv', 'invoice.pdf', 256, ?, ?)").run(Uint8Array.from({ length: 256 }, (_, n) => n), at);
+    db.prepare("INSERT INTO acq_closed_years VALUES (2024, '{}')").run();
+  });
+}
+/** An open library with two copies and rows in every acquisitions table. */
+function seeded() {
+  const path = nextPath();
+  const opened = openLibrary(path);
+  opened.library.saveCatalog(item);
+  opened.library.saveCatalog({ ...item, title: "Second fictional item" });
+  seedAcquisitions(path);
+  return { path, ...opened };
+}
+
+test("backup and restore bring back every acquisitions row", () => {
+  const { path, backups, close } = seeded();
+  try {
+    const before = rows(path, [...version3Tables, ...acquisitionTables]);
+    for (const table of acquisitionTables) assert.equal(before[table].length, 1, table);
+    const backup = join(directory, `backup-${sequence}.sqlite`);
+    backups.saveTo(backup);
+    sql(path, db => db.exec(`${acquisitionTables.filter(t => t !== "acq_invoices").map(t => `DELETE FROM ${t}`).join("; ")}; DELETE FROM acq_invoices`));
+    backups.restoreFrom(backup);
+    assert.deepEqual(rows(path, [...version3Tables, ...acquisitionTables]), before);
+  } finally { close(); }
+});
+
+test("a version 3 backup restores into a library without acquisitions data", () => {
+  const { path, library, backups, close } = seeded();
+  try {
+    const backup = join(directory, `version3-${sequence}.sqlite`);
+    backups.saveTo(backup);
+    sql(backup, db => db.exec(`${dropAll}; PRAGMA user_version=3`));
+    library.saveCatalog({ ...item, title: "Added after the backup" });
+    backups.restoreFrom(backup);
+    for (const [name, table] of Object.entries(rows(path, acquisitionTables))) assert.deepEqual(table, [], name);
+    assert.equal(library.listCatalog().length, 2);
+    assert.equal(version(path), 4);
+  } finally { close(); }
+});
+
+test("damaged and unsupported backups are rejected before anything changes", async () => {
+  const { path, backups, close } = seeded();
+  try {
+    const before = rows(path, [...version3Tables, ...acquisitionTables]);
+    const damages = {
+      version: "PRAGMA user_version=5",
+      "old version": "PRAGMA user_version=2",
+      table: "DROP TABLE acq_money",
+      column: "ALTER TABLE acq_donations ADD COLUMN extra TEXT",
+      reference: "PRAGMA foreign_keys=OFF; DELETE FROM acq_invoices"
+    };
+    for (const [name, damage] of Object.entries(damages)) {
+      const broken = join(directory, `broken-${name}-${sequence}.sqlite`);
+      backups.saveTo(broken);
+      sql(broken, db => db.exec(damage));
+      assert.throws(() => backups.restoreFrom(broken), code("ERR_BACKUP_INVALID"), name);
+    }
+    assert.deepEqual(rows(path, [...version3Tables, ...acquisitionTables]), before);
+    assert.deepEqual((await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-restore-`)), []);
+  } finally { close(); }
 });
