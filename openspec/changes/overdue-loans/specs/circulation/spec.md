@@ -43,7 +43,7 @@ The application SHALL determine whether a loan is overdue at the time the loan d
 
 #### Scenario: Date changes while the application is open
 - **GIVEN** the application stays open past midnight at the end of a loan's due date
-- **WHEN** the staff member next opens the loans list or generates the patron report
+- **WHEN** the staff member next opens the view of media on loan or generates the patron report
 - **THEN** the loan is shown as overdue
 
 ### Requirement: Stored overdue status does not decide the displayed state
@@ -66,11 +66,11 @@ The application SHALL treat a loan stored with the status "overdue" as an open l
 - **AND** the copy is not available for checkout until the return is recorded
 
 ### Requirement: Staff can see which loans are overdue
-The application SHALL mark overdue loans with the label "Overdue" in the selected language in the loans list, in the history of a catalog item, and in the patron report. The patron report SHALL show every loan status in the selected language.
+The application SHALL mark overdue loans with the label "Overdue" in the selected language in the view of media on loan, in the history of a catalog item, and in the patron report. The patron report SHALL show every loan status in the selected language.
 
-#### Scenario: View the loans list
+#### Scenario: View media on loan
 - **GIVEN** one open loan that is overdue and one that is not
-- **WHEN** a staff member opens the loans list
+- **WHEN** a staff member opens the view of media on loan
 - **THEN** the overdue loan has the status "Overdue"
 - **AND** the other loan keeps its on-loan status
 
@@ -92,29 +92,41 @@ The patron report's number of active loans SHALL include every open loan of the 
 - **WHEN** a staff member generates the borrower's report
 - **THEN** the number of active loans is two
 
-### Requirement: Extension re-evaluates the overdue state
-After a loan is extended, the application SHALL decide whether it is overdue from the new due date. The extension SHALL continue to add the configured extension period to the previous due date.
+### Requirement: Extending an overdue loan counts from today
+When a loan that is overdue at the time of extension is extended, the new due date SHALL be the current local calendar date plus the extension period in days, and the loan SHALL no longer be overdue. When a loan that is not overdue is extended, including a loan due today, the extension period SHALL be added to its existing due date.
 
-#### Scenario: New due date is today or later
-- **GIVEN** an overdue loan
-- **WHEN** an extension moves its due date to today or later
-- **THEN** the loan is no longer shown as overdue
+#### Scenario: Extend a late loan
+- **GIVEN** a loan that was due three days ago and an extension period of seven days
+- **WHEN** a staff member extends it
+- **THEN** the new due date is seven days after today
+- **AND** the loan is not shown as overdue
 
-#### Scenario: New due date is still in the past
+#### Scenario: Extend a very late loan
 - **GIVEN** a loan overdue by more than the extension period
 - **WHEN** a staff member extends it once
-- **THEN** the due date advances by the extension period
-- **AND** the loan is still shown as overdue
+- **THEN** the new due date is today plus the extension period
+- **AND** the loan is not shown as overdue
+
+#### Scenario: Extend a loan due today
+- **GIVEN** a loan whose due date is today
+- **WHEN** a staff member extends it
+- **THEN** the new due date is the existing due date plus the extension period
+
+#### Scenario: Extend a loan that is not yet due
+- **GIVEN** a loan whose due date is in the future
+- **WHEN** a staff member extends it
+- **THEN** the new due date is the existing due date plus the extension period
 
 ### Requirement: Browser mode shows overdue loans
-Browser mode SHALL apply the same overdue rule to its loans in the loans list and item history. It SHALL NOT make the desktop-only patron report available.
+Browser mode SHALL apply the same overdue rule to its loans in the view of media on loan and item history, and the same extension rule. It SHALL NOT make the desktop-only patron report available.
 
 #### Scenario: View an overdue loan in browser mode
 - **GIVEN** browser mode holds an open loan past its due date
-- **WHEN** a staff member views the loans list and that item's history
+- **WHEN** a staff member views the media on loan and that item's history
 - **THEN** the loan is marked as overdue in both places
 
-#### Scenario: Extend in browser mode
-- **GIVEN** browser mode holds a loan overdue by less than the extension period
+#### Scenario: Extend an overdue loan in browser mode
+- **GIVEN** browser mode holds an overdue loan, however late
 - **WHEN** a staff member extends it
-- **THEN** it is no longer marked as overdue
+- **THEN** its due date is today plus the extension period
+- **AND** it is no longer marked as overdue
