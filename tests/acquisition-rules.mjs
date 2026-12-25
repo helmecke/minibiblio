@@ -15,6 +15,7 @@ async function bundle(entry) {
   return createRequire(import.meta.url)(outfile);
 }
 const { openLibrary } = await bundle("electron/database.ts");
+const { validateLegacy } = await bundle("electron/legacy.ts");
 
 let sequence = 0;
 const nextPath = () => join(directory, `library-${++sequence}.sqlite`);
@@ -170,4 +171,34 @@ test("damaged and unsupported backups are rejected before anything changes", asy
     assert.deepEqual(rows(path, [...version3Tables, ...acquisitionTables]), before);
     assert.deepEqual((await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-restore-`)), []);
   } finally { close(); }
+});
+
+const stamp = "2026-01-02T03:04:05Z";
+const legacyExport = status => ({
+  format: "minibiblio-legacy", version: 1,
+  source: { engine: "postgresql", schema: "public", alembic_revision: "a55cdc127c38" },
+  counts: { catalog_items: 1, patrons: 0, loans: 0, app_settings: 0 },
+  data: {
+    catalog_items: [{ id: "11111111-1111-4111-8111-111111111111", catalog_id: "L-1", type: "book", title: "Imported fictional item", author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "German", location: null, status, created_at: stamp, updated_at: stamp }],
+    patrons: [], loans: [], app_settings: []
+  }
+});
+
+test("legacy replacement removes all acquisitions data, which the safety copy keeps", async () => {
+  const { path, library, backups, close } = seeded();
+  try {
+    const before = rows(path, acquisitionTables);
+    backups.beforeImport();
+    library.replaceLegacy(validateLegacy(legacyExport("available")).document);
+    for (const [name, table] of Object.entries(rows(path, acquisitionTables))) assert.deepEqual(table, [], name);
+    assert.deepEqual(library.listCatalog().map(entry => entry.catalog_id), ["L-1"]);
+    const copy = (await readdir(directory)).find(name => name.startsWith(`${basename(path)}.before-import-`));
+    assert.deepEqual(rows(join(directory, copy), acquisitionTables), before);
+  } finally { close(); }
+});
+
+test("a legacy export with a retired status is refused", () => {
+  const { summary, document } = validateLegacy(legacyExport("retired"));
+  assert.deepEqual(summary.errors.map(issue => issue.code), ["unknownTypeStatus"]);
+  assert.equal(document, undefined);
 });
