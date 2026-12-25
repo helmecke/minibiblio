@@ -56,12 +56,13 @@ function App() {
   // Copies that have since been lent, retired or deleted drop out.
   useEffect(() => { setSelection(current => new Set(books.filter(item => current.has(item.id) && canRetire(item)).map(item => item.id))); }, [books]);
   const [catalogEditor, setCatalogEditor] = useState<string | null>(null);
-  const [language, setLanguage] = useState<Language>("de");
+  // Kept in the renderer profile: a preference of this computer, not library data. Unknown values are ignored.
+  const [language, setLanguage] = useState<Language>(() => localStorage.getItem("language") === "en" ? "en" : "de");
   const t = (key: MessageKey) => translate(language, key);
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("theme") === "dark" ? "dark" : "light");
   const [action, setAction] = useState<"checkout" | "return" | null>(null);
   const [patron, setPatron] = useState("");
   const [dueDays, setDueDays] = useState(14);
@@ -122,7 +123,8 @@ function App() {
     discardFocus.current = searchInput.current;
     setDiscarding(false);
   }
-  useEffect(() => { document.documentElement.lang = language; }, [language]);
+  useEffect(() => { document.documentElement.lang = language; localStorage.setItem("language", language); }, [language]);
+  useEffect(() => { localStorage.setItem("theme", theme); }, [theme]);
   useEffect(() => { setError(null); }, [screen, mediaView, selected, catalogEditor]);
   // The adapter must keep its identity across language changes: a new one reloads the open screen and drops unsaved edits.
   const parity = window.library?.parity;

@@ -47,8 +47,10 @@ function setDialog(app, path) {
   return app.evaluate(({ dialog }, selected) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] }); }, path);
 }
 async function settings(page) {
-  await page.getByLabel("Medien suchen").waitFor();
-  await page.getByRole("button", { name: "English", exact: true }).click();
+  await page.locator(".search input").waitFor();
+  // A relaunched profile keeps the language it was left in.
+  const english = page.getByRole("button", { name: "English", exact: true });
+  if (await english.count()) await english.click();
   await page.locator(".sidebar nav").getByRole("button", { name: "Settings" }).click();
 }
 

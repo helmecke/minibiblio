@@ -43,7 +43,8 @@ assert.equal(snapshot(target).parity_catalog_items.length, 0);
 async function open() {
   const app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: directory } });
   const page = await app.firstWindow();
-  await page.getByLabel("Medien suchen").waitFor();
+  // Language independent: the relaunched profile keeps English.
+  await page.locator(".search input").waitFor();
   return { app, page };
 }
 let app;

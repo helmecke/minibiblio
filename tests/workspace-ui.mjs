@@ -658,9 +658,26 @@ async function unsavedInput() {
   });
 }
 
+/** A new profile is German and light; both choices survive a restart, and unknown values are ignored. */
+async function preferences() {
+  const shown = async () => [await page.locator("html").getAttribute("lang"), await page.locator(".app").getAttribute("data-theme")];
+  const restart = async () => { await app.close(); await open(); };
+  assert.deepEqual(await shown(), ["de", "light"]);
+  await page.locator("button.theme").first().click();
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  await restart();
+  assert.deepEqual(await shown(), ["en", "dark"]);
+  await page.getByRole("button", { name: "Deutsch", exact: true }).waitFor();
+  await page.getByLabel("Search items").waitFor();
+  await page.evaluate(() => { localStorage.setItem("language", "fr"); localStorage.setItem("theme", "sepia"); });
+  await restart();
+  assert.deepEqual(await shown(), ["de", "light"]);
+}
+
 try {
   await open();
   await startsInSearch();
+  await preferences();
   await typefaces();
   await readableActions();
   await paperLook();
@@ -676,5 +693,5 @@ try {
   await searchShortcut();
   // Last, because it ends with a legacy import that replaces the library.
   await unsavedInput();
-  console.log(`Workspace UI: start in the search, bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed, as did tabs and borders, category spines, the patron form, the language icon, returning to the list and the search shortcut with its protection of changed input. Disposable profile: ${directory}`);
+  console.log(`Workspace UI: start in the search, remembered language and theme, bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed, as did tabs and borders, category spines, the patron form, the language icon, returning to the list and the search shortcut with its protection of changed input. Disposable profile: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }
