@@ -18,6 +18,7 @@ const { openLibrary } = await bundle("electron/database.ts");
 const { validateLegacy } = await bundle("electron/legacy.ts");
 const { amountText, formatAmount, openableExtension, parseAmount } = await bundle("src/acquisitions.ts");
 const { clearFolder, suggestedName, writeForOpening } = await bundle("electron/files.ts");
+const { summaryHtml } = await bundle("electron/summary-html.ts");
 
 let sequence = 0;
 const nextPath = () => join(directory, `library-${++sequence}.sqlite`);
@@ -571,5 +572,84 @@ test("attached files keep identical contents through backup and restore", () => 
     acquisitions.deleteFile(id);
     backups.restoreFrom(backup);
     assert.deepEqual(Buffer.from(acquisitions.file(id).content), Buffer.from(content));
+  } finally { close(); }
+});
+
+const text = html => html.replace(/<style>.*<\/style>/s, "").replace(/<[^>]+>/g, "\n").replaceAll("\u00a0", " ");
+/** Two years of records with donor names and notes that must never be printed. */
+function twoYears() {
+  const opened = shelf();
+  const { acquisitions, library, first, second } = opened;
+  acquisitions.saveMoney(money("opening", "2025-03-01", 10000, { note: "SECRET-opening" }), today);
+  acquisitions.saveMoney(money("funding", "2025-02-01", 700, { note: "SECRET-early" }), today);
+  acquisitions.saveMoney(money("donation", "2025-04-01", 5000, { donor: "SECRET-money-donor", note: "SECRET-money" }), today);
+  acquisitions.saveMoney(money("refund", "2026-02-01", 300, { note: "SECRET-refund" }), today);
+  acquisitions.saveMoney(money("funding", "2026-02-02", 2000), today);
+  acquisitions.saveInvoice(invoice([{ itemId: first, price: 1299 }, { copy: copy("<b>Markup</b> & 'quotes'"), price: 750 }], { date: "2025-05-01", shipping: 395, note: "SECRET-invoice", supplier: "Supplier <script>" }), today);
+  acquisitions.addDonations(donate([{ itemId: second }, { copy: copy("Donated next year") }], { date: "2026-01-05", donor: "SECRET-media-donor" }), today);
+  acquisitions.retire(retirement([first], { date: "2026-03-01", reason: "sold", note: "SECRET-retirement" }), today);
+  return { ...opened, numbers: Object.fromEntries(library.listCatalog().map(entry => [entry.title, entry.catalog_id])) };
+}
+
+test("a yearly summary holds only that year's records and reconciles", () => {
+  const { acquisitions, numbers, close } = twoYears();
+  try {
+    const opening = acquisitions.summary(2025);
+    assert.deepEqual(opening.balance, { opening: 10000, openingDate: "2025-03-01", totals: { funding: 0, donation: 5000, refund: 0, invoices: 2444 }, closing: 12556 });
+    assert.deepEqual(opening.money, [{ date: "2025-02-01", kind: "funding", amount: 700, counted: false }, { date: "2025-04-01", kind: "donation", amount: 5000, counted: true }]);
+    assert.deepEqual(opening.invoices, [{ date: "2025-05-01", supplier: "Supplier <script>", shipping: 395, total: 2444, counted: true, items: [{ catalogId: numbers.First, title: "First", price: 1299 }, { catalogId: numbers["<b>Markup</b> & 'quotes'"], title: "<b>Markup</b> & 'quotes'", price: 750 }] }]);
+    assert.deepEqual([opening.donated, opening.retired], [[], []]);
+    const next = acquisitions.summary(2026);
+    assert.deepEqual(next.balance, { opening: 12556, openingDate: null, totals: { funding: 2000, donation: 0, refund: 300, invoices: 0 }, closing: 14856 });
+    assert.equal(next.balance.closing, acquisitions.overview().balance);
+    assert.deepEqual(next.invoices, []);
+    assert.deepEqual(next.donated.map(entry => [entry.date, entry.catalogId, entry.title]), [["2026-01-05", numbers.Second, "Second"], ["2026-01-05", numbers["Donated next year"], "Donated next year"]]);
+    assert.deepEqual(next.retired, [{ date: "2026-03-01", catalogId: numbers.First, title: "First", reason: "sold" }]);
+    for (const year of [1899, 10000, 2026.5]) assert.throws(() => acquisitions.summary(year), code("ERR_INPUT"));
+  } finally { close(); }
+});
+
+test("a year before the opening balance has no balance and no totals but lists its records", () => {
+  const { acquisitions, close } = twoYears();
+  try {
+    acquisitions.saveMoney(money("funding", "2024-06-01", 4200), today);
+    const earlier = acquisitions.summary(2024);
+    assert.equal(earlier.balance, null);
+    assert.deepEqual(earlier.money, [{ date: "2024-06-01", kind: "funding", amount: 4200, counted: false }]);
+    const printed = text(summaryHtml(earlier, "en"));
+    assert.ok(printed.includes("There is no balance for this year") && printed.includes("€42.00"));
+    for (const label of ["Opening balance", "Closing balance", "Fixed funding\n\n€"]) assert.ok(!printed.includes(label), label);
+  } finally { close(); }
+});
+
+test("without an opening balance every earlier record counts", () => {
+  const { acquisitions, close } = empty();
+  try {
+    acquisitions.saveMoney(money("funding", "2024-06-01", 100), today);
+    acquisitions.saveMoney(money("funding", "2026-06-01", 5), today);
+    assert.deepEqual(acquisitions.summary(2025).balance, { opening: 100, openingDate: null, totals: { funding: 0, donation: 0, refund: 0, invoices: 0 }, closing: 100 });
+    assert.equal(acquisitions.summary(2026).balance.closing, 105);
+  } finally { close(); }
+});
+
+test("the printed summary has every list field, escapes markup and names no donor or note", () => {
+  const { acquisitions, numbers, close } = twoYears();
+  try {
+    const expected = {
+      de: { 2025: ["Erwerbungsübersicht 2025", "Anfangsbestand (2025-03-01)", "100,00 €", "Geldspende", "50,00 €", "Endbestand", "125,56 €", "2025-05-01 · Supplier &lt;script&gt;", numbers.First, "First", "12,99 €", "7,50 €", "Versandkosten", "3,95 €", "Gesamtbetrag", "24,44 €", "2025-02-01", "7,00 €", "Nicht im Kontostand", "&lt;b&gt;Markup&lt;/b&gt; &amp; &#39;quotes&#39;"],
+        2026: ["148,56 €", "Erstattung vom Lieferanten", "Feste Mittel", "2026-01-05", numbers.Second, "Second", "Donated next year", "2026-03-01", "Verkauft"] },
+      en: { 2025: ["Acquisitions summary 2025", "Opening balance (2025-03-01)", "€100.00", "Money donation", "Closing balance", "€125.56", "€24.44", "Not counted"],
+        2026: ["€148.56", "Supplier refund", "Sold", "Donated media", "Retired media"] }
+    };
+    for (const [language, years] of Object.entries(expected)) {
+      for (const [year, values] of Object.entries(years)) {
+        const html = summaryHtml(acquisitions.summary(Number(year)), language), printed = text(html);
+        for (const value of values) assert.ok(printed.includes(value), `${language} ${year}: ${value}`);
+        assert.ok(!html.includes("SECRET"), `${language} ${year}`);
+        assert.ok(!html.includes("<script") && !html.includes("<b>"));
+        assert.ok(!JSON.stringify(acquisitions.summary(Number(year))).includes("SECRET"));
+      }
+    }
+    assert.ok(!text(summaryHtml(acquisitions.summary(2026), "de")).includes("Supplier"));
   } finally { close(); }
 });

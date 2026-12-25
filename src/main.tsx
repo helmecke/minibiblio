@@ -7,7 +7,7 @@ import "./tailwind.css";
 import type { Book, Patron, LibraryApi } from "./api";
 import { browserApi } from "./browser-api";
 import { translate, type Language, type MessageKey } from "./i18n";
-import { errorMessage } from "./validation";
+import { errorMessage, reasonKeys } from "./validation";
 import { defaultLoanPeriods, localDate, type CatalogStatus } from "./domain";
 import { formatAmount } from "./acquisitions";
 import type { ParityApi } from "./api";
@@ -18,7 +18,7 @@ import Patrons from "./screens/Patrons";
 import Reports from "./screens/Reports";
 import SettingsScreen from "./screens/SettingsScreen";
 import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
-import RetireDialog, { reasonKeys } from "./RetireDialog";
+import RetireDialog from "./RetireDialog";
 import { wrapTitle } from "./wrap-title";
 import { searchMedia } from "./media-search";
 

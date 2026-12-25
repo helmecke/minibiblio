@@ -5,9 +5,7 @@ import type { AcquisitionsBridge, Book } from "./api";
 import { FIRST_RECORD_DATE, retirementReasons, type RetirementReason } from "./acquisitions";
 import { localDate } from "./domain";
 import { translate, type Language, type MessageKey } from "./i18n";
-import { errorMessage } from "./validation";
-
-export const reasonKeys: Record<RetirementReason, MessageKey> = { worn_out: "reasonWornOut", outdated: "reasonOutdated", lost: "lost", sold: "reasonSold", given_away: "reasonGivenAway", other: "other" };
+import { errorMessage, reasonKeys } from "./validation";
 
 type Props = { api: AcquisitionsBridge; books: Book[]; language: Language; container: RefObject<HTMLDivElement | null>; finalFocus: RefObject<HTMLElement | null>; onClose: () => void; onRetired: () => Promise<void> };
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { budget, isCounted, isRecordDate, MAX_CENTS, MAX_COPIES, MAX_FILE_BYTES, moneyKinds, retirementReasons } from "../src/acquisitions";
-import type { Donation, DonationChange, DonationInput, Invoice, InvoiceFile, InvoiceInput, InvoiceLine, MoneyEntry, MoneyInput, NewCopy, Overview, RetireInput } from "../src/acquisitions";
+import { budget, isCounted, isRecordDate, MAX_CENTS, MAX_COPIES, MAX_FILE_BYTES, moneyKinds, retirementReasons, summarize } from "../src/acquisitions";
+import type { Donation, DonationChange, DonationInput, Invoice, InvoiceFile, InvoiceInput, InvoiceLine, MoneyEntry, MoneyInput, NewCopy, Overview, RetireInput, Summary, SummaryRecords } from "../src/acquisitions";
 import { LibraryError } from "../src/domain";
 import type { Library } from "./library";
 import { now as timestamp, oneOf, Records } from "./records";
@@ -126,6 +126,23 @@ export class Acquisitions {
   private addCopy(copy: NewCopy): string {
     return this.library.addItem({ title: copy.title, author: copy.author || null, isbn: copy.isbn || null, language: copy.language, type: copy.type });
   }
+  /** The year's records without donors and notes, which the queries do not even select. */
+  summary(year: number): Summary {
+    if (!Number.isInteger(year) || year < 1900 || year > 9999) throw invalid("year");
+    return summarize(year, this.summaryRecords());
+  }
+  private summaryRecords(): SummaryRecords {
+    // Plain objects, as they come back from a stored summary.
+    const plain = <T>(sql: string) => this.db.prepare(sql).all().map(row => ({ ...row })) as unknown as T;
+    const titled = "c.catalog_id AS catalogId, c.title";
+    return {
+      money: plain("SELECT kind, entry_date AS date, amount_cents AS amount FROM acq_money ORDER BY entry_date, created_at, id"),
+      invoices: this.invoices().reverse().map(({ date, supplier, shipping, total, lines }) => ({ date, supplier, shipping, total, items: lines.map(({ catalogId, title, price }) => ({ catalogId, title, price })) })),
+      donated: plain(`SELECT d.donated_on AS date, ${titled} FROM acq_donations d JOIN parity_catalog_items c ON c.id=d.catalog_item_id ORDER BY d.donated_on, d.rowid`),
+      retired: plain(`SELECT r.retired_on AS date, ${titled}, r.reason FROM acq_retirements r JOIN parity_catalog_items c ON c.id=r.catalog_item_id ORDER BY r.retired_on, r.rowid`)
+    };
+  }
+
   /** Attaches all files or none. */
   addFiles(invoiceId: string, files: { name: string; content: Uint8Array }[]): void {
     if (!files.length || files.length > MAX_COPIES) throw invalid("files");

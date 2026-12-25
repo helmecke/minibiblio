@@ -74,3 +74,38 @@ export function budget(money: { kind: MoneyKind; date: string; amount: number }[
   for (const invoice of invoices) if (isCounted(invoice.date, opening?.date)) totals.invoices += invoice.total;
   return { balance: (opening?.amount ?? 0) + totals.funding + totals.donation + totals.refund - totals.invoices, totals };
 }
+
+/** What a yearly summary is computed from. There are deliberately no donor or note fields. */
+export type SummaryRecords = {
+  money: { kind: MoneyKind; date: string; amount: number }[];
+  invoices: { date: string; supplier: string; shipping: number; total: number; items: { catalogId: string; title: string; price: number }[] }[];
+  donated: { date: string; catalogId: string; title: string }[];
+  retired: { date: string; catalogId: string; title: string; reason: RetirementReason }[];
+};
+/** One year as plain fields and codes, so that it renders in either language. Closed years store it. */
+export type Summary = {
+  year: number;
+  /** Null for a year before the opening balance's year. */
+  balance: { opening: number; openingDate: string | null; totals: Totals; closing: number } | null;
+  invoices: (SummaryRecords["invoices"][number] & { counted: boolean })[];
+  money: { date: string; kind: Exclude<MoneyKind, "opening">; amount: number; counted: boolean }[];
+  donated: SummaryRecords["donated"];
+  retired: SummaryRecords["retired"];
+};
+export const yearOf = (date: string): number => Number(date.slice(0, 4));
+
+export function summarize(year: number, records: SummaryRecords): Summary {
+  const opening = records.money.find(entry => entry.kind === "opening");
+  const of = <T extends { date: string }>(entries: T[]) => entries.filter(entry => yearOf(entry.date) === year).sort((a, b) => a.date.localeCompare(b.date));
+  const invoices = of(records.invoices).map(invoice => ({ ...invoice, counted: isCounted(invoice.date, opening?.date) }));
+  const money = of(records.money).flatMap(({ kind, date, amount }) => kind === "opening" ? [] : [{ date, kind, amount, counted: isCounted(date, opening?.date) }]);
+  let balance: Summary["balance"] = null;
+  if (!opening || year >= yearOf(opening.date)) {
+    const thisYear = opening && yearOf(opening.date) === year;
+    const start = thisYear ? opening.amount : budget(records.money.filter(entry => yearOf(entry.date) < year), records.invoices.filter(invoice => yearOf(invoice.date) < year)).balance;
+    // The opening entry is passed along only to decide what counts.
+    const { totals } = budget(opening ? [opening, ...money] : money, invoices);
+    balance = { opening: start, openingDate: thisYear ? opening.date : null, totals, closing: start + totals.funding + totals.donation + totals.refund - totals.invoices };
+  }
+  return { year, balance, invoices, money, donated: of(records.donated), retired: of(records.retired) };
+}

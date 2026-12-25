@@ -1,3 +1,4 @@
+import type { MoneyKind, RetirementReason } from "./acquisitions";
 import { errorCodes, type ErrorCode, type LegacyIssue, type LegacyIssueCode, type LegacyTable, type LoanStatus } from "./domain";
 import { translate, type Language, type MessageKey } from "./i18n";
 
@@ -17,6 +18,8 @@ export function errorMessage(error: unknown, fallback: MessageKey): MessageKey {
   return code && code !== "ERR_REQUEST" ? errorKeys[code] : fallback;
 }
 
+export const kindKeys: Record<MoneyKind, MessageKey> = { opening: "kindOpening", funding: "kindFunding", donation: "kindDonation", refund: "kindRefund" };
+export const reasonKeys: Record<RetirementReason, MessageKey> = { worn_out: "reasonWornOut", outdated: "reasonOutdated", lost: "lost", sold: "reasonSold", given_away: "reasonGivenAway", other: "other" };
 export const loanStatusKeys: Record<LoanStatus, MessageKey> = { active: "onLoan", returned: "returned", overdue: "overdue", lost: "lost" };
 
 const csvKeys: Record<string, MessageKey> = {

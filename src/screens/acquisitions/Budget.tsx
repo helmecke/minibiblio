@@ -2,9 +2,9 @@ import { useState, type FormEvent } from "react";
 import { amountText, FIRST_RECORD_DATE, formatAmount, moneyKinds, parseAmount, type MoneyEntry, type MoneyKind } from "../../acquisitions";
 import { localDate } from "../../domain";
 import { translate, type MessageKey } from "../../i18n";
+import { kindKeys } from "../../validation";
 import type { SectionProps } from "./section";
 
-const kindKeys: Record<MoneyKind, MessageKey> = { opening: "kindOpening", funding: "kindFunding", donation: "kindDonation", refund: "kindRefund" };
 type Draft = { id?: string; kind: MoneyKind; date: string; amount: string; donor: string; note: string };
 
 /** Balance, totals per kind and the money entries. */
