@@ -108,7 +108,7 @@ Changing the ISBN alone does not touch the cover; staff see it in the form and c
 - `minibiblio://app/cover/item/<id>?v=<version>` for a medium. The main process answers with the stored picture, or loads a DNB picture and passes it on with `no-store`.
 - `minibiblio://app/cover/dnb/<isbn>` for the preview in a form. The ISBN must be valid.
 
-DNB pictures are kept in memory only, up to a fixed number, until the application closes, so scrolling back does not ask again. At most four are loaded at once. After a refusal or a network failure, no further DNB picture is requested for five minutes and rows show the spine. This limits the load on a service whose limits are unknown.
+DNB pictures are kept in memory only, up to a fixed number, until the application closes, so scrolling back does not ask again. At most four are loaded for display at once. After a refusal or a network failure, no further DNB picture is loaded for display for five minutes and rows show the spine. This limits the load on a service whose limits are unknown. Neither limit applies to a lookup that staff start: it asks for the DNB cover also during the pause.
 
 ### One cover component decides between picture and spine
 

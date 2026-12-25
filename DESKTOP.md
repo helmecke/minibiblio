@@ -164,9 +164,10 @@ They are part of every backup and safety copy.
 A cover of the DNB is used only when Open Library has none. The library keeps
 just the ISBN it belongs to; the picture is loaded from the internet for display
 and held in memory until the application closes, never written to a file. At
-most 200 are held and four loaded at once. After a refusal or a network failure
-no further one is asked for during five minutes, and the coloured spine is shown
-instead.
+most 200 are held. For display, at most four are loaded at once, and after a
+refusal or a network failure no further one is loaded during five minutes; the
+coloured spine is shown instead. Neither applies to a lookup that staff start: it
+asks the DNB for a cover also during that pause.
 
 Covers belong to their publishers. They are shown within this application and
 included in its backups; do not publish or pass them on. The DNB refers
