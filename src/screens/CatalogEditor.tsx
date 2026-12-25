@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ParityApi } from "../api";
 import { itemCover } from "../Cover";
 import { catalogStatuses, catalogTypes, type CatalogInput, type CatalogStatus, type CatalogType, type CoverInfo } from "../domain";
@@ -24,6 +24,10 @@ export default function CatalogEditor({ api, language, itemId, retired, onClose,
   /** The cover the medium has in the library. The draft holds only a change to it. */
   const [saved, setSaved] = useState<CoverInfo | undefined>();
   const [reading, setReading] = useState(false);
+  /** The chosen file could not be read; said beside the file field, where staff are. */
+  const [unusable, setUnusable] = useState(false);
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { alert.current?.scrollIntoView({ block: "nearest" }); }, [unusable]);
   /** Raised by every cover action of staff, so that only the newest one takes effect. */
   const coverAction = useRef(0);
   useUnsaved(edit, loaded);
@@ -48,7 +52,7 @@ export default function CatalogEditor({ api, language, itemId, retired, onClose,
   /** Drops the file that is still being read, and what was said about the last one. */
   function newCoverAction() {
     setReading(false);
-    status.setError(null);
+    setUnusable(false);
     return ++coverAction.current;
   }
   function removeCover() {
@@ -70,7 +74,7 @@ export default function CatalogEditor({ api, language, itemId, retired, onClose,
     const image = await coverFromFile(file);
     if (own !== coverAction.current) return;
     setReading(false);
-    if (image === null) status.setError("coverUnusable");
+    if (image === null) setUnusable(true);
     else change({ cover: { source: "file", image } });
   }
   return <Screen language={language} status={status}>
@@ -89,6 +93,7 @@ export default function CatalogEditor({ api, language, itemId, retired, onClose,
           <legend>{t("cover")}</legend>
           <CoverPreview language={language} url={shown} color={spineColor(edit.genre)} notStored={(edit.cover ?? saved)?.source === "dnb"} onRemove={removeCover} lookup={lookup}/>
           <label>{t("chooseCover")}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => void chooseCover(e.target)}/></label>
+          {unusable && <p ref={alert} className="parity-message" role="alert">{t("coverUnusable")}</p>}
         </fieldset>
         <div className="parity-actions"><button type="button" onClick={onClose}>{t("cancel")}</button><button disabled={status.busy || reading}>{t("save")}</button></div>
       </form>}

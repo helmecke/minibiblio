@@ -104,8 +104,18 @@ try {
   await choose(await readFile(join(fixtures, "cover.jpg")));
   await preview("Cover").waitFor();
   const before = await preview("Cover").getAttribute("src");
+  // On a small laptop, with the file field at the lower edge of the window, the message is still in view.
+  const windowSize = page.viewportSize();
+  await page.setViewportSize({ width: 1366, height: 688 });
+  await page.getByLabel("Bilddatei als Cover").evaluate(input => input.scrollIntoView({ block: "end" }));
   await choose(Buffer.from("no picture"));
-  await page.getByRole("alert").getByText("Dieses Bild kann nicht verwendet werden.", { exact: false }).waitFor();
+  const alert = page.getByRole("alert").filter({ hasText: "Dieses Bild kann nicht verwendet werden." });
+  await alert.waitFor();
+  await page.waitForTimeout(200);
+  const box = await alert.boundingBox(), input = await page.getByLabel("Bilddatei als Cover").boundingBox();
+  assert.ok(box.y >= 0 && box.y + box.height <= 688, `the message is in view: ${Math.round(box.y)}`);
+  assert.ok(box.y >= input.y && box.y - (input.y + input.height) < 40, "beside the file field");
+  if (windowSize) await page.setViewportSize(windowSize);
   assert.equal(await preview("Cover").getAttribute("src"), before);
   await save();
   assert.equal((await record("Fiktives Spiel")).cover.source, "file");
