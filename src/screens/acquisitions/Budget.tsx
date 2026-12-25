@@ -25,6 +25,7 @@ export default function Budget({ api, overview, language, status, act }: Section
   return <>
     <section className="parity-panel" aria-labelledby="budget-title">
       <h2 id="budget-title">{t("budget")}</h2>
+      {overview.reopenableYear !== null && <p>{t("errorOpeningLocked")}</p>}
       <dl className="totals">
         <dt>{t("kindOpening")}</dt><dd>{opening ? `${money(opening.amount)} (${opening.date})` : t("noOpening")}</dd>
         <dt>{t("kindFunding")}</dt><dd>{money(overview.totals.funding)}</dd>
@@ -38,7 +39,7 @@ export default function Budget({ api, overview, language, status, act }: Section
       <div className="parity-toolbar"><h2 id="money-title">{t("moneyEntries")}</h2><button type="button" onClick={() => open()}>{t("add")}</button></div>
       {draft && <form className="parity-form" noValidate onSubmit={event => save(event, draft)}>
         <div className="parity-grid">
-          <label>{t("moneyKind")}<select value={draft.kind} onChange={event => setDraft({ ...draft, kind: event.target.value as MoneyKind })}>{moneyKinds.map(kind => <option key={kind} value={kind}>{t(kindKeys[kind])}</option>)}</select></label>
+          <label>{t("moneyKind")}<select value={draft.kind} onChange={event => setDraft({ ...draft, kind: event.target.value as MoneyKind })}>{moneyKinds.map(kind => <option key={kind} value={kind} disabled={kind === "opening" && overview.reopenableYear !== null}>{t(kindKeys[kind])}</option>)}</select></label>
           <label>{t("date")}<input type="date" min={FIRST_RECORD_DATE} max={today} value={draft.date} onChange={event => setDraft({ ...draft, date: event.target.value })}/></label>
           <label>{t("amount")}<input inputMode="decimal" value={draft.amount} onChange={event => setDraft({ ...draft, amount: event.target.value })}/></label>
           {draft.kind === "donation" && <label>{t("donor")}<input maxLength={255} value={draft.donor} onChange={event => setDraft({ ...draft, donor: event.target.value })}/></label>}
@@ -49,8 +50,8 @@ export default function Budget({ api, overview, language, status, act }: Section
       <div className="parity-table"><table aria-labelledby="money-title">
         <thead><tr><th>{t("date")}</th><th>{t("moneyKind")}</th><th>{t("amount")}</th><th>{t("donor")}</th><th>{t("note")}</th><th><span className="sr-only">{t("actions")}</span></th></tr></thead>
         <tbody>{overview.money.map(entry => <tr key={entry.id}>
-          <td>{entry.date}{!entry.counted && <small>{t("notCounted")}</small>}</td><td>{t(kindKeys[entry.kind])}</td><td>{money(entry.amount)}</td><td>{entry.donor}</td><td>{entry.note}</td>
-          <td><button type="button" onClick={() => open(entry)}>{t("edit")}</button> <button type="button" onClick={() => remove(entry)}>{t("remove")}</button></td>
+          <td>{entry.date}{!entry.counted && <small>{t("notCounted")}</small>}{entry.locked && <small>{t("locked")}</small>}</td><td>{t(kindKeys[entry.kind])}</td><td>{money(entry.amount)}</td><td>{entry.donor}</td><td>{entry.note}</td>
+          <td><button type="button" disabled={entry.locked} onClick={() => open(entry)}>{t("edit")}</button> <button type="button" disabled={entry.locked} onClick={() => remove(entry)}>{t("remove")}</button></td>
         </tr>)}</tbody>
       </table></div>
       {overview.money.length === 0 && <p>{t("noEntries")}</p>}

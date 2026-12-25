@@ -533,6 +533,125 @@ async function summaries() {
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
 }
 
+/** Closing and reopening, and the locked state in every section. */
+async function yearClosing() {
+  const last = thisYear - 1;
+  const source = join(dir, "beleg.pdf");
+  await writeFile(source, "%PDF-1.4 fictional receipt");
+  const copy = title => ({ title, author: "", type: "book", isbn: "", language: "German" });
+  await page.evaluate(async ({ last, copy }) => {
+    const api = window.library.acquisitions;
+    await api.saveMoney({ kind: "funding", date: `${last}-03-01`, amount: 5000, donor: "", note: "Altes Geld" });
+    await api.saveInvoice({ supplier: "Alte Buchhandlung", date: `${last}-04-01`, shipping: 0, note: "", lines: [{ copy: copy[0], price: 900 }] });
+    await api.addDonations({ date: `${last}-05-01`, donor: "", items: [{ copy: copy[1] }] });
+    await window.library.parity.saveCatalog({ title: "Altes Bestandsbuch", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: "German", location: "", type: "book", status: "available" });
+    const old = (await window.library.listBooks()).find(entry => entry.title === "Altes Bestandsbuch");
+    await api.retire({ itemIds: [old.id], date: `${last}-06-01`, reason: "worn_out", note: "" });
+  }, { last, copy: [copy("Altes Kaufbuch"), copy("Altes Spendenbuch")] });
+  const invoiceButton = `Alte Buchhandlung ${last}-04-01 ansehen`;
+  async function openOld() {
+    await acquisitions();
+    await section("Rechnungen").click();
+    await button(ui, invoiceButton).click();
+  }
+  await openOld();
+  await chooseFiles([source]);
+  await button(ui, "Dateien anhängen").click();
+  await button(ui, "beleg.pdf löschen").waitFor();
+
+  await section("Jahresabschluss").click();
+  const closing = panel("Jahresabschluss");
+  await closing.getByText("Noch ist kein Jahr abgeschlossen.").waitFor();
+  accept = false;
+  await button(closing, `Jahr ${last} abschließen`).click();
+  await closing.getByText("Noch ist kein Jahr abgeschlossen.").waitFor();
+  accept = true;
+  await button(closing, `Jahr ${last} abschließen`).click();
+  await closing.getByText(`Abgeschlossen bis einschließlich ${last}.`).waitFor();
+  await closing.getByText("Derzeit kann kein Jahr abgeschlossen werden.", { exact: false }).waitFor();
+  await shot("closing-de");
+
+  await section("Budget").click();
+  await panel("Budget").getByText("Der Anfangsbestand kann erst geändert werden", { exact: false }).waitFor();
+  const money = panel("Geldbuchungen");
+  for (const name of ["Anfangsbestand", "Altes Geld"]) {
+    const row = money.locator("tbody tr", { hasText: name === "Altes Geld" ? name : `${thisYear}-01-01` });
+    assert.equal(await button(row, "Bearbeiten").isDisabled(), true, name);
+    assert.equal(await button(row, "Löschen").isDisabled(), true, name);
+  }
+  await button(money, "Hinzufügen").click();
+  assert.equal(await money.locator("option", { hasText: "Anfangsbestand" }).isDisabled(), true);
+  await field(money, "Datum").fill(`${last}-07-01`);
+  await field(money, "Betrag (€)").fill("1");
+  await button(money, "Speichern").click();
+  await ui.getByRole("alert").getByText("Das Jahr ist abgeschlossen.", { exact: false }).waitFor();
+  await button(money, "Abbrechen").click();
+
+  await openOld();
+  await ui.getByText("Dieses Jahr ist abgeschlossen.", { exact: false }).waitFor();
+  const detail = ui.locator(".parity-panel", { has: page.locator("#invoice-title") });
+  for (const name of ["Löschen", "Bearbeiten", "Dateien anhängen", "beleg.pdf löschen"]) assert.equal(await button(detail, name).isDisabled(), true, name);
+  await stubOpener("");
+  await button(ui, "beleg.pdf öffnen").click();
+  await page.waitForTimeout(500);
+  assert.equal((await app.evaluate(() => globalThis.opened)).length, 1);
+  const saved = join(dir, "beleg-kopie.pdf");
+  await chooseTarget(saved);
+  await button(ui, "beleg.pdf speichern").click();
+  await ui.getByText("Gespeichert.").waitFor();
+  assert.deepEqual(await readFile(saved), await readFile(source));
+
+  await section("Gespendete Medien").click();
+  const donation = panel("Gespendete Medien").locator("tbody tr", { hasText: "Altes Spendenbuch" });
+  assert.equal(await button(donation, "Bearbeiten").isDisabled(), true);
+  assert.equal(await button(donation, "Löschen").isDisabled(), true);
+
+  await showCatalog();
+  await view("Ausgesondert");
+  await button(page, "Altes Bestandsbuch ansehen").click();
+  assert.equal(await button(page.locator(".details"), "Aussonderung zurücknehmen").isDisabled(), true);
+  await button(page, "Zurück zu Katalog").click();
+  await view("Alle Medien");
+  await openRecord("Altes Spendenbuch");
+  await button(page.locator(".detail-head"), "Aussondern").click();
+  await field(dialog(), "Ausgesondert am").fill(`${last}-08-01`);
+  await choose(dialog(), "Grund", "Veraltet");
+  await button(dialog(), "Aussonderung bestätigen").click();
+  await dialog().getByRole("alert").getByText("Das Jahr ist abgeschlossen.", { exact: false }).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog().waitFor({ state: "hidden" });
+  assert.equal((await book("Altes Spendenbuch")).retirement, undefined);
+
+  // The catalog keeps the new title, the closed year's PDF the old one.
+  await button(page, "Bearbeiten").click();
+  await field(ui, "Titel").fill("Umbenanntes Spendenbuch");
+  await button(ui, "Speichern").click();
+  await page.locator(".detail-head").waitFor();
+  async function exportLast(name) {
+    await acquisitions();
+    await section("Jahresabschluss").click();
+    const target = join(dir, `${name}.pdf`);
+    await chooseTarget(target);
+    await field(panel("Jahresübersicht"), "Jahr").fill(String(last));
+    await button(panel("Jahresübersicht"), "Als PDF speichern").click();
+    await ui.getByText("Gespeichert.").waitFor();
+    return pdfText(target);
+  }
+  const kept = await exportLast("closed");
+  assert.ok(kept.includes("Altes Spendenbuch") && !kept.includes("Umbenanntes"), kept);
+
+  await button(page, "English").click();
+  await panel("Year closing").getByText(`Closed through ${last}.`).waitFor();
+  await button(page, "Deutsch").click();
+  await button(panel("Jahresabschluss"), `Jahr ${last} wieder öffnen`).click();
+  await panel("Jahresabschluss").getByText("Noch ist kein Jahr abgeschlossen.").waitFor();
+  assert.ok((await exportLast("reopened")).includes("Umbenanntes Spendenbuch"));
+  await openOld();
+  for (const name of ["Löschen", "Bearbeiten", "Dateien anhängen", "beleg.pdf löschen"]) assert.equal(await button(detail, name).isEnabled(), true, name);
+  await button(ui, "beleg.pdf löschen").click();
+  await ui.getByText("Keine Dateien angehängt.").waitFor();
+}
+
 try {
   await connect();
   await budget();
@@ -542,6 +661,7 @@ try {
   await retirement();
   await selectionByKeyboard();
   await summaries();
+  await yearClosing();
   console.log("Acquisitions UI passed");
   console.log("Disposable profile:", dir);
   console.log("Screenshots:", screenshots);

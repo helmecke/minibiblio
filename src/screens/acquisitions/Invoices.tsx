@@ -50,6 +50,7 @@ export default function Invoices(props: SectionProps) {
     </section> : invoice && <section className="parity-panel" aria-labelledby="invoice-title">
       <h2 id="invoice-title">{t("invoice")}: {invoice.supplier} · {invoice.date}</h2>
       {!invoice.counted && <p>{t("notCounted")}</p>}
+      {invoice.locked && <p>{t("lockedNotice")}</p>}
       {invoice.note && <p>{invoice.note}</p>}
       <div className="parity-table"><table aria-labelledby="invoice-title">
         <thead><tr><th>{t("itemNumberColumn")}</th><th>{t("title")}</th><th>{t("price")}</th></tr></thead>
@@ -57,14 +58,14 @@ export default function Invoices(props: SectionProps) {
       </table></div>
       <p>{t("shipping")}: {money(invoice.shipping)}<br/>{t("total")}: <strong>{money(invoice.total)}</strong></p>
       <InvoiceFiles {...props} invoice={invoice}/>
-      <div className="parity-actions"><button type="button" onClick={() => setOpenId(null)}>{t("close")}</button><button type="button" onClick={() => remove(invoice)}>{t("remove")}</button><button type="button" onClick={() => edit(invoice)}>{t("edit")}</button></div>
+      <div className="parity-actions"><button type="button" onClick={() => setOpenId(null)}>{t("close")}</button><button type="button" disabled={invoice.locked} onClick={() => remove(invoice)}>{t("remove")}</button><button type="button" disabled={invoice.locked} onClick={() => edit(invoice)}>{t("edit")}</button></div>
     </section>}
     <section className="parity-panel" aria-labelledby="invoices-title">
       <div className="parity-toolbar"><h2 id="invoices-title">{t("invoices")}</h2><button type="button" onClick={create}>{t("newInvoice")}</button></div>
       <div className="parity-table"><table aria-labelledby="invoices-title">
         <thead><tr><th>{t("invoiceDate")}</th><th>{t("supplier")}</th><th>{t("copies")}</th><th>{t("total")}</th><th><span className="sr-only">{t("actions")}</span></th></tr></thead>
         <tbody>{overview.invoices.map(entry => <tr key={entry.id}>
-          <td>{entry.date}{!entry.counted && <small>{t("notCounted")}</small>}</td><td>{entry.supplier}</td><td>{entry.lines.length}</td><td>{money(entry.total)}</td>
+          <td>{entry.date}{!entry.counted && <small>{t("notCounted")}</small>}{entry.locked && <small>{t("locked")}</small>}</td><td>{entry.supplier}</td><td>{entry.lines.length}</td><td>{money(entry.total)}</td>
           <td><button type="button" aria-label={`${entry.supplier} ${entry.date} ${t("view")}`} onClick={() => { setDraft(null); setOpenId(entry.id); }}>{t("open")}</button></td>
         </tr>)}</tbody>
       </table></div>

@@ -20,10 +20,10 @@ export default function InvoiceFiles({ api, invoice, language, status, act }: Se
         <td>
           {openableExtension(file.name) && <><button type="button" aria-label={`${file.name} ${t("openVerb")}`} onClick={() => void status.run(() => api.openFile(file.id))}>{t("open")}</button> </>}
           <button type="button" aria-label={`${file.name} ${t("saveCopyVerb")}`} onClick={() => void status.run(async () => { if (await api.saveFile(file.id)) status.setNotice("saved"); })}>{t("saveCopy")}</button>{" "}
-          <button type="button" aria-label={`${file.name} ${t("deleteVerb")}`} onClick={() => remove(file)}>{t("remove")}</button>
+          <button type="button" aria-label={`${file.name} ${t("deleteVerb")}`} disabled={invoice.locked} onClick={() => remove(file)}>{t("remove")}</button>
         </td>
       </tr>)}</tbody>
     </table></div>}
-    <div className="parity-toolbar"><button type="button" disabled={status.busy} onClick={() => void act(async () => { await api.addFiles(invoice.id); })}>{t("attachFiles")}</button></div>
+    <div className="parity-toolbar"><button type="button" disabled={status.busy || invoice.locked} onClick={() => void act(async () => { await api.addFiles(invoice.id); })}>{t("attachFiles")}</button></div>
   </>;
 }

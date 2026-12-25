@@ -40,8 +40,8 @@ export default function Donations({ api, books, overview, language, status, act 
       <div className="parity-table"><table aria-labelledby="donations-title">
         <thead><tr><th>{t("donationDate")}</th><th>{t("itemNumberColumn")}</th><th>{t("title")}</th><th>{t("donor")}</th><th><span className="sr-only">{t("actions")}</span></th></tr></thead>
         <tbody>{overview.donations.map(entry => <tr key={entry.itemId}>
-          <td>{entry.date}</td><td>{entry.catalogId}</td><td>{entry.title}</td><td>{entry.donor}</td>
-          <td><button type="button" onClick={() => setDraft({ itemId: entry.itemId, date: entry.date, donor: entry.donor, lines: [] })}>{t("edit")}</button> <button type="button" onClick={() => remove(entry)}>{t("remove")}</button></td>
+          <td>{entry.date}{entry.locked && <small>{t("locked")}</small>}</td><td>{entry.catalogId}</td><td>{entry.title}</td><td>{entry.donor}</td>
+          <td><button type="button" disabled={entry.locked} onClick={() => setDraft({ itemId: entry.itemId, date: entry.date, donor: entry.donor, lines: [] })}>{t("edit")}</button> <button type="button" disabled={entry.locked} onClick={() => remove(entry)}>{t("remove")}</button></td>
         </tr>)}</tbody>
       </table></div>
       {overview.donations.length === 0 && <p>{t("noEntries")}</p>}
