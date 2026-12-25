@@ -21,7 +21,7 @@ export default function CopyLines({ books, language, lines, onChange, priced = f
   const t = (key: MessageKey) => translate(language, key);
   const [query, setQuery] = useState("");
   const chosen = new Set(lines.flatMap(line => "itemId" in line ? [line.itemId] : []));
-  const eligible = books.filter(book => !chosen.has(book.id) && (held.includes(book.id) || !book.origin));
+  const eligible = books.filter(book => !chosen.has(book.id) && (held.includes(book.id) || (!book.origin && !book.retirement)));
   const found = query.trim() ? searchMedia(eligible, query).slice(0, 8) : [];
   const change = (changed: LineDraft) => onChange(lines.map(line => line.key === changed.key ? changed : line));
   const price = (line: LineDraft) => priced && <label>{t("price")}<input inputMode="decimal" value={line.price} onChange={event => change({ ...line, price: event.target.value })}/></label>;

@@ -68,6 +68,26 @@ const messages = {
   shown: ["angezeigt", "shown"],
   sampleCatalog: ["Fiktiver Beispielbestand", "Fictional sample catalog"],
 
+  // Retirement
+  retired: ["Ausgesondert", "Retired"],
+  retiredMedia: ["Ausgesonderte Medien", "Retired media"],
+  retire: ["Aussondern", "Retire"],
+  retireTitle: ["Medien aussondern", "Retire copies"],
+  retireDescription: ["Diese Medien aus dem Bestand nehmen. Der Ausleihverlauf bleibt erhalten.", "Take these copies out of the collection. Their loan history is kept."],
+  confirmRetire: ["Aussonderung bestätigen", "Confirm retirement"],
+  retiredOn: ["Ausgesondert am", "Retired on"],
+  reason: ["Grund", "Reason"],
+  reasonWornOut: ["Verschlissen", "Worn out"],
+  reasonOutdated: ["Veraltet", "Outdated"],
+  reasonSold: ["Verkauft", "Sold"],
+  reasonGivenAway: ["Verschenkt", "Given away"],
+  retirement: ["Aussonderung", "Retirement"],
+  itemRetired: ["Dieses Medium ist ausgesondert.", "This item is retired."],
+  retiredNotice: ["Die Aussonderung wurde erfasst.", "The retirement was recorded."],
+  undoRetirement: ["Aussonderung zurücknehmen", "Undo retirement"],
+  confirmUndoRetirement: ["Aussonderung wirklich zurücknehmen?", "Undo this retirement?"],
+  retirementUndone: ["Die Aussonderung wurde zurückgenommen.", "The retirement was undone."],
+
   // Checkout and return
   closeDialog: ["Dialog schließen", "Close dialog"],
   chooseBorrower: ["Wähle eine Person für diese Ausleihe aus.", "Choose a borrower for this item."],

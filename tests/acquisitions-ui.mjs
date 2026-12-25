@@ -95,7 +95,7 @@ async function budget() {
 const section = name => button(ui.getByRole("group", { name: "Bereiche der Erwerbung" }), name);
 const books = () => page.evaluate(() => window.library.listBooks());
 const book = async title => (await books()).find(entry => entry.title === title);
-async function showCatalog() { await sidebar().getByRole("button", { name: /Katalog/ }).click(); }
+async function showCatalog() { await sidebar().getByRole("button", { name: /Katalog|Catalog/ }).click(); }
 /** The catalog record of one copy, from the list of all media. */
 async function openRecord(title) {
   await showCatalog();
@@ -202,11 +202,92 @@ async function donations() {
   assert.equal((await book("Zwischen den Zeilen")).origin, undefined);
 }
 
+const views = () => page.getByRole("group", { name: /Medienansicht|Media view/ });
+const view = name => button(views(), name).click();
+const listed = () => page.locator("tbody tr").count();
+const search = text => page.getByLabel(/^(Medien suchen|Search items)$/).fill(text);
+const dialog = () => page.getByRole("dialog");
+async function retireFromRecord(reason, note = "") {
+  await button(page.locator(".detail-head"), "Aussondern").click();
+  await choose(dialog(), "Grund", reason);
+  await field(dialog(), "Notiz").fill(note);
+  await button(dialog(), "Aussonderung bestätigen").click();
+  await dialog().waitFor({ state: "hidden" });
+}
+
+/** Retiring from the record, the retired view and undo, in both languages. */
+async function retirement() {
+  const onLoan = (await books()).find(entry => entry.patron);
+  await openRecord(onLoan.title);
+  assert.equal(await button(page.locator(".detail-head"), "Aussondern").isDisabled(), true);
+
+  const before = await book("Wildes Grün");
+  assert.ok(before.history.length);
+  await openRecord("Wildes Grün");
+  await button(page.locator(".detail-head"), "Aussondern").click();
+  await dialog().getByText(`${before.catalogId} · Wildes Grün`).waitFor();
+  assert.equal(await button(dialog(), "Aussonderung bestätigen").isDisabled(), true);
+  await page.keyboard.press("Escape");
+  await dialog().waitFor({ state: "hidden" });
+  assert.equal((await book("Wildes Grün")).retirement, undefined);
+  await retireFromRecord("Verschlissen", "Fiktive Notiz zum Zustand");
+
+  async function checkRetired({ all, loaned, retired, label, available, onlyAvailable, checkout, ready, back }) {
+    await showCatalog();
+    for (const name of [all, loaned]) {
+      await view(name);
+      await search(before.catalogId);
+      assert.equal(await listed(), 0, `not in ${name}`);
+      await search("");
+    }
+    await view(retired);
+    await search(before.catalogId);
+    assert.equal(await listed(), 1);
+    assert.equal((await page.locator("tbody .status").innerText()).trim(), label);
+    await page.getByRole("checkbox", { name: onlyAvailable }).check();
+    assert.equal(await listed(), 0);
+    await page.getByRole("checkbox", { name: onlyAvailable }).uncheck();
+    await button(page, `Wildes Grün ${back}`).click();
+    assert.equal((await page.locator(".panel-title .status").innerText()).trim(), label);
+    const record = await page.locator(".details").innerText();
+    assert.ok(record.includes(before.history[0].patron), "history stays on the record");
+    assert.ok(!record.includes(ready) && !record.includes(available));
+    assert.equal(await page.getByRole("button", { name: checkout }).count(), 0);
+  }
+  await checkRetired({ all: "Alle Medien", loaned: "Ausgeliehen", retired: "Ausgesondert", label: "Ausgesondert", available: "Verfügbar\n", onlyAvailable: "Nur verfügbare Medien", checkout: /ausleihen/, ready: "bereit zur Ausleihe", back: "ansehen" });
+  await page.locator(".details").getByText("Fiktive Notiz zum Zustand").waitFor();
+  await page.locator(".details").getByText("Verschlissen", { exact: true }).waitFor();
+  await shot("retired-record-de");
+  await button(page, "Bearbeiten").click();
+  assert.equal(await field(ui, "Status").inputValue(), "Ausgesondert");
+  await field(ui, "Standort").fill("Fiktives Regal");
+  await button(ui, "Speichern").click();
+  await page.locator(".detail-head").waitFor();
+  await button(page, "Zurück zu Katalog").click();
+  await view("Ausgesondert");
+  await shot("retired-view-de");
+
+  await button(page, "English").click();
+  await checkRetired({ all: "All media", loaned: "On loan", retired: "Retired", label: "Retired", available: "Available\n", onlyAvailable: "Only available media", checkout: /Check out/, ready: "available for checkout", back: "view" });
+  await page.locator(".details").getByText("Worn out", { exact: true }).waitFor();
+  await button(page, "Deutsch").click();
+
+  await button(page.locator(".details"), "Aussonderung zurücknehmen").click();
+  await page.getByText("Die Aussonderung wurde zurückgenommen.").waitFor();
+  await showCatalog();
+  await search(before.catalogId);
+  assert.equal(await listed(), 1);
+  await search("");
+  const after = await book("Wildes Grün");
+  assert.deepEqual([after.status, after.origin, after.history, after.retirement], [before.status, before.origin, before.history, undefined]);
+}
+
 try {
   await connect();
   await budget();
   await invoices();
   await donations();
+  await retirement();
   console.log("Acquisitions UI passed");
   console.log("Disposable profile:", dir);
   console.log("Screenshots:", screenshots);
