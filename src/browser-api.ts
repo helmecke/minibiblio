@@ -1,4 +1,4 @@
-import type { Book, LibraryApi } from "./api";
+import type { Book, LibraryApi, Loan } from "./api";
 import { books, patrons } from "./fixtures";
 import { addCalendarDays, extendedDueDate, loanStatusAt } from "./domain";
 const additionalBooks: Omit<Book, "history" | "patron">[] = Array.from({ length: 50 }, (_, index) => {
@@ -26,10 +26,16 @@ data[1].history.push({ patron: "Anna Beispiel", checkoutAt: "2026-01-01", dueDat
 data[4].history.push({ patron: "Max Muster", checkoutAt: "2026-01-01", dueDate: addCalendarDays(new Date().toISOString(), 14), returnedAt: null });
 data[2].history.push({ patron: "Lea Fantasie", checkoutAt: "2025-11-01", returnedAt: "2025-11-15" });
 function active(book: Book) { return book.history.find(loan => !loan.returnedAt); }
+/** The latest return of each medium. Nothing here retires, damages or deactivates, so only a later loan rules an Undo out. */
+const returns = new Map<string, { id: string; loan: Loan; loanCount: number }>();
+function undoableReturn(book: Book) {
+  const receipt = returns.get(book.id);
+  return receipt && book.history.length === receipt.loanCount ? receipt : undefined;
+}
 export const browserApi: LibraryApi = {
   async listBooks() {
     const now = new Date();
-    return structuredClone(data.map(book => ({ ...book, patron: active(book)?.patron, history: book.history.map(loan => ({ ...loan, status: loanStatusAt(loan.returnedAt ? "returned" : "active", loan.dueDate, now) })) })));
+    return structuredClone(data.map(book => ({ ...book, patron: active(book)?.patron, undoReturn: undoableReturn(book)?.id, history: book.history.map(loan => ({ ...loan, status: loanStatusAt(loan.returnedAt ? "returned" : "active", loan.dueDate, now) })) })));
   },
   async listPatrons() { return structuredClone(patrons); },
   async checkout(id, patronId, options) {
@@ -40,9 +46,19 @@ export const browserApi: LibraryApi = {
     book.history.unshift({ patron: patron.name, checkoutAt: checkoutAt.toISOString(), dueDate, returnedAt: null });
   },
   async returnBook(id) {
-    const loan = data.find(book => book.id === id)?.history.find(item => !item.returnedAt);
-    if (!loan) throw new Error("Keine aktive Ausleihe.");
+    const book = data.find(item => item.id === id), loan = book && active(book);
+    if (!book || !loan) throw new Error("Keine aktive Ausleihe.");
     loan.returnedAt = new Date().toISOString();
+    const receipt = { id: crypto.randomUUID(), loan, loanCount: book.history.length };
+    returns.set(id, receipt);
+    return receipt.id;
+  },
+  async undoReturn(returnId) {
+    const book = data.find(item => returns.get(item.id)?.id === returnId);
+    const receipt = book && undoableReturn(book);
+    if (!book || !receipt) throw new Error("ERR_UNDO");
+    receipt.loan.returnedAt = null;
+    returns.delete(book.id);
   },
   async extendLoan(id) {
     const loan = data.find(book => book.id === id)?.history.find(item => !item.returnedAt);

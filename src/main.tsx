@@ -30,7 +30,7 @@ import { searchMedia } from "./media-search";
 import { spineColor } from "./spine";
 
 const unavailable = async (): Promise<never> => { throw new Error("Desktop bridge unavailable"); };
-const missingBridge: LibraryApi = { listBooks: unavailable, listPatrons: unavailable, checkout: unavailable, returnBook: unavailable, extendLoan: unavailable };
+const missingBridge: LibraryApi = { listBooks: unavailable, listPatrons: unavailable, checkout: unavailable, returnBook: unavailable, undoReturn: unavailable, extendLoan: unavailable };
 const browserMode = import.meta.env.DEV && !window.library;
 const api = window.library ?? (import.meta.env.DEV ? browserApi : missingBridge);
 type MediaView = "all" | "on-loan" | "retired";

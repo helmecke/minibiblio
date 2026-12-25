@@ -69,6 +69,8 @@ export class Library {
       this.records.updateCatalogItem(bookId, { status: "borrowed" });
     });
   }
+  /** For a library whose records were replaced from outside. */
+  forgetReturns(): void { this.returns.clear(); }
   /** Lends all media or none. A medium that cannot be lent is reported, the first in list order; anything else throws. */
   checkoutMany(bookIds: string[], patronId: string, options: { dueDays: number; notes: string }): LendingRefusal | undefined {
     if (!Array.isArray(bookIds) || !bookIds.length || bookIds.length > MAX_COPIES || new Set(bookIds).size !== bookIds.length) throw new LibraryError("ERR_INPUT", "Invalid list of items");
@@ -302,6 +304,6 @@ export class Library {
       const setting = this.db.prepare("INSERT INTO parity_settings(key,value,updated_at) VALUES (?,?,?)");
       for (const row of document.data.app_settings) setting.run(row.key as string, row.value as string, row.updated_at as string);
     });
-    this.returns.clear();
+    this.forgetReturns();
   }
 }

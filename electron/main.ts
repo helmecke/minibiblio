@@ -148,6 +148,14 @@ else {
       return library.checkout(bookId, patronId, options as { dueDays: number; notes: string });
     });
     register("library:returnBook", 2, (bookId, notes) => { id(bookId); return library.returnBook(bookId, notes as string); });
+    register("library:undoReturn", 1, returnId => { id(returnId); return library.undoReturn(returnId); });
+    register("library:checkoutMany", 3, (bookIds, patronId, options) => {
+      list(bookIds); for (const bookId of bookIds) id(bookId);
+      id(patronId); object(options, ["dueDays", "notes"]);
+      if (!isLoanDays(options.dueDays)) throw new LibraryError("ERR_PERIOD");
+      return library.checkoutMany(bookIds as string[], patronId, options as { dueDays: number; notes: string });
+    });
+    register("library:listPatronLoans", 1, patronId => { id(patronId); return library.listPatronLoans(patronId); });
     register("library:extendLoan", 1, bookId => { id(bookId); return library.extendLoan(bookId); });
     register("parity:listCatalog", 0, () => library.listCatalog());
     register("parity:saveCatalog", 1, item => {
@@ -194,7 +202,9 @@ else {
     register("library:restore", 0, async () => {
       const result = await dialog.showOpenDialog(window!, { title: "Restore library backup", properties: ["openFile"], filters: [{ name: "SQLite backup", extensions: ["sqlite", "db", "bak"] }] });
       if (result.canceled || result.filePaths.length !== 1) return false;
-      backups.restoreFrom(result.filePaths[0], Boolean(testDir && process.env.MINIBIBLIO_TEST_FAIL_RESTORE === "1")); return true;
+      backups.restoreFrom(result.filePaths[0], Boolean(testDir && process.env.MINIBIBLIO_TEST_FAIL_RESTORE === "1"));
+      library.forgetReturns();
+      return true;
     });
     register("acquisitions:overview", 0, () => acquisitions.overview());
     register("acquisitions:saveInvoice", 1, invoice => {

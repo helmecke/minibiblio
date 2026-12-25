@@ -16,7 +16,7 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 
 ## 2. Bridge
 
-- [ ] 2.1 Expose the return id, `undoReturn`, `checkoutMany`, and `listPatronLoans` through `electron/main.ts` with argument checks, `electron/preload.ts`, and `src/api.ts`, the last two desktop only; drop the receipts after a successful restore; give `src/browser-api.ts` the return id, `undoReturn`, the `undoReturn` field, and the refusals that apply there; verify in `tests/loans-ui.mjs` that each call works over the bridge, malformed arguments are rejected with a code, Undo is refused after a restore, and a cancelled restore keeps it. (AC12, AC14)
+- [x] 2.1 Expose the return id, `undoReturn`, `checkoutMany`, and `listPatronLoans` through `electron/main.ts` with argument checks, `electron/preload.ts`, and `src/api.ts`, the last two desktop only; drop the receipts after a successful restore; give `src/browser-api.ts` the return id, `undoReturn`, the `undoReturn` field, and the refusals that apply there; verify in `tests/loans-ui.mjs` that each call works over the bridge, malformed arguments are rejected with a code, Undo is refused after a restore, and a cancelled restore keeps it. (AC12, AC14)
 
 ## 3. Screens
 
