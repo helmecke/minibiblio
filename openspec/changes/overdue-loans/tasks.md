@@ -17,4 +17,4 @@
 
 ## 4. Integration
 
-- [ ] 4.1 Run `npm run build`, `npm test`, `npm run test:desktop` and `openspec validate overdue-loans --strict`; verify all pass.
+- [x] 4.1 Run `npm run build`, `npm test`, `npm run test:desktop` and `openspec validate overdue-loans --strict`; verify all pass.
