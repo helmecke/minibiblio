@@ -55,7 +55,7 @@ The application SHALL let staff find, add, edit, and delete person records direc
 - **THEN** no person records or person page are offered
 
 ### Requirement: Circulation remains available in relevant workspaces
-The application SHALL support checkout in the shared media workspace and on the person page, and return and renewal there and in Loans, without a separate management mode. A medium opened from Loans or a person page SHALL offer its loan actions but no catalog editing, deletion, or retirement.
+The application SHALL support checkout in the shared media workspace and on the person page, and return and renewal there and in Loans, without a separate management mode. A medium opened from Loans or a person page SHALL offer its loan actions but no catalog editing, deletion, retirement, or undoing of a retirement.
 
 #### Scenario: Manage an existing loan
 - **WHEN** a staff member opens Loans
@@ -70,6 +70,11 @@ The application SHALL support checkout in the shared media workspace and on the 
 - **WHEN** a staff member selects a medium's title in Loans
 - **THEN** its page offers Return and Extend, and no Edit, Delete, or Retire
 
+#### Scenario: Delete from the person page
+- **GIVEN** the page of a person without loan history
+- **WHEN** a staff member chooses Delete and confirms
+- **THEN** the person is deleted and Patrons is shown
+
 ### Requirement: A keyboard shortcut opens catalog search
 The application SHALL move to the catalog search field and select its text when a staff member presses Ctrl+F on any screen with no dialog open. If an open form or editor holds changed input, the application SHALL first ask whether to discard it. Declining SHALL keep the screen, the input, and the focus.
 
@@ -82,6 +87,11 @@ The application SHALL move to the catalog search field and select its text when 
 - **GIVEN** a staff member opened a record from a searched Catalog list
 - **WHEN** they press Ctrl+F
 - **THEN** the list returns in the same media view with the search text kept and selected
+
+#### Scenario: Use the shortcut on a medium opened from Loans or a person page
+- **GIVEN** a staff member searched the Catalog, then opened a medium from Loans or from a person page
+- **WHEN** they press Ctrl+F
+- **THEN** the view for all media opens with an empty, focused search field
 
 #### Scenario: Use the shortcut in the list
 - **GIVEN** the media list is scrolled down

@@ -8,7 +8,7 @@ Lending, taking back, and looking up who has what are slower than they need to b
 
 - **BREAKING** (navigation): Loans becomes its own sidebar entry between Catalog and Patrons. It lists open loans, overdue first, with borrower, due date, Extend, and Return in each row. The on-loan view leaves Catalog; All and Retired stay.
 - **BREAKING** (return): Return takes effect at once, without a confirmation dialog, and offers Undo. A return note is entered on the item page before returning.
-- Undo restores the same loan with its due date and notes, and is refused with a message when the medium or the loan has changed since.
+- Undo restores the same loan with its due date and notes, and is refused with a message when the medium or the loan has changed since. Every return made since the application was opened can be undone: the latest from the return notice, any of them from the medium's item page.
 - A person page (desktop only) shows the person's details, current loans, and past loans.
 - Staff lend from the person page, several media in one go with one loan period. All or nothing: if one medium cannot be lent, none are, and the application names it and the reason.
 - A borrower is chosen by typing. Nobody is preselected.
