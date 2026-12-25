@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { yearOf } from "../src/acquisitions";
-import { catalogStatuses, catalogTypes, isOpenLoan, LibraryError, loanStatuses, patronStatuses } from "../src/domain";
-import type { CatalogStatus, CatalogType, LoanStatus, PatronStatus } from "../src/domain";
+import { catalogStatuses, catalogTypes, isOpenLoan, LibraryError, loanStatuses, MAX_COVER_BYTES, patronStatuses } from "../src/domain";
+import type { CatalogStatus, CatalogType, CoverInfo, CoverInput, LoanStatus, PatronStatus } from "../src/domain";
 
 export interface CatalogRecord {
   id: string; catalog_id: string; type: CatalogType; title: string;
@@ -42,6 +42,13 @@ function date(value: unknown, field: string, dateOnly = false): void {
   if (dateOnly) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value) throw invalid(field);
   } else if (!/^\d{4}-\d{2}-\d{2}(?:[T ][0-9:.]+(?:Z|[+-]\d\d:\d\d)?)?$/.test(value) || Number.isNaN(Date.parse(value))) throw invalid(field);
+}
+/** The picture of a cover to store. Only the renderer's re-encoded JPEG is expected, so anything else is refused. */
+function picture(image: unknown): Buffer {
+  if (typeof image !== "string" || image.length > Math.ceil(MAX_COVER_BYTES / 3) * 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image)) throw invalid("cover");
+  const bytes = Buffer.from(image, "base64");
+  if (bytes.length > MAX_COVER_BYTES || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) throw invalid("cover");
+  return bytes;
 }
 function validateCatalog(c: CatalogRecord): void {
   text(c.id, "id", 100); text(c.catalog_id, "catalog_id", 20); text(c.title, "title", 500);
@@ -122,6 +129,23 @@ export class Records {
       this.db.prepare("DELETE FROM item_covers WHERE catalog_item_id=?").run(id);
       if (!this.db.prepare("DELETE FROM parity_catalog_items WHERE id=?").run(id).changes) throw new LibraryError("ERR_NOT_FOUND", "Catalog item not found");
     });
+  }
+
+  /** The covers of all media, without their contents. */
+  covers(): Map<string, CoverInfo> {
+    const rows = this.db.prepare("SELECT catalog_item_id AS itemId, source, updated_at AS version FROM item_covers").all() as unknown as (CoverInfo & { itemId: string })[];
+    return new Map(rows.map(({ itemId, source, version }) => [itemId, { source, version }]));
+  }
+  /** Replaces the cover of one medium, or removes it with null. */
+  setCover(catalogItemId: string, cover: CoverInput | null): void {
+    if (cover === null) { this.db.prepare("DELETE FROM item_covers WHERE catalog_item_id=?").run(catalogItemId); return; }
+    oneOf(cover?.source, ["openlibrary", "file", "dnb"], "cover");
+    let isbn: string | null = null, image: Buffer | null = null;
+    if (cover.source === "dnb") {
+      if (typeof cover.isbn !== "string" || !/^(\d{13}|\d{9}[\dX])$/.test(cover.isbn)) throw invalid("cover");
+      isbn = cover.isbn;
+    } else image = picture(cover.image);
+    this.db.prepare("INSERT OR REPLACE INTO item_covers VALUES (?, ?, ?, ?, ?)").run(catalogItemId, cover.source, isbn, image, now());
   }
 
   patron(id: string): PatronRecord | null { return this.get<PatronRecord>("parity_patrons", id); }

@@ -5,22 +5,25 @@ import { translate, type Language, type MessageKey } from "../i18n";
 import { useUnsaved } from "../unsaved";
 import { Screen, useLoaded, useScreenStatus } from "./Screen";
 
-const blankCatalog = (): Catalog => ({ title: "", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: "English", location: "", type: "book", status: "available" });
+type Draft = Omit<Catalog, "cover">;
+const blankCatalog = (): Draft => ({ title: "", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: "English", location: "", type: "book", status: "available" });
 const textFields = ["title", "author", "isbn", "publisher", "year", "genre", "language", "location", "description"] as const;
 
 /** Adds a catalog item (`itemId` "new") or edits an existing one. */
 export default function CatalogEditor({ api, language, itemId, retired, onClose, onChanged }: { api: ParityApi; language: Language; itemId: string; /** A retired copy keeps its status. */ retired: boolean; onClose: () => void; onChanged: () => void }) {
   const t = (key: MessageKey) => translate(language, key);
   const status = useScreenStatus(language);
-  const [edit, setEdit] = useState<Catalog | null>(() => itemId === "new" ? blankCatalog() : null);
+  const [edit, setEdit] = useState<Draft | null>(() => itemId === "new" ? blankCatalog() : null);
   const [mayKeepBorrowed, setMayKeepBorrowed] = useState(false);
-  const [loaded, setLoaded] = useState<Catalog | null>(edit);
+  const [loaded, setLoaded] = useState<Draft | null>(edit);
   useUnsaved(edit, loaded);
   // A new item needs no load, so nothing can overwrite what is being typed.
   useLoaded(api, async source => itemId === "new" ? undefined : (await source.listCatalog()).find(entry => entry.id === itemId), item => {
     if (!item) return;
-    setEdit({ ...item });
-    setLoaded(item);
+    // The form does not change the cover, and saving without one keeps it.
+    const { cover, ...draft } = item;
+    setEdit(draft);
+    setLoaded(draft);
     setMayKeepBorrowed(item.status === "borrowed");
   }, status.setError);
   return <Screen language={language} status={status}>

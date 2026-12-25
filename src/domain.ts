@@ -60,7 +60,16 @@ export function isLoanPeriods(value: LoanPeriods): boolean {
 export const exceedsMaximum = (value: LoanPeriods): boolean => [value.default_period, value.extension_period, ...value.available_periods].some(days => days > MAX_LOAN_DAYS);
 export const isLoanDays = (days: unknown): boolean => isPositive(days) && Number(days) <= MAX_LOAN_DAYS;
 
-export type Catalog = { id?: string; catalog_id?: string; title: string; author: string; isbn: string; publisher: string; year: string; description: string; genre: string; language: string; location: string; type: CatalogType; status: CatalogStatus };
+export type CoverSource = "openlibrary" | "file" | "dnb";
+/** A cover to save: a JPEG as base64, or the reference to a cover of the German National Library, whose picture is never stored. */
+export type CoverInput = { source: "openlibrary" | "file"; image: string } | { source: "dnb"; isbn: string };
+/** A stored cover without its contents. `version` changes with every new cover. */
+export type CoverInfo = { source: CoverSource; version: string };
+export const MAX_COVER_BYTES = 1024 * 1024;
+
+export type Catalog = { id?: string; catalog_id?: string; title: string; author: string; isbn: string; publisher: string; year: string; description: string; genre: string; language: string; location: string; type: CatalogType; status: CatalogStatus; cover?: CoverInfo };
+/** What saving takes: without `cover` the current one stays, null removes it. */
+export type CatalogInput = Omit<Catalog, "cover"> & { cover?: CoverInput | null };
 export type Patron = { id?: string; membership_id?: string; first_name: string; last_name: string; email: string; phone: string; address: string; birthdate: string; status: PatronStatus };
 export type DuplicateHandling = "skip" | "update";
 export type CsvPreviewRow = { row_number: number; title?: string | null; author?: string | null; publisher?: string | null; genre?: string | null; catalog_id?: string | null; isbn?: string | null; duplicate: boolean; status: "valid" | "warning" | "error"; errors: string[]; warnings: string[] };

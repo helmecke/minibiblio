@@ -9,8 +9,8 @@ import { clearFolder, readSelection, suggestedName, writeForOpening } from "./fi
 import { summaryHtml } from "./summary-html";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
-import { isLoanDays, LibraryError } from "../src/domain";
-import type { Catalog, ErrorCode, Patron, Settings, ReportRequest } from "../src/domain";
+import { isLoanDays, LibraryError, MAX_COVER_BYTES } from "../src/domain";
+import type { CatalogInput, ErrorCode, Patron, Settings, ReportRequest } from "../src/domain";
 import { MAX_COPIES, MAX_FILE_BYTES, type DonationChange, type DonationInput, type InvoiceInput, type MoneyInput, type RetireInput } from "../src/acquisitions";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "minibiblio", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -49,6 +49,13 @@ function integer(value: unknown): asserts value is number {
 }
 function list(value: unknown): asserts value is unknown[] {
   if (!Array.isArray(value) || value.length > MAX_COPIES) throw new LibraryError("ERR_INPUT");
+}
+/** The shape of a cover to save. The rules for its contents live with the records. */
+function coverFields(value: unknown): void {
+  const fields = (value as { source?: unknown } | null)?.source === "dnb" ? ["source", "isbn"] : ["source", "image"];
+  object(value, fields);
+  // The length of a picture of the largest permitted size as base64.
+  for (const field of fields) if (typeof value[field] !== "string" || (value[field] as string).length > Math.ceil(MAX_COVER_BYTES / 3) * 4) throw new LibraryError("ERR_INPUT");
 }
 /** A form line names an existing copy or describes a new one. */
 function copyReference(line: Record<string, unknown>): void {
@@ -160,8 +167,9 @@ else {
     register("parity:listCatalog", 0, () => library.listCatalog());
     register("parity:saveCatalog", 1, item => {
       const fields = ["id", "catalog_id", "title", "author", "isbn", "publisher", "year", "description", "genre", "language", "location", "type", "status"];
-      object(item, fields); stringFields(item, fields, ["id", "catalog_id"]); if (item.id !== undefined) id(item.id);
-      return library.saveCatalog(item as unknown as Catalog);
+      object(item, [...fields, "cover"]); stringFields(item, fields, ["id", "catalog_id"]); if (item.id !== undefined) id(item.id);
+      if (item.cover !== undefined && item.cover !== null) coverFields(item.cover);
+      return library.saveCatalog(item as unknown as CatalogInput);
     });
     register("parity:deleteCatalog", 1, value => { id(value); return library.deleteCatalog(value); });
     register("parity:listPatrons", 0, () => library.listPatrons());

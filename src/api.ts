@@ -1,4 +1,4 @@
-import type { Catalog, CatalogStatus, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
+import type { Catalog, CatalogInput, CatalogStatus, CoverInfo, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
 
 /** A borrower to choose; the membership number tells equal names apart. */
@@ -15,6 +15,8 @@ export type Book = {
   retirement?: Retirement;
   /** Present while the latest return of this medium can be undone. */
   undoReturn?: string;
+  /** Desktop only; absent while the medium has no cover. */
+  cover?: CoverInfo;
   history: Loan[];
 };
 /** The medium that stopped lending several at once, and why. */
@@ -63,7 +65,7 @@ export interface AcquisitionsBridge {
 /** Management operations across the preload bridge. Save methods create when id is absent and update otherwise. */
 export interface ParityBridge {
   listCatalog(): Promise<Catalog[]>;
-  saveCatalog(item: Catalog): Promise<void>;
+  saveCatalog(item: CatalogInput): Promise<void>;
   deleteCatalog(id: string): Promise<void>;
   listPatrons(): Promise<PatronRecord[]>;
   savePatron(patron: PatronRecord): Promise<void>;

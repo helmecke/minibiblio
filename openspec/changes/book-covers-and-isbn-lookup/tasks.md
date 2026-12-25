@@ -9,7 +9,7 @@
 
 ## 2. Saving covers and details
 
-- [ ] 2.1 Add the cover types, return `cover` without contents from `listBooks` and `listCatalog`, and let `saveCatalog` keep, replace, or remove a cover in its transaction; verify with rule tests, including refusal of oversized and non-JPEG contents
+- [x] 2.1 Add the cover types, return `cover` without contents from `listBooks` and `listCatalog`, and let `saveCatalog` keep, replace, or remove a cover in its transaction; verify with rule tests, including refusal of oversized and non-JPEG contents
 - [ ] 2.2 Extend `NewCopy` with publisher, year, and cover through IPC checks and `addCopy`; verify in `tests/acquisition-rules.mjs` that invoices and donations create complete copies and that a rejected invoice stores nothing
 
 ## 3. Lookup in the main process

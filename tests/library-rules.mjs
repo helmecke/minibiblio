@@ -497,6 +497,63 @@ test("a cover goes with its deleted medium and with a legacy import", () => {
   } finally { close(); }
 });
 
+const jpeg = (size, fill = 0) => { const bytes = new Uint8Array(size).fill(fill); bytes.set([0xff, 0xd8, 0xff]); return bytes; };
+const base64 = bytes => Buffer.from(bytes).toString("base64");
+
+test("saving keeps, replaces or removes a cover and lists it without contents", () => {
+  const { path, library: rules, close, bookId } = library();
+  try {
+    const stored = () => covers(path).map(row => [row.catalog_item_id, row.source, row.isbn, row.image && base64(row.image)]);
+    const listed = () => [rules.listCatalog()[0].cover, rules.listBooks()[0].cover];
+    const save = cover => rules.saveCatalog({ ...item, id: bookId, ...(cover === undefined ? {} : { cover }) });
+    assert.deepEqual(listed(), [undefined, undefined]);
+    const first = base64(jpeg(1000, 1));
+    save({ source: "openlibrary", image: first });
+    assert.deepEqual(stored(), [[bookId, "openlibrary", null, first]]);
+    const [info] = listed();
+    assert.deepEqual(Object.keys(info), ["source", "version"]);
+    assert.equal(info.source, "openlibrary");
+    assert.deepEqual(listed(), [info, info]);
+    rules.saveCatalog({ ...item, id: bookId, isbn: "9783551551672", title: "Renamed" });
+    assert.deepEqual(stored(), [[bookId, "openlibrary", null, first]], "kept, also when the ISBN changes");
+    const largest = base64(jpeg(1024 * 1024, 2));
+    save({ source: "file", image: largest });
+    assert.deepEqual(stored(), [[bookId, "file", null, largest]]);
+    save({ source: "dnb", isbn: "9783551551672" });
+    assert.deepEqual(stored(), [[bookId, "dnb", "9783551551672", null]]);
+    save(null);
+    assert.deepEqual(stored(), []);
+    assert.deepEqual(listed(), [undefined, undefined]);
+    rules.saveCatalog({ ...item, title: "New with a cover", cover: { source: "file", image: first } });
+    assert.equal(rules.listCatalog().find(entry => entry.title === "New with a cover").cover.source, "file");
+    assert.equal(rules.listCatalog().find(entry => entry.id === bookId).cover, undefined, "each medium has its own cover");
+  } finally { close(); }
+});
+
+test("an oversized or non-JPEG cover is refused and saves nothing", () => {
+  const { path, library: rules, close, bookId } = library();
+  try {
+    rules.saveCatalog({ ...item, id: bookId, cover: { source: "file", image: base64(jpeg(10, 1)) } });
+    const state = () => sql(path, db => ["parity_catalog_items", "parity_settings", "item_covers"].map(table => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()));
+    const before = state();
+    const refused = {
+      oversized: { source: "file", image: base64(jpeg(1024 * 1024 + 1)) },
+      png: { source: "file", image: base64(Uint8Array.of(0x89, 0x50, 0x4e, 0x47)) },
+      empty: { source: "openlibrary", image: "" },
+      "not base64": { source: "file", image: "/9j/ no" },
+      missing: { source: "file" },
+      "unknown source": { source: "google", image: base64(jpeg(10)) },
+      "dnb without ISBN": { source: "dnb", image: base64(jpeg(10)) },
+      "dnb with a word": { source: "dnb", isbn: "cover" }
+    };
+    for (const [name, cover] of Object.entries(refused)) {
+      assert.throws(() => rules.saveCatalog({ ...item, id: bookId, title: "Changed", cover }), code("ERR_INPUT"), name);
+      assert.throws(() => rules.saveCatalog({ ...item, title: "Not created", cover }), code("ERR_INPUT"), name);
+    }
+    assert.deepEqual(state(), before);
+  } finally { close(); }
+});
+
 const offered = (rules, bookId) => rules.listBooks().find(book => book.id === bookId).undoReturn;
 /** Refused: nothing offered, the code reported, and neither loans nor media changed. */
 function assertRefused(path, rules, bookId, returnId, label) {
