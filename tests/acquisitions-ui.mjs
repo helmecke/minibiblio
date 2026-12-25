@@ -82,6 +82,9 @@ async function budget() {
   await button(money, "Speichern").click();
   await ui.getByRole("alert").getByText("Es gibt bereits einen Anfangsbestand", { exact: false }).waitFor();
   await button(money, "Abbrechen").click();
+  // Leaving and returning clears the notice of the refused entry.
+  await section("Rechnungen").click();
+  await section("Budget").click();
   await shot("budget-de");
   await page.getByRole("button", { name: "English", exact: true }).click();
   await panel("Money entries").locator("tbody tr", { hasText: "Money donation" }).waitFor();
