@@ -386,6 +386,9 @@ const messages = {
   errorYearClosed: ["Das Jahr ist abgeschlossen. Öffne es wieder, um Änderungen vorzunehmen.", "The year is closed. Reopen it to make changes."],
   errorYearOrder: ["Jahre werden der Reihe nach abgeschlossen und in umgekehrter Reihenfolge wieder geöffnet. Lade die Ansicht neu.", "Years are closed in order and reopened latest first. Reload the view."],
   errorOpeningLocked: ["Der Anfangsbestand kann erst geändert werden, wenn alle abgeschlossenen Jahre wieder geöffnet sind.", "The opening balance can be changed only after all closed years have been reopened."],
+  // Covers and lookup
+  coverOf: ["Cover von {title}", "Cover of {title}"],
+
   errorFileSize: ["Jede Datei darf höchstens 20 MB groß sein. Es wurde keine Datei angehängt.", "Each file may be at most 20 MB. No file was attached."],
   errorFileType: ["Diese Datei kann nicht geöffnet werden. Speichere stattdessen eine Kopie.", "This file cannot be opened. Save a copy instead."],
   errorFileOpen: ["Der Computer konnte die Datei nicht öffnen. Speichere stattdessen eine Kopie.", "The computer could not open the file. Save a copy instead."],
