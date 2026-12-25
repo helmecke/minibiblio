@@ -1,6 +1,6 @@
 import type { Book, LibraryApi } from "./api";
 import { books, patrons } from "./fixtures";
-import { extendedDueDate, loanStatusAt } from "./domain";
+import { addCalendarDays, extendedDueDate, loanStatusAt } from "./domain";
 const additionalBooks: Omit<Book, "history" | "patron">[] = Array.from({ length: 50 }, (_, index) => {
     const subjects = ["Sterne", "Wälder", "Wolken", "Wellen", "Gärten", "Berge", "Flüsse", "Inseln", "Träume", "Wege"];
     const beginnings = ["Das Geheimnis der", "Eine Reise zu den", "Geschichten über", "Im Licht der", "Die Farben der"];
@@ -23,7 +23,7 @@ const additionalBooks: Omit<Book, "history" | "patron">[] = Array.from({ length:
 const data: Book[] = [...books, ...additionalBooks].map(book => ({ ...book, history: [] }));
 // One open loan is past due, the other stays due two weeks from now.
 data[1].history.push({ patron: "Anna Beispiel", checkoutAt: "2026-01-01", dueDate: "2026-01-15T12:00:00.000Z", returnedAt: null });
-data[4].history.push({ patron: "Max Muster", checkoutAt: "2026-01-01", dueDate: new Date(Date.now() + 14 * 86400000).toISOString(), returnedAt: null });
+data[4].history.push({ patron: "Max Muster", checkoutAt: "2026-01-01", dueDate: addCalendarDays(new Date().toISOString(), 14), returnedAt: null });
 data[2].history.push({ patron: "Lea Fantasie", checkoutAt: "2025-11-01", returnedAt: "2025-11-15" });
 function active(book: Book) { return book.history.find(loan => !loan.returnedAt); }
 export const browserApi: LibraryApi = {
@@ -36,8 +36,8 @@ export const browserApi: LibraryApi = {
     const book = data.find(item => item.id === id), patron = patrons.find(item => item.id === patronId);
     if (!book || !patron || active(book)) throw new Error("Ausleihe nicht möglich.");
     const checkoutAt = new Date();
-    const due = new Date(checkoutAt.getTime() + (options?.dueDays ?? 14) * 86400000);
-    book.history.unshift({ patron: patron.name, checkoutAt: checkoutAt.toISOString(), dueDate: due.toISOString(), returnedAt: null });
+    const dueDate = addCalendarDays(checkoutAt.toISOString(), options?.dueDays ?? 14);
+    book.history.unshift({ patron: patron.name, checkoutAt: checkoutAt.toISOString(), dueDate, returnedAt: null });
   },
   async returnBook(id) {
     const loan = data.find(book => book.id === id)?.history.find(item => !item.returnedAt);

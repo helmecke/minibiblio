@@ -117,6 +117,19 @@ When a loan that is overdue at the time of extension is extended, the new due da
 - **WHEN** a staff member extends it
 - **THEN** the new due date is the existing due date plus the extension period
 
+### Requirement: Loan periods count local calendar days
+The application SHALL count the loan period at checkout and the extension period at extension as calendar days in local time, so that the resulting local date is the starting date plus the period, also across a daylight saving change.
+
+#### Scenario: Check out across a daylight saving change
+- **GIVEN** a time zone with daylight saving and a checkout within an hour of local midnight
+- **WHEN** a staff member checks out a copy for a period that spans a clock change
+- **THEN** the due date is the checkout date plus the number of days in the period
+
+#### Scenario: Extend across a daylight saving change
+- **GIVEN** a loan that is not overdue and whose due time is within an hour of local midnight
+- **WHEN** a staff member extends it by a period that spans a clock change
+- **THEN** the new due date is the previous due date plus the number of days in the period
+
 ### Requirement: Browser mode shows overdue loans
 Browser mode SHALL apply the same overdue rule to its loans in the view of media on loan and item history, and the same extension rule. It SHALL NOT make the desktop-only patron report available.
 

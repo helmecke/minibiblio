@@ -17,7 +17,7 @@ See `specs/circulation/spec.md` for the required behaviour.
 
 **Goals:** one overdue rule and one extension rule shared by desktop and browser mode, testable without waiting or depending on the machine's time zone.
 
-**Non-Goals:** schema or data migration, a background timer or live refresh at midnight, changes to how checkout calculates the due date, localizing other dates.
+**Non-Goals:** schema or data migration, a background timer or live refresh at midnight, changes to the historical database migration that derived due dates for early loans, localizing other dates.
 
 ## Decisions
 
@@ -39,11 +39,17 @@ Alternative: derive in the UI components. Rejected: the report and the lists wou
 
 ### Extension uses the same rule and "now"
 
-A second pure function takes the due date, the extension period and "now". It asks the overdue rule whether the loan is overdue at that moment. If so, the new due date is the local date of "now" plus the period in calendar days, stored at local noon so a daylight saving change cannot move it to another date. Otherwise it adds the period to the existing due date as before. Desktop and browser mode both use it with their own extension period. It decides at the time of the action, not from what the screen last showed, and ignores the stored status.
+A second pure function takes the due date, the extension period and "now". It asks the overdue rule whether the loan is overdue at that moment. If so, the new due date is the local date of "now" plus the period in calendar days, stored at local noon so a daylight saving change cannot move it to another date. Otherwise it adds the period to the existing due date. Desktop and browser mode both use it with their own extension period. It decides at the time of the action, not from what the screen last showed, and ignores the stored status.
 
 Alternative: always add to the existing due date. Rejected by the maintainer: a very late loan would still be overdue after being extended.
 
 Alternative: always count from today. Rejected: extending early would shorten the loan.
+
+### Loan periods are local calendar days
+
+Checkout and extension share one function that moves a due date by calendar days and keeps its local time of day, so the due date is the start date plus the period. Due dates are still stored as timestamps.
+
+Alternative: add multiples of 24 hours, as before. Rejected: across a daylight saving change, a time within an hour of local midnight lands on the neighbouring date.
 
 ### Switching to the view of media on loan reloads
 
@@ -61,7 +67,7 @@ Cover both rules, the desktop read paths and desktop extension in a headless che
 
 - [Extending an overdue loan forgives the late days, and the record no longer shows it was late] → Accepted; there are no fees or lateness history.
 - [An open screen does not change at midnight] → Accepted; opening the media workspace or generating a report reloads.
-- [Adding 24-hour days across a daylight saving change can move a near-midnight checkout's due date by one local day] → Accepted; the displayed date and the overdue rule use the same value, so they never disagree.
+- [Due dates stored before this change were calculated as multiples of 24 hours] → Left as stored; they are shown and judged by the date they fall on.
 - [Checkout and return dates are still shown as UTC dates] → Accepted as out of scope; they do not affect overdue.
 - [Changing the computer's time zone or clock changes the result] → Expected for a local desktop application; nothing is persisted.
 

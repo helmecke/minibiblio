@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Book, Loan, Patron as Borrower } from "../src/api";
-import { defaultLoanPeriods, exceedsMaximum, extendedDueDate, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
+import { addCalendarDays, defaultLoanPeriods, exceedsMaximum, extendedDueDate, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
 import type { Catalog, CsvPreview, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, Report, ReportRequest, Settings } from "../src/domain";
 import { previewCsv } from "./csv";
 import type { LegacyDocument } from "./legacy";
@@ -9,7 +9,6 @@ import { now, oneOf, Records, text } from "./records";
 import type { CatalogRecord, LoanRecord, PatronRecord } from "./records";
 
 type IdConfig = Pick<Settings, "format" | "last_number" | "last_year">;
-const addDays = (value: string, days: number) => new Date(Date.parse(value) + days * 86400000).toISOString();
 
 /** Circulation, catalog, patron, settings and report rules of one open library. Every change is atomic. */
 export class Library {
@@ -43,7 +42,7 @@ export class Library {
       if (!patron || patron.status !== "active") throw new LibraryError("ERR_PATRON", "Patron is not active or does not exist");
       if (this.records.openLoans(bookId).length) throw new LibraryError("ERR_UNAVAILABLE", "Item already has an open loan");
       const checkout_date = now();
-      this.records.addLoan({ id: randomUUID(), loan_id: `L-${randomUUID().slice(0, 8).toUpperCase()}`, catalog_item_id: bookId, patron_id: patronId, checkout_date, due_date: addDays(checkout_date, options?.dueDays ?? this.loanPeriods().default_period), return_date: null, status: "active", notes: options?.notes || null, created_at: checkout_date, updated_at: checkout_date });
+      this.records.addLoan({ id: randomUUID(), loan_id: `L-${randomUUID().slice(0, 8).toUpperCase()}`, catalog_item_id: bookId, patron_id: patronId, checkout_date, due_date: addCalendarDays(checkout_date, options?.dueDays ?? this.loanPeriods().default_period), return_date: null, status: "active", notes: options?.notes || null, created_at: checkout_date, updated_at: checkout_date });
       this.records.updateCatalogItem(bookId, { status: "borrowed" });
     });
   }

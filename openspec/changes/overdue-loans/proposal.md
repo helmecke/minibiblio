@@ -11,6 +11,7 @@ Nothing sets or calculates the loan status "overdue": only loans imported from t
 - A stored "overdue" status on an open loan only means "open": the due date alone decides whether the loan is shown as overdue. Stored data is not rewritten.
 - Overdue loans are marked as such in the view of media on loan, in the history of a catalog item, and in the patron report.
 - **Changed extension rule:** extending an overdue loan counts from today. The new due date is today's local date plus the extension period, so the loan is no longer overdue. A loan that is not overdue, including one due today, is still extended from its existing due date.
+- Loan periods count local calendar days at checkout and extension, so a daylight saving change cannot move a due date by a day.
 - Displayed due dates are the local calendar date, matching the overdue rule (today they are the UTC date, which can differ by a day).
 - The patron report shows derived loan statuses in the selected language, and its count of active loans includes every open loan, overdue ones included.
 - Browser mode applies the same rule in the view of media on loan, in item history and on extension. Reports remain desktop-only.

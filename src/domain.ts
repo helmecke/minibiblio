@@ -13,14 +13,19 @@ export const isOpenLoan = (status: unknown): boolean => status === "active" || s
 /** Calendar date (YYYY-MM-DD) of a moment in the computer's time zone. */
 export function localDate(value: string | Date): string {
   const date = new Date(value), pad = (part: number) => String(part).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${String(date.getFullYear()).padStart(4, "0")}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 /** A loan is late from local midnight after its due date. */
 const isPastDue = (dueDate: string | undefined, now: Date): boolean => Boolean(dueDate) && localDate(now) > localDate(dueDate!);
-const addDays = (value: string, days: number) => new Date(Date.parse(value) + days * 86400000).toISOString();
+/** The same local time of day, `days` calendar days later, also across daylight saving changes. */
+export function addCalendarDays(value: string, days: number): string {
+  const date = new Date(value);
+  date.setDate(date.getDate() + days);
+  return date.toISOString();
+}
 /** A late loan is extended from today, any other from its due date. */
 export function extendedDueDate(dueDate: string, days: number, now: Date): string {
-  if (!isPastDue(dueDate, now)) return addDays(dueDate, days);
+  if (!isPastDue(dueDate, now)) return addCalendarDays(dueDate, days);
   const due = new Date(now);
   // Local noon keeps the calendar date clear of daylight saving changes.
   due.setDate(due.getDate() + days);

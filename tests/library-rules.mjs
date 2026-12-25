@@ -23,7 +23,11 @@ const sql = (path, work) => {
   try { return work(db); } finally { db.close(); }
 };
 const loans = path => sql(path, db => db.prepare("SELECT * FROM parity_loans ORDER BY rowid").all());
-const days = (from, to) => (Date.parse(to) - Date.parse(from)) / 86400000;
+/** Calendar days between the local dates of two moments. */
+const days = (from, to) => {
+  const utc = value => { const date = new Date(value); return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()); };
+  return (utc(to) - utc(from)) / 86400000;
+};
 const item = { title: "Fictional item", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: "English", location: "", type: "book", status: "available" };
 const person = { first_name: "Fictional", last_name: "Patron", email: "", phone: "", address: "", birthdate: "", status: "active" };
 const code = expected => ({ name: "LibraryError", code: expected });
@@ -38,10 +42,10 @@ function library() {
 }
 
 /** Runs date checks west and east of UTC, whatever the machine is set to. */
-function inTimeZones(work) {
+function inTimeZones(work, zones = ["America/New_York", "Europe/Berlin", "Pacific/Auckland"]) {
   const original = process.env.TZ;
   try {
-    for (const zone of ["America/New_York", "Europe/Berlin", "Pacific/Auckland"]) {
+    for (const zone of zones) {
       process.env.TZ = zone;
       assert.notEqual(new Date(2026, 0, 1).getTimezoneOffset(), 0, `${zone} is in effect`);
       work(zone);
@@ -93,11 +97,52 @@ test("extension counts from today for late loans and from the due date otherwise
       // Due today (even earlier in the day) and not yet due.
       for (const ahead of [0, 5]) {
         const due = local(year, month, day + ahead, 0, 15).toISOString();
-        assert.equal(Date.parse(extendedDueDate(due, period, now)) - Date.parse(due), period * 86400000, `${label}: due in ${ahead}`);
+        assert.equal(localDate(extendedDueDate(due, period, now)), localDate(local(year, month, day + ahead + period)), `${label}: due in ${ahead}`);
       }
     }
   }
 }));
+
+// Start times within an hour of local midnight, across the spring and autumn changes: [start, days, expected date].
+const clockChanges = {
+  "Europe/Berlin": [[[2026, 3, 27, 23, 30], 7, "2026-04-03"], [[2026, 10, 24, 0, 30], 7, "2026-10-31"], [[2026, 10, 25, 0, 30], 1, "2026-10-26"]],
+  "America/New_York": [[[2026, 3, 6, 23, 30], 7, "2026-03-13"], [[2026, 10, 31, 0, 30], 7, "2026-11-07"], [[2026, 11, 1, 0, 30], 1, "2026-11-02"]]
+};
+/** Compares all cases of both zones at once, so a failure lists every wrong date. */
+function assertDueDates(dueDateFor) {
+  const actual = [], expected = [];
+  for (const [zone, cases] of Object.entries(clockChanges)) {
+    inTimeZones(() => {
+      for (const [start, period, date] of cases) {
+        const label = `${zone} ${start.join("-")} +${period}`;
+        actual.push(`${label}: ${localDate(dueDateFor(local(...start), period))}`);
+        expected.push(`${label}: ${date}`);
+      }
+    }, [zone]);
+  }
+  assert.deepEqual(actual, expected);
+}
+
+test("extension adds local calendar days across daylight saving changes", () => {
+  assertDueDates((due, period) => extendedDueDate(due.toISOString(), period, new Date(due.getTime() - 86400000 * 3)));
+});
+
+test("checkout adds local calendar days across daylight saving changes", t => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  assertDueDates((start, period) => {
+    t.mock.timers.setTime(start.getTime());
+    const { path, library: rules, close, bookId, patronId } = library();
+    try {
+      rules.checkout(bookId, patronId, { dueDays: period, notes: "" });
+      return loans(path)[0].due_date;
+    } finally { close(); }
+  });
+});
+
+test("a year before 1000 is formatted with four digits and counts as past", () => {
+  assert.equal(localDate("0206-06-15T12:00:00.000Z"), "0206-06-15");
+  assert.equal(loanStatusAt("active", "0206-06-15T12:00:00.000Z", new Date()), "overdue");
+});
 
 test("extending a loan applies the configured period to the desktop library", () => {
   for (const period of [3, 21]) {
