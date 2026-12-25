@@ -125,7 +125,9 @@ td input[type="checkbox"] { width: 16px; height: 16px; }
 .subtitle { color: var(--muted); margin: 4px 0 0; font-size: 15px; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 /* The loan actions share their row with the note; the record's own actions follow below. */
-.return-note { flex: 1 1 14rem; min-width: 0; height: 36px; resize: none; padding: 8px 10px; font-size: 13px; line-height: 18px; background: var(--surface); color: var(--text); border: 1px solid var(--control-border); border-radius: var(--radius); }
+.return-note { flex: 1 1 18rem; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.return-note span { white-space: nowrap; }
+.return-note textarea { flex: 1; min-width: 0; height: 36px; resize: none; padding: 8px 10px; line-height: 18px; background: var(--surface); color: var(--text); border: 1px solid var(--control-border); border-radius: var(--radius); }
 .action-break { flex-basis: 100%; height: 0; margin-top: -8px; }
 .panel { padding: 20px 24px; }
 .details .panel { border-width: 1px; border-radius: var(--radius); margin-bottom: 16px; }

@@ -339,7 +339,7 @@ function App() {
                   // The second click of a double click meets the button of the next state.
                   onClick={event => { if (event.detail > 1) return; if (book.patron) void returnLoan(book, returnNote); else void beginCheckout(); }}>{t(book.patron ? "returnItem" : "checkOutItem")} <ArrowRight size={16}/></button>}
                 {book.patron && <button className="secondary" disabled={busy} onClick={extend}>{t("extendLoan")}</button>}
-                {book.patron && <textarea className="return-note" rows={1} maxLength={10000} aria-label={t("returnNote")} placeholder={t("returnNotePlaceholder")} value={returnNote} onChange={event => setReturnNote(event.target.value)}/>}
+                {book.patron && <label className="return-note"><span>{t("returnNote")}</span><textarea rows={1} maxLength={10000} placeholder={t("returnNotePlaceholder")} value={returnNote} onChange={event => setReturnNote(event.target.value)}/></label>}
                 {book.undoReturn && <button className="secondary" disabled={busy} onKeyDown={ignoreRepeat} onClick={() => void undoReturn(book.undoReturn!, book.title)}>{t("undoReturn")}</button>}
                 {book.patron && <span className="action-break"/>}
                 {!onLoan && parityApi && <>

@@ -34,7 +34,7 @@ const messages = {
   by: ["von", "by"],
   returnItem: ["Rückgabe erfassen", "Return item"],
   returnNote: ["Rückgabenotiz", "Return note"],
-  returnNotePlaceholder: ["Rückgabenotiz (optional)", "Return note (optional)"],
+  returnNotePlaceholder: ["optional", "optional"],
   undo: ["Rückgängig", "Undo"],
   undoReturn: ["Rückgabe zurücknehmen", "Undo return"],
   checkOutItem: ["Medium ausleihen", "Check out item"],
