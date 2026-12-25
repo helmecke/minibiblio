@@ -38,12 +38,17 @@ The list of all media SHALL let staff select and unselect each copy with the key
 - **THEN** it cannot be selected or retired
 
 ### Requirement: The selection survives search and filtering
-Changing the search or the availability filter SHALL keep the selection. The application SHALL show how many selected copies are currently not displayed. Leaving the list of all media for another media view or workspace SHALL clear the selection, as SHALL a successful retirement.
+Changing the search or the availability filter SHALL keep the selection. The application SHALL show how many selected copies are currently not displayed. Opening a record and returning SHALL keep it. Leaving for another media view or workspace SHALL clear it, as SHALL retiring the selection.
 
 #### Scenario: Search between selections
 - **GIVEN** one selected copy
 - **WHEN** a staff member searches for another copy and selects it
 - **THEN** two copies are selected, one of them reported as not displayed, and the dialog lists both
+
+#### Scenario: Open a record and return
+- **GIVEN** selected copies
+- **WHEN** a staff member opens a record and goes back to the list
+- **THEN** the same copies are selected
 
 #### Scenario: Switch view
 - **GIVEN** selected copies
@@ -78,6 +83,18 @@ A retired copy SHALL appear only in the separate "retired" view of the shared me
 #### Scenario: History of a retired copy
 - **WHEN** a staff member opens a retired copy that was borrowed before
 - **THEN** its loan history is shown
+
+### Requirement: A retired copy is never shown as available
+Wherever the application shows a copy's status or availability, a retired copy SHALL be labelled as retired instead, and SHALL NOT count as available.
+
+#### Scenario: Retired copy that had the status "available"
+- **GIVEN** a retired copy whose status is "available"
+- **WHEN** a staff member views it in the retired view, on its record or in its edit form
+- **THEN** it is labelled retired, and neither "Available" nor that it is ready for checkout is shown
+
+#### Scenario: Availability filter
+- **WHEN** a staff member turns on the availability filter in the retired view
+- **THEN** no retired copy is listed
 
 ### Requirement: Retired copies cannot circulate
 The application SHALL NOT allow a retired copy to be borrowed or its status to be changed. Its other catalog details SHALL remain editable, including by CSV import.

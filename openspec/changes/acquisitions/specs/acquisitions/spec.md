@@ -30,7 +30,7 @@ The application SHALL record a supplier, an invoice date, one or more items each
 - **THEN** the invoice is rejected and no invoice, copy or catalog number is created
 
 ### Requirement: Invoice items are new or existing copies
-An invoice item SHALL be either a copy created while entering the invoice, which receives the next catalog ID, or an existing copy that is not retired and has no recorded origin.
+An item added to an invoice SHALL be either a copy created while entering it, which receives the next catalog ID, or an existing copy that is not retired and has no recorded origin. Copies already on an invoice SHALL stay valid when it is saved again, retired or not.
 
 #### Scenario: Create a copy with the invoice
 - **WHEN** a staff member saves an invoice containing a new item
@@ -46,13 +46,26 @@ An invoice item SHALL be either a copy created while entering the invoice, which
 - **WHEN** a staff member tries to add it to another invoice
 - **THEN** the invoice is rejected
 
+#### Scenario: Add a retired copy
+- **WHEN** a staff member tries to add a retired copy to an invoice
+- **THEN** the invoice is rejected
+
+#### Scenario: Correct an invoice holding a retired copy
+- **GIVEN** an invoice in an open year with a copy that has since been retired
+- **WHEN** a staff member corrects the shipping and saves the invoice
+- **THEN** the correction is saved and the copy stays on the invoice and retired
+
 ### Requirement: Donated media are recorded on the copy
-The application SHALL record donated media that enter the collection with a donation date and an optional donor name, for new or existing copies. A donated copy SHALL have no price and SHALL NOT change the budget.
+The application SHALL record donated media that enter the collection with a donation date and an optional donor name, for new copies or existing copies that are not retired and have no recorded origin. A donated copy SHALL have no price and SHALL NOT change the budget.
 
 #### Scenario: Record donated media
 - **WHEN** a staff member records one new and one existing copy as donated, with a date and no donor name
 - **THEN** both copies show the donation as their origin
 - **AND** the balance is unchanged
+
+#### Scenario: Copy cannot be donated
+- **WHEN** a staff member tries to record a retired copy, or a copy that already has an origin, as donated
+- **THEN** it is rejected
 
 ### Requirement: The catalog record shows the origin of a copy
 Each catalog record SHALL show its origin: purchased with supplier, invoice date and price; donated with date and donor name if recorded; or "not recorded". Existing and CSV-imported media SHALL be "not recorded" until staff add an origin.
@@ -85,6 +98,17 @@ The application SHALL let staff record fixed funding, supplier refunds and money
 #### Scenario: Record a money donation
 - **WHEN** a staff member records a money donation of 50.00 with a donor name
 - **THEN** the balance rises by 50.00 and the donation total includes it
+
+### Requirement: Record dates are between 1900 and today
+The application SHALL accept the date of an invoice, money entry including the opening balance, donation or retirement only from 1900-01-01 to the current local date, both included.
+
+#### Scenario: Boundaries
+- **WHEN** a staff member saves a record dated 1900-01-01 or today
+- **THEN** the date is accepted
+
+#### Scenario: Outside the range
+- **WHEN** a staff member saves a record dated 1899-12-31 or tomorrow
+- **THEN** it is rejected with a message about the date
 
 ### Requirement: There is one dated opening balance
 The application SHALL accept one opening balance with a date; it may be negative or zero. Money entries and invoices dated before that date SHALL be kept and marked as not counted in the balance. Those dated on or after it SHALL be counted.
@@ -152,10 +176,18 @@ The application SHALL open PDF, PNG, JPEG, GIF, WebP, BMP and TIFF files directl
 - **WHEN** a staff member opens an attached PDF
 - **THEN** it is shown in the computer's PDF application
 
+#### Scenario: The computer cannot open it
+- **WHEN** the computer reports that it cannot open an attached file
+- **THEN** the application shows an error
+
 #### Scenario: Other file type
 - **GIVEN** an attached program or document of another type
 - **WHEN** a staff member views it on the invoice
 - **THEN** only saving a copy is offered, and saving does not launch it
+
+#### Scenario: Save over the library
+- **WHEN** a staff member chooses the library file itself as the place to save an attached file
+- **THEN** saving is refused and the library is unchanged
 
 ### Requirement: A yearly summary can be saved as PDF
 The application SHALL save for a chosen calendar year a PDF in the selected language with opening and closing balance, a total per kind, and lists of invoices, money entries, donated items and retired items. An invoice belongs to the year of its invoice date; the other records to the year of their own date.
@@ -169,11 +201,23 @@ The application SHALL save for a chosen calendar year a PDF in the selected lang
 #### Scenario: Year containing the opening balance
 - **GIVEN** an opening balance dated in the chosen year
 - **WHEN** the summary is saved
-- **THEN** that amount is the opening balance, with its date, and records before that date are marked as not counted
+- **THEN** that amount is the opening balance, with its date, and invoices and money entries before that date are marked as not counted
 
 #### Scenario: Year before the opening balance
 - **WHEN** the summary is saved for a year before the opening balance's year
-- **THEN** it states that there is no balance for that year and lists the records
+- **THEN** it states that there is no balance for that year, shows no totals per kind and no opening or closing balance, and lists the records
+
+#### Scenario: Save over the library
+- **WHEN** a staff member chooses the library file itself as the place to save the summary
+- **THEN** saving is refused and the library is unchanged
+
+### Requirement: The summary lists name the items
+The lists SHALL show: per invoice its date, supplier, each item's catalog ID, title and price, shipping and total; per money entry other than the opening balance its date, kind and amount; per donated item date, catalog ID and title; per retired item date, catalog ID, title and reason. Invoices and money entries that are not counted SHALL be marked.
+
+#### Scenario: Items of an invoice
+- **GIVEN** an invoice with two items
+- **WHEN** the summary of its year is saved
+- **THEN** both items appear under it with catalog ID, title and price, together with its date, supplier, shipping and total
 
 ### Requirement: The yearly summary never discloses donors
 The yearly summary SHALL NOT contain donor names, free-text notes or attached files.
@@ -196,7 +240,7 @@ The application SHALL let staff close a finished calendar year. Years SHALL clos
 - **THEN** it cannot be closed
 
 ### Requirement: Closed years are locked in every edit path
-The application SHALL reject every addition, change or deletion of money entries, invoices and their files, donated-media records and retirements dated in a closed year, including moving a record into or out of one. Reading, opening and saving files, and yearly summaries SHALL remain available.
+The application SHALL reject every addition, change or deletion of money entries, invoices and their files, donated-media records and retirements dated in a closed year, including moving a record into or out of one. Reading, opening and saving files, and saving yearly summaries SHALL remain available.
 
 #### Scenario: Change a locked record
 - **GIVEN** a closed year
@@ -211,15 +255,25 @@ The application SHALL reject every addition, change or deletion of money entries
 #### Scenario: Catalog details of a counted copy
 - **GIVEN** a copy counted in a closed year
 - **WHEN** a staff member edits its title or location
-- **THEN** the edit is saved
+- **THEN** the edit is saved in the catalog
 
-### Requirement: Open years cannot alter closed years
-No entry or change dated in an open year SHALL alter the balances, totals or listed records of a closed year's summary. Only edits of catalog titles, which are not locked, may change how a closed year lists a copy.
+### Requirement: A closed year's summary does not change
+The summary of a closed year SHALL keep the content it had when the year was closed, whatever is changed afterwards, including catalog titles, which stay editable. Only the language of its labels follows the selection. Reopening the year SHALL discard the kept content.
 
-#### Scenario: Work in the current year
+#### Scenario: Title changed after closing
+- **GIVEN** a closed year whose summary lists a copy
+- **WHEN** a staff member changes the copy's title, by editing or by CSV import
+- **THEN** the catalog shows the new title and the closed year's summary shows the old one
+
+#### Scenario: Work in an open year
 - **GIVEN** a closed year
 - **WHEN** staff add, correct, delete or retire in an open year
-- **THEN** the closed year's summary has the same balances, totals and records as before
+- **THEN** the closed year's summary is unchanged
+
+#### Scenario: Reopen and close again
+- **GIVEN** a title changed after closing
+- **WHEN** the year is reopened and closed again
+- **THEN** its summary shows the new title
 
 ### Requirement: Closed years are reopened latest first
 The application SHALL let staff deliberately reopen only the latest closed year, after a confirmation.

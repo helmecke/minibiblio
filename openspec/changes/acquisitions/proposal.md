@@ -12,8 +12,8 @@ The library cannot say where a copy came from, what was spent on media, how much
 - One running budget balance in euro, exact to the cent: opening balance, fixed funding, money donations and supplier refunds in, media invoices out. A negative balance warns and never blocks.
 - Copies can be retired in the catalog, one from its record or several selected in the list of all media, with a date, reason and optional note, and the retirement can be undone on the record. Retired copies cannot be borrowed and appear only in a separate "retired" catalog view.
 - Invoices can carry files (any type, 20 MB each) stored inside the library, so the single-file backup stays complete.
-- A yearly summary can be saved as PDF, without donor names or free-text notes.
-- Finished years can be closed, which locks their budget, donation and retirement records, and reopened latest first. The opening balance can only be changed while no year is closed.
+- A yearly summary can be saved as PDF, without donor names or free-text notes. Dates of records lie between 1900 and today.
+- Finished years can be closed, which locks their budget, donation and retirement records and keeps their summary exactly as it was, and reopened latest first. The opening balance can only be changed while no year is closed.
 - A copy on an invoice or counted in a closed year can no longer be deleted.
 - The library schema moves from version 3 to 4 with a safety copy. Version 3 backups stay restorable.
 - **BREAKING**: a backup made after this change cannot be restored by an earlier version of the application.

@@ -18,8 +18,20 @@ The desktop application SHALL upgrade an existing library to support acquisition
 - **WHEN** the upgrade is interrupted and the application is started again
 - **THEN** the upgrade completes without overwriting the safety copy
 
+#### Scenario: Failed upgrade
+- **WHEN** the upgrade fails before it is finished
+- **THEN** the library is still in the previous version with unchanged records
+
+### Requirement: An upgrade never replaces an earlier safety copy
+If a safety copy from an earlier upgrade exists and does not match the library being upgraded, the application SHALL write an additional safety copy under a new name, keep the earlier one unchanged and complete the upgrade.
+
+#### Scenario: Upgrade, roll back, upgrade again
+- **GIVEN** a library that was upgraded, put back to its safety copy and then changed with the previous version
+- **WHEN** the new version opens it
+- **THEN** a second safety copy holds the changed records, the first is unchanged and the upgrade completes
+
 ### Requirement: Backups contain all library data
-A backup SHALL be one file containing all acquisitions records, invoice files, retirements and closed years together with the other library data, and restoring it SHALL bring all of them back.
+A backup SHALL be one file containing all acquisitions records, invoice files, retirements and closed years with their summaries together with the other library data, and restoring it SHALL bring all of them back.
 
 #### Scenario: Back up and restore
 - **GIVEN** a library with invoices and files, donations, money entries, a retirement and a closed year
