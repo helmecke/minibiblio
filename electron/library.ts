@@ -48,6 +48,8 @@ export class Library {
       return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron, origin: origins.get(book.id), retirement: retirements.get(book.id), undoReturn: this.undoableReturn(book.id)?.id, cover: covers.get(book.id) };
     });
   }
+  /** For display. Lists carry covers without contents. */
+  cover(itemId: string) { return this.records.storedCover(itemId); }
   private origins(): Map<string, Origin> {
     const purchases = this.db.prepare("SELECT l.catalog_item_id AS itemId, i.supplier, i.invoice_date AS date, l.price_cents AS price FROM acq_invoice_items l JOIN acq_invoices i ON i.id=l.invoice_id").all() as unknown as { itemId: string; supplier: string; date: string; price: number }[];
     const donations = this.db.prepare("SELECT catalog_item_id AS itemId, donated_on AS date, donor FROM acq_donations").all() as unknown as { itemId: string; date: string; donor: string }[];

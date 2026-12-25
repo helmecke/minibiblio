@@ -205,6 +205,50 @@ test("record fields are read as the catalog stores them", async () => {
   assert.deepEqual([long.title.length, long.author.length, long.publisher.length], [500, 255, 255]);
 });
 
+const { createDnbPictures } = await bundle("electron/covers.ts");
+
+test("pictures of the National Library are kept in memory, up to a fixed number", async () => {
+  const asked = [];
+  const load = createDnbPictures(async url => { asked.push(url); return url.endsWith("=none") ? new Response(null, { status: 404 }) : new Response(await picture()); });
+  assert.deepEqual(await Promise.all([load("1"), load("1")]), [Buffer.from(await picture()), Buffer.from(await picture())]);
+  assert.equal(await load("none"), null);
+  await load("1"); await load("none");
+  assert.equal(asked.length, 2, "one request per ISBN, also without a picture");
+  for (let number = 2; number <= 200; number++) await load(String(number));
+  await load("1");
+  assert.equal(asked.length, 202, "the oldest has left and is asked for again");
+});
+
+test("at most four pictures of the National Library are loaded at once", async () => {
+  let open = 0, most = 0;
+  const load = createDnbPictures(async () => {
+    most = Math.max(most, ++open);
+    await new Promise(done => setTimeout(done, 10));
+    open--;
+    return new Response(null, { status: 404 });
+  });
+  await Promise.all(Array.from({ length: 11 }, (_, number) => load(String(number))));
+  assert.equal(most, 4);
+});
+
+test("after a refusal or a failure no picture of the National Library is asked for during five minutes", async () => {
+  for (const [name, answer] of [["refused", () => new Response("", { status: 429 })], ["a page", () => new Response("<html>")], ["no connection", () => Response.error()]]) {
+    let time = 0, asked = 0, failing = false;
+    const load = createDnbPictures(async () => { asked++; return failing ? answer() : new Response(await picture()); }, { now: () => time });
+    assert.ok(await load("kept"));
+    failing = true;
+    assert.equal(await load("1"), null, name);
+    failing = false;
+    time = 5 * 60 * 1000 - 1;
+    assert.equal(await load("2"), null, name);
+    assert.ok(await load("kept"), `${name}: a picture already held is still shown`);
+    assert.equal(asked, 2, name);
+    time++;
+    assert.ok(await load("2"), name);
+    assert.ok(await load("1"), `${name}: the failure is not remembered beyond the pause`);
+  }
+});
+
 test("only the permitted services are allowed, over HTTPS", () => {
   for (const url of [addresses.dnb("x"), addresses.dnbCover("x"), addresses.openLibrary("x", "data"), addresses.openLibraryCover("x"), "https://archive.org/download/a.jpg", "https://ia800100.us.archive.org/a.jpg"]) assert.ok(allowedAddress(url), url);
   for (const url of ["http://openlibrary.org/a", "https://example.invalid/a", "https://evilarchive.org/a", "https://archive.org.example.invalid/a", "https://www.openlibrary.org/a", "https://dnb.de/a", "https://user@openlibrary.org/a", "https://openlibrary.org:8443/a", "file:///etc/passwd", "no address"]) assert.ok(!allowedAddress(url), url);

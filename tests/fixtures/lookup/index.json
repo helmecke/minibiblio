@@ -20,7 +20,7 @@
   "file": "cover.jpg"
  },
  "https://portal.dnb.de/opac/mvb/cover?isbn=9783551551672": {
-  "file": "cover.jpg"
+  "file": "dnb-cover.jpg"
  },
  "https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&query=num%3D9783423282383&recordSchema=MARC21-xml&maximumRecords=25": {
   "file": "dnb-countdown.xml"
@@ -32,7 +32,7 @@
   "file": "ol-none.json"
  },
  "https://portal.dnb.de/opac/mvb/cover?isbn=9783423282383": {
-  "file": "cover.jpg"
+  "file": "dnb-cover.jpg"
  },
  "https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&query=num%3D9780141439518&recordSchema=MARC21-xml&maximumRecords=25": {
   "file": "dnb-none.xml"

@@ -21,7 +21,7 @@
 
 ## 4. Showing covers
 
-- [ ] 4.1 Serve `cover/item` and `cover/dnb` addresses with the memory limit, the limit of four requests, and the pause after a failure; verify with an Electron test that a stored cover appears offline and that no DNB picture is found in the profile folder or a backup
+- [x] 4.1 Serve `cover/item` and `cover/dnb` addresses with the memory limit, the limit of four requests, and the pause after a failure; verify with an Electron test that a stored cover appears offline and that no DNB picture is found in the profile folder or a backup
 - [ ] 4.2 Add `src/Cover.tsx` to the media list and item page with the spine as fallback; verify in `tests/workspace-ui.mjs` that titles align, eight rows still fit at 1366 by 688, the head of the item page is visible with a cover, only rows in view are requested, and a failed picture shows the spine
 - [ ] 4.3 Show publisher, language, and location on the item page in the desktop application; verify in `tests/staff-catalog.mjs`
 - [ ] 4.4 Add covers to `tests/screenshots-ui.mjs`; verify the media list and item page by eye in both themes, and that `npm run test:theme` passes

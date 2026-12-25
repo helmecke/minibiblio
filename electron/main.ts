@@ -8,10 +8,12 @@ import { openLibrary } from "./database";
 import { clearFolder, readSelection, suggestedName, writeForOpening } from "./files";
 import { summaryHtml } from "./summary-html";
 import { allowedAddress, createLookup, type Fetch } from "./lookup";
+import { createDnbPictures, pictureType } from "./covers";
 import { recordedAnswers } from "./recorded-lookup";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
 import { isLoanDays, LibraryError, MAX_COVER_BYTES } from "../src/domain";
+import { normalizeIsbn, toIsbn13 } from "../src/isbn-lookup";
 import type { CatalogInput, ErrorCode, Patron, Settings, ReportRequest } from "../src/domain";
 import { MAX_COPIES, MAX_FILE_BYTES, type DonationChange, type DonationInput, type InvoiceInput, type MoneyInput, type RetireInput } from "../src/acquisitions";
 
@@ -134,6 +136,21 @@ else {
   app.on("second-instance", () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
   app.whenReady().then(async () => {
     const root = resolve(app.getAppPath(), "dist");
+    const fetch = lookupFetch();
+    const dnbPicture = createDnbPictures(fetch);
+    /** `cover/item` is the cover of a medium, `cover/dnb` the preview of one that is not saved yet. */
+    async function cover(kind: string, key: string): Promise<Response> {
+      let image: Uint8Array | null | undefined, isbn: string | undefined;
+      if (kind === "item") {
+        const stored = database?.library.cover(key);
+        image = stored?.image;
+        isbn = stored?.isbn ?? undefined;
+      } else isbn = normalizeIsbn(key);
+      if (!image && isbn) image = await dnbPicture(toIsbn13(isbn));
+      // Nothing may keep a copy: a picture of the German National Library must not reach the disk.
+      return image ? new Response(new Uint8Array(image), { headers: { "content-type": pictureType(image), "cache-control": "no-store" } })
+        : new Response("Not found", { status: 404 });
+    }
     protocol.handle("minibiblio", request => {
       const url = new URL(request.url);
       if (url.hostname !== "app") return new Response("Not found", { status: 404 });
@@ -141,6 +158,8 @@ else {
         return summaryPage === undefined ? new Response("Not found", { status: 404 })
           : new Response(summaryPage, { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
       }
+      const picture = /^\/cover\/(item|dnb)\/([^/]+)$/.exec(url.pathname);
+      if (picture) return cover(picture[1], decodeURIComponent(picture[2]));
       const target = resolve(root, "." + decodeURIComponent(url.pathname));
       if (target !== root && !target.startsWith(root + sep)) return new Response("Forbidden", { status: 403 });
       return net.fetch(pathToFileURL(target === root ? join(root, "index.html") : target).toString());
@@ -174,7 +193,7 @@ else {
         }
       });
     };
-    const lookup = createLookup(lookupFetch());
+    const lookup = createLookup(fetch);
     register("lookup:find", 1, isbn => {
       if (typeof isbn !== "string" || isbn.length > 100) throw new LibraryError("ERR_INPUT");
       return lookup.find(isbn);

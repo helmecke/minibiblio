@@ -137,6 +137,10 @@ export class Records {
     const rows = this.db.prepare("SELECT catalog_item_id AS itemId, source, updated_at AS version FROM item_covers").all() as unknown as (CoverInfo & { itemId: string })[];
     return new Map(rows.map(({ itemId, source, version }) => [itemId, { source, version }]));
   }
+  /** The cover of one medium with its contents: the stored picture, or the ISBN of one that is not stored. */
+  storedCover(catalogItemId: string): { isbn: string | null; image: Uint8Array | null } | undefined {
+    return this.db.prepare("SELECT isbn, image FROM item_covers WHERE catalog_item_id=?").get(catalogItemId) as { isbn: string | null; image: Uint8Array | null } | undefined;
+  }
   /** Replaces the cover of one medium, or removes it with null. */
   setCover(catalogItemId: string, cover: CoverInput | null): void {
     if (cover === null) { this.db.prepare("DELETE FROM item_covers WHERE catalog_item_id=?").run(catalogItemId); return; }

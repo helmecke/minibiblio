@@ -52,7 +52,7 @@ async function data(fetch: Fetch, url: string, signal: AbortSignal): Promise<str
   return new TextDecoder("utf-8", { fatal: true }).decode(body);
 }
 /** JPEG, PNG or GIF. A page sent instead of a picture is a failure. */
-async function picture(fetch: Fetch, url: string, signal: AbortSignal): Promise<Uint8Array | null> {
+export async function picture(fetch: Fetch, url: string, signal: AbortSignal): Promise<Uint8Array | null> {
   const body = await request(fetch, url, PICTURE_LIMIT, signal);
   if (body && !["ffd8ff", "89504e", "474946"].includes(Buffer.from(body.subarray(0, 3)).toString("hex"))) throw new Error("The answer is not a picture.");
   return body;
