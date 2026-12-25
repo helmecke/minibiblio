@@ -129,7 +129,10 @@ node tests/crash-recovery.mjs
 ```
 
 The browser test uses Microsoft Edge at the standard Windows path; set
-`$env:BROWSER_PATH` to an alternate Chromium executable if needed. The desktop
+`$env:BROWSER_PATH` to an alternate Chromium executable if needed. It opens
+`http://127.0.0.1:5173/`; if another checkout holds that port, start this one's
+server with `npm run dev -- --port 5199` and set
+`$env:BROWSER_TEST_URL = "http://127.0.0.1:5199/"`. The desktop
 test builds and launches Electron through Playwright's experimental Electron
 support, verifies the real preload and SQLite, tests two restarts, invalid
 operations, a second instance and a version-0 backup. It writes

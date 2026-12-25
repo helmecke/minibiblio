@@ -12,7 +12,7 @@ try {
     throw new Error(`Could not reach ${selector} with Tab`);
   }
   page.on("pageerror", e => console.error("Browser page error:", e));
-  await page.goto("http://127.0.0.1:5173/");
+  await page.goto(process.env.BROWSER_TEST_URL || "http://127.0.0.1:5173/");
   await page.locator("tbody tr").first().waitFor();
   for (const { language, labels, group, all, loan, search, available, placeholder } of [
     {
