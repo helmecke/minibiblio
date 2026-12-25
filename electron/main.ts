@@ -9,7 +9,7 @@ import { clearFolder, readSelection, suggestedName, writeForOpening } from "./fi
 import { summaryHtml } from "./summary-html";
 import { allowedAddress, createLookup, type Fetch } from "./lookup";
 import { createDnbPictures, pictureType } from "./covers";
-import { recordedAnswers } from "./recorded-lookup";
+import { lookupSource, recordedAnswers } from "./recorded-lookup";
 import { sessionFetch } from "./session-fetch";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
@@ -100,8 +100,7 @@ function checkpointForTests(checkpoint: string): void {
  */
 function lookupFetch(): Fetch {
   const network = session.fromPartition("lookup", { cache: false });
-  const recordings = testDir ? process.env.MINIBIBLIO_TEST_LOOKUP : undefined;
-  const refuseAll = Boolean(testDir) && !recordings;
+  const { recordings, refuseAll } = lookupSource(testDir, process.env.MINIBIBLIO_TEST_LOOKUP);
   // Redirects pass here too, under the id of the request they belong to.
   const asked = new Map<number, string>();
   network.webRequest.onBeforeRequest((details, callback) => {

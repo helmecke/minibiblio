@@ -6,6 +6,14 @@ import type { Fetch } from "./lookup";
 /** What `index.json` holds per address. Without `file`, `status` alone is the answer. */
 export type Answer = { file?: string; status?: number; location?: string; delay?: number; fail?: boolean };
 
+/**
+ * Where the lookup's requests go. Recorded answers replace the network only in a test profile, which without them
+ * reaches nothing. A normal profile ignores the variable that names them.
+ */
+export function lookupSource(testProfile: string | undefined, folder: string | undefined): { recordings: string | undefined; refuseAll: boolean } {
+  return { recordings: testProfile ? folder || undefined : undefined, refuseAll: Boolean(testProfile) && !folder };
+}
+
 /** Serves the answers of `folder`. An address that is not listed gets 404. */
 export function recordedAnswers(folder: string): Fetch {
   const index = JSON.parse(readFileSync(join(folder, "index.json"), "utf8")) as Record<string, Answer>;

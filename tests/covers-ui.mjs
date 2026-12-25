@@ -59,6 +59,33 @@ try {
   const requests = (await readFile(join(directory, "lookup-requests.log"), "utf8")).trim().split("\n").map(line => JSON.parse(line).url);
   assert.deepEqual(requests, [`https://portal.dnb.de/opac/mvb/cover?isbn=${isbn}`], "asked once, then held in memory");
 
+  // Whatever else than a cover arrives over the bridge is refused, and nothing is stored.
+  const refused = await page.evaluate(async ({ image, isbn }) => {
+    const shapes = {
+      text: "cover", number: 1, list: [], empty: {}, "no source": { image },
+      "no contents": { source: "file" }, "contents that are no text": { source: "openlibrary", image: 1 }, bytes: { source: "file", image: [255, 216, 255] },
+      "an unknown field": { source: "file", image, path: "x" }, "too long": { source: "file", image: "A".repeat(2000000) },
+      "a reference without ISBN": { source: "dnb" }, "a reference with a picture": { source: "dnb", isbn, image }, "an ISBN that is no text": { source: "dnb", isbn: 9783423282383 }
+    };
+    const { parity, acquisitions, listBooks } = window.library;
+    const item = (await parity.listCatalog()).find(entry => entry.title === "Fiktion gespeichert");
+    const before = JSON.stringify([await parity.listCatalog(), await acquisitions.overview()]);
+    const today = new Date().toISOString().slice(0, 10), accepted = [];
+    for (const [name, cover] of Object.entries(shapes)) {
+      const copy = { title: "Fiktion abgelehnt", author: "", type: "book", isbn: "", publisher: "", year: "", language: "German", cover };
+      for (const [way, send] of Object.entries({
+        catalog: () => parity.saveCatalog({ ...item, cover }),
+        invoice: () => acquisitions.saveInvoice({ supplier: "Fiktiv", date: today, shipping: 0, note: "", lines: [{ copy, price: 1 }] }),
+        donation: () => acquisitions.addDonations({ date: today, donor: "", items: [{ copy }] })
+      })) {
+        const outcome = await send().then(() => "accepted", error => error.message);
+        if (!outcome.includes("ERR_INPUT")) accepted.push(`${way}, ${name}: ${outcome}`);
+      }
+    }
+    return { accepted, unchanged: before === JSON.stringify([await parity.listCatalog(), await acquisitions.overview()]), media: (await listBooks()).some(book => book.title === "Fiktion abgelehnt") };
+  }, { image: stored.toString("base64"), isbn });
+  assert.deepEqual(refused, { accepted: [], unchanged: true, media: false });
+
   const backup = join(directory, "backup.sqlite");
   await app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }); }, backup);
   assert.equal(await page.evaluate(() => window.library.parity.backup()), true);
