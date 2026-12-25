@@ -1,5 +1,6 @@
 import { _electron as electron } from "playwright";
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -372,10 +373,92 @@ async function selectionByKeyboard() {
   assert.deepEqual(retiredCopies.map(entry => [entry.title, entry.retirement.reason]).sort(), [["Geschenktes Buch", "outdated"], ["Wildes Grün", "outdated"]]);
 }
 
+const chooseFiles = paths => app.evaluate(({ dialog }, paths) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: paths }); }, paths);
+const chooseTarget = path => app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async (_window, options) => { globalThis.suggested = options.defaultPath; return { canceled: false, filePath: path }; }; }, path);
+/** Replaces the system's opener; it answers with `result`. */
+const stubOpener = result => app.evaluate(({ shell }, result) => { globalThis.opened = []; shell.openPath = async path => { globalThis.opened.push(path); return result; }; }, result);
+async function openInvoice(supplier) {
+  await acquisitions();
+  await section("Rechnungen").click();
+  await button(ui, `${supplier} ${thisYear}-02-01 ansehen`).click();
+}
+
+/** Attaching, opening, saving, removing, and the temporary copies. */
+async function files() {
+  const sources = join(dir, "sources");
+  await mkdir(sources);
+  const pdf = Buffer.concat([Buffer.from("%PDF-1.4 fictional invoice "), randomBytes(2000)]);
+  const tool = Buffer.from("MZ fictional program");
+  await writeFile(join(sources, "Rechnung März.pdf"), pdf);
+  await writeFile(join(sources, "werkzeug.exe"), tool);
+  await writeFile(join(sources, "zu-gross.bin"), Buffer.alloc(20 * 1024 * 1024 + 1));
+  await openInvoice("Fiktive Buchhandlung");
+  const filesTable = () => ui.getByRole("table", { name: "Dateien" });
+  await chooseFiles([join(sources, "Rechnung März.pdf"), join(sources, "zu-gross.bin")]);
+  await button(ui, "Dateien anhängen").click();
+  await ui.getByRole("alert").getByText("höchstens 20 MB", { exact: false }).waitFor();
+  await ui.getByText("Keine Dateien angehängt.").waitFor();
+  await chooseFiles([join(sources, "Rechnung März.pdf"), join(sources, "werkzeug.exe")]);
+  await button(ui, "Dateien anhängen").click();
+  await filesTable().getByText("werkzeug.exe").waitFor();
+  assert.equal(await filesTable().locator("tbody tr").count(), 2);
+  await rm(sources, { recursive: true });
+  assert.equal(await button(ui, "werkzeug.exe öffnen").count(), 0);
+
+  await app.close();
+  app = await launch();
+  await connect();
+  await openInvoice("Fiktive Buchhandlung");
+  assert.equal(await filesTable().locator("tbody tr").count(), 2);
+  await shot("invoice-files-de");
+
+  await stubOpener("");
+  await button(ui, "Rechnung März.pdf öffnen").click();
+  await ui.getByRole("status").getByText("Wird geladen…").waitFor({ state: "hidden" });
+  const [opened] = await app.evaluate(() => globalThis.opened);
+  const { temp, userData } = await app.evaluate(({ app }) => ({ temp: app.getPath("temp"), userData: app.getPath("userData") }));
+  const own = join(temp, `minibiblio-files-${createHash("sha256").update(userData).digest("hex").slice(0, 16)}`);
+  assert.ok(opened.startsWith(own), opened);
+  assert.match(opened, /attachment\.pdf$/);
+  assert.deepEqual(await readFile(opened), pdf);
+
+  await stubOpener("No application is associated.");
+  await button(ui, "Rechnung März.pdf öffnen").click();
+  await ui.getByRole("alert").getByText("konnte die Datei nicht öffnen", { exact: false }).waitFor();
+
+  await stubOpener("");
+  const saved = join(dir, "saved.bin");
+  await chooseTarget(saved);
+  await button(ui, "werkzeug.exe speichern").click();
+  await ui.getByText("Gespeichert.").waitFor();
+  assert.deepEqual(await readFile(saved), tool);
+  assert.equal(await app.evaluate(() => globalThis.suggested), "werkzeug.exe");
+  assert.deepEqual(await app.evaluate(() => globalThis.opened), []);
+  await chooseTarget(join(dir, "MiniBiblio.sqlite"));
+  await button(ui, "werkzeug.exe speichern").click();
+  await ui.getByRole("alert").getByText("darf die Bibliothek nicht überschreiben", { exact: false }).waitFor();
+
+  await button(ui, "werkzeug.exe löschen").click();
+  await filesTable().getByText("werkzeug.exe").waitFor({ state: "hidden" });
+
+  // Another profile's folder must survive this profile's cleanup.
+  const other = join(temp, `minibiblio-files-${randomBytes(8).toString("hex")}`);
+  await mkdir(other);
+  await writeFile(join(other, "marker"), "kept");
+  assert.ok((await readdir(own)).length);
+  await app.close();
+  app = await launch();
+  await connect();
+  assert.deepEqual(await readdir(own).catch(() => []), []);
+  assert.equal(await readFile(join(other, "marker"), "utf8"), "kept");
+  await rm(other, { recursive: true });
+}
+
 try {
   await connect();
   await budget();
   await invoices();
+  await files();
   await donations();
   await retirement();
   await selectionByKeyboard();

@@ -1,15 +1,16 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from "electron";
 import { mkdirSync, openSync, fstatSync, readSync, closeSync, existsSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join, resolve, sep } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { openLibrary } from "./database";
+import { clearFolder, suggestedName, writeForOpening } from "./files";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
 import { isLoanDays, LibraryError } from "../src/domain";
-import type { Catalog, Patron, Settings, ReportRequest } from "../src/domain";
-import { MAX_COPIES, type DonationChange, type DonationInput, type InvoiceInput, type MoneyInput, type RetireInput } from "../src/acquisitions";
+import type { Catalog, ErrorCode, Patron, Settings, ReportRequest } from "../src/domain";
+import { MAX_COPIES, MAX_FILE_BYTES, type DonationChange, type DonationInput, type InvoiceInput, type MoneyInput, type RetireInput } from "../src/acquisitions";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "minibiblio", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.setName("MiniBiblio");
@@ -56,11 +57,12 @@ function copyReference(line: Record<string, unknown>): void {
 function bytes(value: unknown): asserts value is Uint8Array {
   if (!(value instanceof Uint8Array) || value.byteLength > MAX_CSV) throw new LibraryError("ERR_INPUT");
 }
-function readBounded(path: string): Buffer {
+function readBounded(path: string, max = MAX_EXPORT, tooLarge: ErrorCode = "ERR_INPUT"): Buffer {
   const fd = openSync(path, "r");
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > MAX_EXPORT) throw new LibraryError("ERR_INPUT");
+    if (!stat.isFile()) throw new LibraryError("ERR_INPUT");
+    if (stat.size > max) throw new LibraryError(tooLarge);
     const result = Buffer.alloc(stat.size);
     let offset = 0;
     while (offset < result.length) { const count = readSync(fd, result, offset, result.length - offset, offset); if (!count) throw new LibraryError("ERR_INPUT"); offset += count; }
@@ -78,6 +80,8 @@ function checkpointForTests(checkpoint: string): void {
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
+  /** Copies written for opening. One folder per profile, so that each run clears only its own. */
+  const openedFiles = () => join(app.getPath("temp"), `minibiblio-files-${hash(Buffer.from(app.getPath("userData"))).slice(0, 16)}`);
   app.on("second-instance", () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
   app.whenReady().then(async () => {
     const root = resolve(app.getAppPath(), "dist");
@@ -91,6 +95,7 @@ else {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     const path = app.getPath("userData");
     mkdirSync(path, { recursive: true });
+    clearFolder(openedFiles());
     database = openLibrary(join(path, "MiniBiblio.sqlite"), testDir ? checkpointForTests : undefined, Boolean(testDir));
     window = new BrowserWindow({
       width: 1440, height: 900, show: true,
@@ -205,6 +210,27 @@ else {
       return acquisitions.saveMoney(entry as unknown as MoneyInput);
     });
     register("acquisitions:deleteMoney", 1, value => { id(value); return acquisitions.deleteMoney(value); });
+    register("acquisitions:addFiles", 1, async invoiceId => {
+      id(invoiceId);
+      const result = await dialog.showOpenDialog(window!, { properties: ["openFile", "multiSelections"] });
+      if (result.canceled || !result.filePaths.length) return false;
+      acquisitions.addFiles(invoiceId, result.filePaths.map(path => ({ name: basename(path), content: readBounded(path, MAX_FILE_BYTES, "ERR_FILE_SIZE") })));
+      return true;
+    });
+    register("acquisitions:openFile", 1, async fileId => {
+      id(fileId);
+      const file = acquisitions.file(fileId);
+      // openPath reports failure as a non-empty string.
+      if (await shell.openPath(writeForOpening(openedFiles(), file.name, file.content))) throw new LibraryError("ERR_FILE_OPEN");
+    });
+    register("acquisitions:saveFile", 1, async fileId => {
+      id(fileId);
+      const file = acquisitions.file(fileId);
+      const result = await dialog.showSaveDialog(window!, { defaultPath: suggestedName(file.name) });
+      if (result.canceled || !result.filePath) return false;
+      backups.writeOutside(result.filePath, file.content); return true;
+    });
+    register("acquisitions:deleteFile", 1, value => { id(value); return acquisitions.deleteFile(value); });
     register("legacy:choose", 0, async () => {
       selectedExport = undefined;
       const result = await dialog.showOpenDialog(window!, { properties: ["openFile"], filters: [{ name: "JSON", extensions: ["json"] }] });
@@ -235,5 +261,5 @@ else {
     app.quit();
   });
   app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", () => database?.close());
+  app.on("before-quit", () => { database?.close(); clearFolder(openedFiles()); });
 }

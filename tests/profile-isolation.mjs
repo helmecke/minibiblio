@@ -47,7 +47,7 @@ const guardedSqlite = { ...sqlite, DatabaseSync: new Proxy(sqlite.DatabaseSync, 
   construct(target, args) { guard(args[0]); return Reflect.construct(target, args); }
 }) };
 async function launch(testDir) {
-  const paths = { appData, userData: oldProfile };
+  const paths = { appData, userData: oldProfile, temp: join(directory, "fake-temp") };
   const handlers = new Map();
   const events = new Map();
   let name;
@@ -72,7 +72,7 @@ async function launch(testDir) {
   }
   const electron = {
     app, BrowserWindow, protocol: { registerSchemesAsPrivileged() {}, handle() {} },
-    session: { defaultSession: { setPermissionRequestHandler() {} } },
+    session: { defaultSession: { setPermissionRequestHandler() {} } }, shell: {},
     ipcMain: { handle(key, handler) { handlers.set(key, handler); } }, net: {},
     dialog: { showErrorBox(...args) { failed(new Error(args.join(": "))); } }
   };

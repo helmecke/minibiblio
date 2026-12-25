@@ -35,6 +35,12 @@ export interface AcquisitionsBridge {
   addDonations(donations: DonationInput): Promise<void>;
   updateDonation(donation: DonationChange): Promise<void>;
   removeDonation(itemId: string): Promise<void>;
+  /** Asks for files and attaches them; false when cancelled. */
+  addFiles(invoiceId: string): Promise<boolean>;
+  openFile(fileId: string): Promise<void>;
+  /** Asks where to save a copy; false when cancelled. */
+  saveFile(fileId: string): Promise<boolean>;
+  deleteFile(fileId: string): Promise<void>;
   retire(retirement: RetireInput): Promise<void>;
   undoRetirement(itemId: string): Promise<void>;
   saveMoney(entry: MoneyInput): Promise<void>;

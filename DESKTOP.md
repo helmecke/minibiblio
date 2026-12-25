@@ -27,6 +27,13 @@ named local backup, then replaces catalog, patrons, loans and settings in one
 transaction. The selected export is previewed and validated in the main
 process before confirmation. This is not a complete recovery strategy.
 
+Files attached to invoices are stored inside the library. They make the
+library, every backup and every automatic safety copy larger by their size.
+Safety copies are never deleted automatically; the operator may remove old ones.
+To show an attachment, the app writes a copy into its own
+`minibiblio-files-*` folder under the system temp directory and clears that
+folder at start and quit.
+
 MiniBiblio uses `%APPDATA%\MiniBiblio\MiniBiblio.sqlite` for the current
 Windows account. This is separate from the old Preview profile at
 `%APPDATA%\minibiblio-circulation-preview\fictional-library.sqlite`.

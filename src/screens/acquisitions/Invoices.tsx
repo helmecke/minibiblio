@@ -3,12 +3,14 @@ import { amountText, FIRST_RECORD_DATE, formatAmount, parseAmount, type Invoice,
 import { localDate } from "../../domain";
 import { translate, type MessageKey } from "../../i18n";
 import CopyLines, { type LineDraft } from "./CopyLines";
+import InvoiceFiles from "./InvoiceFiles";
 import type { SectionProps } from "./section";
 
 type Draft = { id?: string; supplier: string; date: string; shipping: string; note: string; lines: LineDraft[]; held: string[] };
 
 /** The invoice list, one open invoice and the invoice form. */
-export default function Invoices({ api, books, overview, language, status, act }: SectionProps) {
+export default function Invoices(props: SectionProps) {
+  const { api, books, overview, language, status, act } = props;
   const t = (key: MessageKey) => translate(language, key);
   const money = (cents: number) => formatAmount(cents, language);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -54,6 +56,7 @@ export default function Invoices({ api, books, overview, language, status, act }
         <tbody>{invoice.lines.map(line => <tr key={line.itemId}><td>{line.catalogId}</td><td>{line.title}</td><td>{money(line.price)}</td></tr>)}</tbody>
       </table></div>
       <p>{t("shipping")}: {money(invoice.shipping)}<br/>{t("total")}: <strong>{money(invoice.total)}</strong></p>
+      <InvoiceFiles {...props} invoice={invoice}/>
       <div className="parity-actions"><button type="button" onClick={() => setOpenId(null)}>{t("close")}</button><button type="button" onClick={() => remove(invoice)}>{t("remove")}</button><button type="button" onClick={() => edit(invoice)}>{t("edit")}</button></div>
     </section>}
     <section className="parity-panel" aria-labelledby="invoices-title">
