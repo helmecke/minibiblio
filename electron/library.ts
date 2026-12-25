@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Book, Loan, Patron as Borrower } from "../src/api";
-import type { Origin, Retirement } from "../src/acquisitions";
+import type { Book, LendingRefusal, Loan, Patron as Borrower } from "../src/api";
+import { MAX_COPIES, type Origin, type Retirement } from "../src/acquisitions";
 import { addCalendarDays, defaultLoanPeriods, exceedsMaximum, extendedDueDate, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
 import type { Catalog, CsvPreview, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, Report, ReportRequest, Settings } from "../src/domain";
 import { previewCsv } from "./csv";
@@ -67,6 +67,23 @@ export class Library {
       this.records.addLoan({ id: randomUUID(), loan_id: `L-${randomUUID().slice(0, 8).toUpperCase()}`, catalog_item_id: bookId, patron_id: patronId, checkout_date, due_date: addCalendarDays(checkout_date, options?.dueDays ?? this.loanPeriods().default_period), return_date: null, status: "active", notes: options?.notes || null, created_at: checkout_date, updated_at: checkout_date });
       this.records.updateCatalogItem(bookId, { status: "borrowed" });
     });
+  }
+  /** Lends all media or none. A medium that cannot be lent is reported, the first in list order; anything else throws. */
+  checkoutMany(bookIds: string[], patronId: string, options: { dueDays: number; notes: string }): LendingRefusal | undefined {
+    if (!Array.isArray(bookIds) || !bookIds.length || bookIds.length > MAX_COPIES || new Set(bookIds).size !== bookIds.length) throw new LibraryError("ERR_INPUT", "Invalid list of items");
+    let refusal: LendingRefusal | undefined;
+    try {
+      this.records.transaction(() => {
+        for (const itemId of bookIds) {
+          try { this.checkout(itemId, patronId, options); }
+          catch (error) {
+            if (error instanceof LibraryError && (error.code === "ERR_UNAVAILABLE" || error.code === "ERR_RETIRED")) refusal = { itemId, code: error.code };
+            throw error;
+          }
+        }
+      });
+    } catch (error) { if (!refusal) throw error; }
+    return refusal;
   }
   /** Returns the id under which `undoReturn` reverses this return. */
   returnBook(bookId: string, notes = ""): string {

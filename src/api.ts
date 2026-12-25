@@ -1,4 +1,4 @@
-import type { Catalog, CatalogStatus, CsvPreview, CsvResult, DuplicateHandling, ImportSummary, LoanStatus, Patron as PatronRecord, Report, ReportRequest, Settings } from "./domain";
+import type { Catalog, CatalogStatus, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, Report, ReportRequest, Settings } from "./domain";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
 
 export type Patron = { id: string; name: string };
@@ -16,6 +16,8 @@ export type Book = {
   undoReturn?: string;
   history: Loan[];
 };
+/** The medium that stopped lending several at once, and why. */
+export type LendingRefusal = { itemId: string; code: ErrorCode };
 export interface LibraryApi {
   listBooks(): Promise<Book[]>;
   listPatrons(): Promise<Patron[]>;

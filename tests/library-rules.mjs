@@ -478,3 +478,54 @@ test("a legacy import drops the receipts and a new library has none", () => {
   try { assertRefused(path, reopened.library, bookId, returnId, "reopened"); }
   finally { reopened.close(); }
 });
+
+/** Loans and media as stored. */
+const stored = path => sql(path, db => [db.prepare("SELECT * FROM parity_loans ORDER BY rowid").all(), db.prepare("SELECT * FROM parity_catalog_items ORDER BY rowid").all()]);
+const refusal = expected => error => { assert.deepEqual(error, expected); return true; };
+
+test("several media are lent together with one due date and note", () => {
+  const { path, library: rules, close, bookId: a, patronId } = library();
+  try {
+    const ids = [a, addItem(rules, "Second item"), addItem(rules, "Third item")];
+    assert.equal(rules.checkoutMany(ids, patronId, { dueDays: 21, notes: "Together" }), undefined);
+    const rows = loans(path);
+    assert.deepEqual(rows.map(row => [row.catalog_item_id, row.patron_id, row.notes, days(row.checkout_date, row.due_date)]), ids.map(id => [id, patronId, "Together", 21]));
+    assert.equal(new Set(rows.map(row => localDate(row.due_date))).size, 1);
+    assert.deepEqual(rules.listBooks().map(book => book.status), ["borrowed", "borrowed", "borrowed"]);
+  } finally { close(); }
+});
+
+test("lending several media is all or nothing and reports the first medium that cannot be lent", () => {
+  const { path, library: rules, acquisitions, close, bookId: a, patronId } = library();
+  try {
+    const b = addItem(rules, "Second item"), c = addItem(rules, "Third item");
+    const lent = addItem(rules, "Lent item"), damaged = addItem(rules, "Damaged item"), retired = addItem(rules, "Retired item");
+    rules.checkout(lent, patronId);
+    rules.saveCatalog({ ...item, title: "Damaged item", id: damaged, status: "damaged" });
+    acquisitions.retire({ itemIds: [retired], date: localDate(new Date()), reason: "lost", note: "" });
+    const options = { dueDays: 14, notes: "" };
+    const before = stored(path);
+    for (const [itemId, expected] of [[lent, "ERR_UNAVAILABLE"], [damaged, "ERR_UNAVAILABLE"], [retired, "ERR_RETIRED"], ["missing", "ERR_UNAVAILABLE"]]) {
+      for (const ids of [[itemId, a, b], [a, itemId, b], [a, b, itemId]]) {
+        assert.deepEqual(rules.checkoutMany(ids, patronId, options), { itemId, code: expected }, `${expected} at ${ids.indexOf(itemId)}`);
+        assert.deepEqual(stored(path), before, `${expected} at ${ids.indexOf(itemId)}`);
+      }
+    }
+    assert.deepEqual(rules.checkoutMany([a, retired, b, lent], patronId, options), { itemId: retired, code: "ERR_RETIRED" }, "the first of two");
+    assert.deepEqual(rules.checkoutMany([a, lent, b, retired], patronId, options), { itemId: lent, code: "ERR_UNAVAILABLE" }, "the first of two");
+
+    const thrown = (expected, ids, person = patronId, loan = options) => {
+      assert.throws(() => rules.checkoutMany(ids, person, loan), code(expected));
+      assert.deepEqual(stored(path), before, expected);
+    };
+    thrown("ERR_INPUT", []);
+    thrown("ERR_INPUT", [a, b, a]);
+    thrown("ERR_INPUT", Array.from({ length: 501 }, (_, n) => `id-${n}`));
+    thrown("ERR_INPUT", a);
+    thrown("ERR_PATRON", [a, b], "missing");
+    for (const dueDays of [0, 1.5, 366]) thrown("ERR_PERIOD", [a, b], patronId, { dueDays, notes: "" });
+    thrown("ERR_INPUT", [a, b], patronId, { dueDays: 14, notes: "x".repeat(10001) });
+    rules.savePatron({ ...person, id: patronId, status: "inactive" });
+    thrown("ERR_PATRON", [c, a, b]);
+  } finally { close(); }
+});
