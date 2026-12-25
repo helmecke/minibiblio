@@ -130,7 +130,7 @@ One `acquisitions` object on the preload API, channels `acquisitions:*`, each va
 
 `listBooks` additionally returns each copy's origin and retirement (with its `locked` flag), which drive the catalog record, the three media views, selection and the copy picker. The catalog calls `retire` and `undoRetirement` from the same `acquisitions` object and then reloads the list. `overview()` needs no retirement list; only the main process reads retirements for summaries and closing. A single overview call is enough at a small library's volume.
 
-New error codes: `ERR_YEAR_CLOSED`, `ERR_YEAR_ORDER`, `ERR_ORIGIN`, `ERR_OPENING`, `ERR_OPENING_LOCKED`, `ERR_RETIRED`, `ERR_RETIRE_ON_LOAN`, `ERR_ACQUIRED`, `ERR_FILE_SIZE`, `ERR_FILE_TYPE`, `ERR_FILE_OPEN`, `ERR_SAVE_TARGET`, `ERR_DATE`, each with a German and English message and no row values.
+New error codes: `ERR_YEAR_CLOSED`, `ERR_YEAR_ORDER`, `ERR_ORIGIN`, `ERR_OPENING`, `ERR_OPENING_LOCKED`, `ERR_RETIRED`, `ERR_RETIRE_ON_LOAN`, `ERR_ACQUIRED`, `ERR_FILE_SIZE`, `ERR_FILE_TYPE`, `ERR_FILE_OPEN`, `ERR_SAVE_TARGET`, `ERR_FILE_READ`, `ERR_FILE_WRITE`, `ERR_DATE`, each with a German and English message and no row values.
 
 ### Screens
 

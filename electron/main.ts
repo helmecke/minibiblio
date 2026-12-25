@@ -1,11 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from "electron";
 import { mkdirSync, openSync, fstatSync, readSync, closeSync, existsSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { basename, join, resolve, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { openLibrary } from "./database";
-import { clearFolder, suggestedName, writeForOpening } from "./files";
+import { clearFolder, readSelection, suggestedName, writeForOpening } from "./files";
 import { summaryHtml } from "./summary-html";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
@@ -230,7 +230,7 @@ else {
       id(invoiceId);
       const result = await dialog.showOpenDialog(window!, { properties: ["openFile", "multiSelections"] });
       if (result.canceled || !result.filePaths.length) return false;
-      acquisitions.addFiles(invoiceId, result.filePaths.map(path => ({ name: basename(path), content: readBounded(path, MAX_FILE_BYTES, "ERR_FILE_SIZE") })));
+      acquisitions.addFiles(invoiceId, readSelection(result.filePaths, path => readBounded(path, MAX_FILE_BYTES, "ERR_FILE_SIZE")));
       return true;
     });
     register("acquisitions:openFile", 1, async fileId => {

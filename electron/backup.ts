@@ -76,7 +76,8 @@ export class Backups {
   /** Writes an exported file, such as an invoice attachment, anywhere but over the library. */
   writeOutside(path: string, content: Uint8Array): void {
     if (this.isLibrary(path)) throw new LibraryError("ERR_SAVE_TARGET", "Destination must differ from the library.");
-    writeFileSync(path, content);
+    try { writeFileSync(path, content); }
+    catch { throw new LibraryError("ERR_FILE_WRITE", "The destination cannot be written."); }
   }
   /** Compares file identity, so other spellings, symlinks and hard links count too. */
   private isLibrary(path: string): boolean {

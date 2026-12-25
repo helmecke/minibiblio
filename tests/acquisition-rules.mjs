@@ -17,7 +17,7 @@ async function bundle(entry) {
 const { openLibrary } = await bundle("electron/database.ts");
 const { validateLegacy } = await bundle("electron/legacy.ts");
 const { amountText, formatAmount, openableExtension, parseAmount } = await bundle("src/acquisitions.ts");
-const { clearFolder, suggestedName, writeForOpening } = await bundle("electron/files.ts");
+const { clearFolder, readSelection, suggestedName, writeForOpening } = await bundle("electron/files.ts");
 const { summaryHtml } = await bundle("electron/summary-html.ts");
 
 let sequence = 0;
@@ -820,5 +820,21 @@ test("a closed year's summary keeps its content, without donors or notes, throug
     acquisitions.reopenYear(2025);
     acquisitions.closeYear(2025, today);
     assert.equal(acquisitions.summary(2025).invoices[0].items[0].title, "Renamed");
+  } finally { close(); }
+});
+
+test("an unreadable selection or destination is named, and too many files are refused unread", () => {
+  const failing = code => () => { throw Object.assign(new Error("fictional"), { code }); };
+  assert.deepEqual(readSelection(["a/b.pdf"], () => Uint8Array.of(1)), [{ name: "b.pdf", content: Uint8Array.of(1) }]);
+  for (const cause of ["ENOENT", "EACCES", "EBUSY", "ERR_INPUT"]) assert.throws(() => readSelection(["a.pdf"], failing(cause)), code("ERR_FILE_READ"), cause);
+  assert.throws(() => readSelection(["a.pdf"], failing("ERR_FILE_SIZE")), { code: "ERR_FILE_SIZE" }, "the size limit keeps its own message");
+  let reads = 0;
+  const count = () => { reads++; return new Uint8Array(); };
+  assert.throws(() => readSelection(Array(501).fill("a.pdf"), count), code("ERR_INPUT"));
+  assert.equal(reads, 0);
+  assert.equal(readSelection(Array(500).fill("a.pdf"), count).length, 500);
+  const { backups, close } = empty();
+  try {
+    for (const target of [directory, join(directory, "no-such-folder", "a.pdf")]) assert.throws(() => backups.writeOutside(target, Uint8Array.of(1)), code("ERR_FILE_WRITE"), target);
   } finally { close(); }
 });

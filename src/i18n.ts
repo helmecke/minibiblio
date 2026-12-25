@@ -342,6 +342,8 @@ const messages = {
   errorFileOpen: ["Der Computer konnte die Datei nicht öffnen. Speichere stattdessen eine Kopie.", "The computer could not open the file. Save a copy instead."],
   errorSaveTarget: ["Die Datei darf die Bibliothek nicht überschreiben. Wähle eine andere Datei.", "The file cannot overwrite the library. Choose a different file."],
   errorRetireOnLoan: ["Ausgeliehene Medien können nicht ausgesondert werden.", "Copies on loan cannot be retired."],
+  errorFileRead: ["Eine ausgewählte Datei kann nicht gelesen werden. Es wurde keine Datei angehängt.", "A selected file cannot be read. No file was attached."],
+  errorFileWrite: ["Die Datei kann dort nicht gespeichert werden. Wähle einen anderen Ort oder Namen.", "The file cannot be saved there. Choose a different location or name."],
   errorOrigin: ["Ein Medium hat bereits eine Herkunft.", "A copy already has a recorded origin."],
   errorRetired: ["Das Medium ist ausgesondert.", "The copy is retired."],
   errorAcquired: ["Dieses Medium kann nicht gelöscht werden, weil es auf einer Rechnung steht oder in einem abgeschlossenen Jahr erfasst ist. Um es aus dem Bestand zu nehmen, wird es ausgesondert; ist es bereits ausgesondert, ist nichts weiter zu tun.", "This copy cannot be deleted because it is on an invoice or counted in a closed year. To take it out of the collection, retire it; if it is already retired, there is nothing more to do."],
