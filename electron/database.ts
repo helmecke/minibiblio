@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, realpathSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { books, patrons } from "../src/fixtures";
 import type { Book, Loan } from "../src/api";
 import type { Catalog, Patron as UiPatron, Settings } from "../src/Parity";
@@ -104,9 +104,24 @@ export class LibraryDatabase {
     } finally { backup.close(); }
   }
   backupForImport(): void { this.backup(`${this.path}.before-import-${randomUUID()}.bak`); }
+  /** Replaces a confirmed destination only after the new backup is complete. */
   backupTo(path: string): void {
-    if (resolve(path) === resolve(this.path)) throw new Error("Backup destination must differ from the library.");
-    this.backup(path);
+    if (this.isLibrary(path)) throw new Error("Backup destination must differ from the library.");
+    const temporary = join(dirname(resolve(path)), `.minibiblio-backup-${randomUUID()}.tmp`);
+    try {
+      this.backup(temporary);
+      const file = openSync(temporary, "r+");
+      try { fsyncSync(file); } finally { closeSync(file); }
+      this.testCheckpoint?.("backup-before-replace");
+      renameSync(temporary, path);
+    } finally { rmSync(temporary, { force: true }); }
+  }
+  /** Compares file identity, so other spellings, symlinks and hard links count too. */
+  private isLibrary(path: string): boolean {
+    if (resolve(path) === resolve(this.path)) return true;
+    if (!existsSync(path)) return false;
+    const target = statSync(path, { bigint: true }), library = statSync(this.path, { bigint: true });
+    return realpathSync.native(path) === realpathSync.native(this.path) || (target.ino !== 0n && target.ino === library.ino && target.dev === library.dev);
   }
   restoreFrom(path: string, failAfterClear = false): void {
     const sourcePath = realpathSync(path);
@@ -168,7 +183,8 @@ export class LibraryDatabase {
       return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", history: loans, status: book.status, patron: loans.find(loan => loan.status === "active" || loan.status === "overdue")?.patron };
     });
   }
-  async listPatrons() { return this.parity.listPatrons().map(p => ({ id: p.id, name: `${p.first_name} ${p.last_name}` })).sort((a, b) => a.id.localeCompare(b.id)); }
+  /** Checkout choices: only active patrons may borrow. */
+  async listPatrons() { return this.parity.listPatrons({ status: "active" }).map(p => ({ id: p.id, name: `${p.first_name} ${p.last_name}` })).sort((a, b) => a.id.localeCompare(b.id)); }
   async checkout(bookId: string, patronId: string, options?: { dueDays: number; notes: string }) {
     this.parity.transaction(() => {
       const book = this.parity.getCatalogItem(bookId), patron = this.parity.getPatron(patronId);
@@ -203,6 +219,8 @@ export class LibraryDatabase {
     if (!c || typeof c !== "object" || typeof c.year !== "string" || (c.year !== "" && !/^\d{1,4}$/.test(c.year))) throw new Error("Ungültiges Medium.");
     const item = { title: c.title, author: c.author || null, isbn: c.isbn || null, publisher: c.publisher || null, year: c.year ? Number(c.year) : null, description: c.description || null, genre: c.genre || null, language: c.language, location: c.location || null, type: c.type, status: c.status };
     this.parity.transaction(() => {
+      // "borrowed" is set by checkout. Legacy records already borrowed without a loan stay editable.
+      if (c.status === "borrowed" && !(c.id && this.parity.getCatalogItem(c.id)?.status === "borrowed")) throw new Error("Invalid status");
       if (c.id) {
         const open = this.parity.listLoans({ catalog_item_id: c.id }).some(l => l.status === "active" || l.status === "overdue");
         if (open && c.status !== "borrowed") throw new Error("Aktiv ausgeliehenes Medium muss ausgeliehen bleiben.");

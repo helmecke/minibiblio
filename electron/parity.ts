@@ -26,6 +26,7 @@ export type CatalogCreate = Pick<CatalogItem, "title"> & Partial<Omit<CatalogIte
 export type PatronCreate = Pick<Patron, "first_name" | "last_name"> & Partial<Omit<Patron, "first_name" | "last_name">>;
 export type CatalogUpdate = Partial<Omit<CatalogItem, "id" | "created_at" | "updated_at">>;
 export type PatronUpdate = Partial<Omit<Patron, "id" | "created_at" | "updated_at">>;
+export const MAX_LOAN_DAYS = 365;
 export interface LoanPeriods { default_period: number; available_periods: number[]; extension_period: number }
 export interface CatalogIdConfig { format: string; last_number: number; last_year: number }
 export interface CsvRow {
@@ -302,12 +303,22 @@ export class ParityDatabase {
   }
   getLoanPeriods(): LoanPeriods {
     const fallback = { default_period: 14, available_periods: [7, 14, 21, 28], extension_period: 7 };
-    try { const raw = this.getSetting("loan_periods"); if (!raw) return fallback; const result = { ...fallback, ...JSON.parse(raw) } as LoanPeriods; this.validateLoanPeriods(result); return { default_period: result.default_period, available_periods: result.available_periods, extension_period: result.extension_period }; } catch { return fallback; }
+    try { const raw = this.getSetting("loan_periods"); if (!raw) return fallback; const result = { ...fallback, ...JSON.parse(raw) } as LoanPeriods; this.validateLoanPeriods(result);
+      // Longer periods can be stored or imported from earlier versions; they are never offered or applied.
+      let available_periods = result.available_periods.filter(n => n <= MAX_LOAN_DAYS);
+      if (!available_periods.length) available_periods = fallback.available_periods;
+      const default_period = available_periods.includes(result.default_period) ? result.default_period : available_periods.includes(fallback.default_period) ? fallback.default_period : Math.max(...available_periods);
+      return { default_period, available_periods, extension_period: Math.min(result.extension_period, MAX_LOAN_DAYS) };
+    } catch { return fallback; }
   }
   private validateLoanPeriods(value: LoanPeriods): void {
     if (!value || !Number.isSafeInteger(value.default_period) || value.default_period < 1 || !Number.isSafeInteger(value.extension_period) || value.extension_period < 1 || !Array.isArray(value.available_periods) || !value.available_periods.length || !value.available_periods.every(n => Number.isSafeInteger(n) && n > 0) || !value.available_periods.includes(value.default_period)) throw new Error("Invalid loan periods");
   }
-  setLoanPeriods(value: LoanPeriods): void { this.validateLoanPeriods(value); this.setSetting("loan_periods", JSON.stringify(value)); }
+  setLoanPeriods(value: LoanPeriods): void {
+    this.validateLoanPeriods(value);
+    if ([value.default_period, value.extension_period, ...value.available_periods].some(n => n > MAX_LOAN_DAYS)) throw new Error("Invalid loan periods");
+    this.setSetting("loan_periods", JSON.stringify(value));
+  }
   previewCsv(input: string | Uint8Array): CsvPreview {
     const parsed = parseCsv(decodeCsv(input)), headers = parsed.shift() ?? [];
     const find = (names: string[]) => names.map(name => headers.findIndex(h => h.trim().toLowerCase() === name)).find(i => i >= 0) ?? -1;

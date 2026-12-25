@@ -1,7 +1,8 @@
 import { build } from "esbuild";
+import { linkSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, sep } from "node:path";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -101,5 +102,96 @@ test("patron history counts overdue loans as open", () => {
     const open = library.parity.listLoans({ patron_id: "p1" }).find(loan => loan.status === "active");
     library.parity.updateLoan(open.id, { status: "overdue" });
     assert.equal(library.parity.patronLoanHistory("p1").active_loans, 1);
+  } finally { library.close(); }
+});
+
+const contents = path => {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try { return db.prepare("SELECT title FROM parity_catalog_items ORDER BY title").all().map(row => row.title); }
+  finally { db.close(); }
+};
+
+test("backup replaces a confirmed file atomically and leaves it intact on failure", () => {
+  const folder = mkdtempSync(join(directory, "backups-"));
+  const target = join(folder, "backup.sqlite");
+  writeFileSync(target, "previous backup");
+  let fail = true;
+  const { library } = open(false, checkpoint => { if (fail && checkpoint === "backup-before-replace") throw new Error("Injected interruption."); });
+  try {
+    library.parity.createCatalogItem({ title: "Fictional backup item" });
+    assert.throws(() => library.backupTo(target), /Injected interruption/);
+    assert.equal(readFileSync(target, "utf8"), "previous backup");
+    assert.deepEqual(readdirSync(folder), ["backup.sqlite"]);
+    fail = false;
+    library.backupTo(target);
+    assert.deepEqual(contents(target), ["Fictional backup item"]);
+    assert.deepEqual(readdirSync(folder), ["backup.sqlite"]);
+  } finally { library.close(); }
+});
+
+test("backup never overwrites the live library through another spelling or link", () => {
+  const { path, library } = open();
+  try {
+    library.parity.createCatalogItem({ title: "Fictional live item" });
+    const hard = join(directory, `hard-${sequence}.sqlite`);
+    linkSync(path, hard);
+    const junction = join(directory, `junction-${sequence}`);
+    symlinkSync(directory, junction, "junction");
+    const spellings = [path, hard, join(junction, basename(path)), `${directory}${sep}.${sep}${basename(path)}`];
+    if (process.platform === "win32") spellings.push(path.toUpperCase());
+    for (const spelling of spellings) assert.throws(() => library.backupTo(spelling), /differ from the library/, spelling);
+    assert.deepEqual(contents(path), ["Fictional live item"]);
+  } finally { library.close(); }
+});
+
+test("automatic migration safety copies still refuse to overwrite", () => {
+  const path = join(directory, "unmigrated.sqlite");
+  const db = new DatabaseSync(path);
+  db.exec("CREATE TABLE sentinel (value TEXT)");
+  db.close();
+  writeFileSync(`${path}.before-v1.bak`, "earlier safety copy");
+  assert.throws(() => new LibraryDatabase(path), /existiert bereits/);
+  assert.equal(readFileSync(`${path}.before-v1.bak`, "utf8"), "earlier safety copy");
+});
+
+test("checkout offers only active patrons", async () => {
+  const { library } = open();
+  try {
+    for (const status of ["active", "inactive", "suspended"]) library.parity.createPatron({ first_name: "Fictional", last_name: status, status });
+    assert.deepEqual((await library.listPatrons()).map(patron => patron.name), ["Fictional active"]);
+    assert.equal(library.listParityPatrons().length, 3);
+  } finally { library.close(); }
+});
+
+test("loan periods above 365 days are rejected on save but tolerated when stored", async () => {
+  const { library } = open();
+  try {
+    const settings = library.getSettings();
+    for (const change of [{ available_periods: [14, 366] }, { default_period: 400, available_periods: [400] }, { extension_period: 366 }]) {
+      assert.throws(() => library.saveSettings({ ...settings, ...change }), /Invalid loan periods/);
+    }
+    library.saveSettings({ ...settings, default_period: 365, available_periods: [14, 365], extension_period: 365 });
+    library.parity.setSetting("loan_periods", JSON.stringify({ default_period: 500, available_periods: [7, 14, 500], extension_period: 900 }));
+    assert.deepEqual(library.parity.getLoanPeriods(), { default_period: 14, available_periods: [7, 14], extension_period: 365 });
+    library.parity.setSetting("loan_periods", JSON.stringify({ default_period: 500, available_periods: [500], extension_period: 7 }));
+    assert.deepEqual(library.parity.getLoanPeriods(), { default_period: 14, available_periods: [7, 14, 21, 28], extension_period: 7 });
+    library.saveSettings(library.getSettings());
+  } finally { library.close(); }
+});
+
+test("staff cannot newly mark a medium borrowed without a loan", () => {
+  const { library } = open();
+  try {
+    assert.throws(() => library.saveCatalog({ ...draft, status: "borrowed" }), /Invalid status/);
+    library.saveCatalog(draft);
+    const [item] = library.listCatalog();
+    assert.throws(() => library.saveCatalog({ ...item, status: "borrowed" }), /Invalid status/);
+    assert.equal(library.listCatalog()[0].status, "available");
+    // Legacy import can carry "borrowed" without a loan.
+    library.parity.updateCatalogItem(item.id, { status: "borrowed" });
+    library.saveCatalog({ ...item, title: "Renamed", status: "borrowed" });
+    assert.equal(library.listCatalog()[0].title, "Renamed");
+    library.saveCatalog({ ...item, status: "available" });
+    assert.equal(library.listCatalog()[0].status, "available");
   } finally { library.close(); }
 });
