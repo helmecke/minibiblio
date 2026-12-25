@@ -10,6 +10,10 @@ export type Book = {
   catalogId?: string;
   isbn: string; color: string; description: string; patron?: string;
   status?: CatalogStatus;
+  /** Desktop only, like the two below; empty where not entered. */
+  publisher?: string;
+  language?: string;
+  location?: string;
   /** Desktop only; absent while no origin is recorded. */
   origin?: Origin;
   /** Desktop only; present while the copy is retired. */

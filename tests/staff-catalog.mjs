@@ -19,6 +19,14 @@ try {
   await page.getByLabel("Title", { exact: true }).fill("Updated Fictional Item");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("heading", { name: "Updated Fictional Item" }).waitFor();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByLabel("Publisher", { exact: true }).fill("Fictional Press");
+  await page.getByLabel("Language", { exact: true }).fill("German");
+  await page.getByLabel("Location", { exact: true }).fill("Fictional Shelf 3");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const fact = async label => (await page.locator(".facts > div").filter({ has: page.getByText(label, { exact: true }) }).locator("strong").textContent()).trim();
+  await page.getByRole("heading", { name: "Updated Fictional Item" }).waitFor();
+  assert.deepEqual([await fact("Publisher"), await fact("Language"), await fact("Location")], ["Fictional Press", "German", "Fictional Shelf 3"]);
   page.once("dialog", dialog => dialog.dismiss());
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   assert.equal(await page.getByRole("heading", { name: "Updated Fictional Item" }).count(), 1);

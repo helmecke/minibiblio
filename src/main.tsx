@@ -380,9 +380,12 @@ function App() {
             {book.description && <p>{book.description}</p>}
             <div className="facts">
               <div><span>{t("detailAuthor")}</span><strong>{book.author}</strong></div>
+              {parityApi && <div><span>{t("publisher")}</span><strong>{book.publisher}</strong></div>}
               <div><span>{t("category")}</span><strong>{book.category}</strong></div>
               <div><span>{t("publicationYear")}</span><strong>{book.year}</strong></div>
               <div><span>ISBN</span><strong>{book.isbn}</strong></div>
+              {parityApi && <><div><span>{t("language")}</span><strong>{book.language}</strong></div>
+                <div><span>{t("location")}</span><strong>{book.location}</strong></div></>}
               {parityApi && <div><span>{t("origin")}</span><strong>{originText(book, language)}</strong></div>}
             </div>
           </div>
