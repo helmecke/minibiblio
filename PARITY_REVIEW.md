@@ -37,9 +37,11 @@ in Git history, not runnable files or current dependencies.
 - **Keyboard, themes and language:** tests exercise skip link, focus indication,
   keyboard catalog/patron creation, reports, settings preview, checkout and
   Escape focus restoration, as well as German/English navigation and validation.
-  Management now follows the active dark theme and exposes a single main
-  landmark. Native file-selection and OS screen-reader behavior have not been
-  comprehensively tested.
+  Every screen follows the chosen light or dark theme, which the desktop keeps
+  with the language across restarts, and there is a single main landmark. The
+  desktop starts in the catalog search; Ctrl+F returns to it and asks before
+  dropping changed input (`tests/workspace-ui.mjs`). Native file-selection and
+  OS screen-reader behavior have not been comprehensively tested.
 - **Legacy migration:** the independent exporter and desktop importer accept export version 1 and
   merged Alembic revision `a55cdc127c38` only; unsupported revisions fail
   closed without import. The exporter excludes arbitrary custom settings and

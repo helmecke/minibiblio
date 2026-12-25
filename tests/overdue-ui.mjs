@@ -23,6 +23,47 @@ const stored = id => {
   const db = new DatabaseSync(database, { readOnly: true });
   try { return db.prepare("SELECT status, due_date FROM parity_loans WHERE catalog_item_id=?").get(id); } finally { db.close(); }
 };
+const row = title => page.locator("tbody tr").filter({ hasText: title });
+const status = title => row(title).locator(".status").innerText().then(text => text.trim());
+const openItem = title => row(title).locator(".book-link").click();
+const colour = locator => locator.first().evaluate(element => getComputedStyle(element).color);
+/** In both themes, the overdue mark has another colour than a normal loan state, wherever a state is shown. */
+async function ownColour({ all, onLoan, loaned, reports, show, back }) {
+  const navigation = page.locator(".sidebar nav");
+  const catalog = navigation.getByRole("button", { name: /^(Katalog|Catalog)$/ });
+  // The borrower of the loan that is not yet due.
+  const other = await page.evaluate(async () => (await window.library.listBooks()).find(book => book.title === "Eine Karte für morgen").patron);
+  for (const theme of ["light", "dark"]) {
+    if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+    const colours = {};
+    await catalog.click();
+    for (const view of [all, onLoan]) {
+      await page.locator(".media-filters").getByRole("button", { name: view, exact: true }).click();
+      colours[view] = [await colour(row("Zwischen den Zeilen").locator(".status")), await colour(row("Eine Karte für morgen").locator(".status"))];
+    }
+    const seen = [];
+    for (const title of ["Zwischen den Zeilen", "Eine Karte für morgen"]) {
+      await openItem(title);
+      seen.push([await colour(page.locator(".detail-head .status")), await colour(title === "Zwischen den Zeilen" ? page.locator(".history .overdue-mark") : page.locator(".history p").filter({ hasText: loaned }))]);
+      await page.getByRole("button", { name: new RegExp(back) }).click();
+    }
+    colours.item = [seen[0][0], seen[1][0]];
+    colours.history = [seen[0][1], seen[1][1]];
+    await navigation.getByRole("button", { name: reports, exact: true }).click();
+    const report = [];
+    for (const [name, title, mark] of [["Anna Beispiel", "Zwischen den Zeilen", ".overdue-mark"], [other, "Eine Karte für morgen", "td:last-child span"]]) {
+      const select = page.locator(".parity-grid select").nth(1);
+      await select.selectOption(await select.locator("option", { hasText: name }).getAttribute("value"));
+      await page.getByRole("button", { name: show, exact: true }).click();
+      report.push(await colour(page.locator(".parity-table tbody tr").filter({ hasText: title }).locator(mark)));
+    }
+    colours.report = report;
+    for (const [place, [late, normal]] of Object.entries(colours)) assert.notEqual(late, normal, `${theme}: ${place}`);
+  }
+  await page.locator("button.theme").first().click();
+  await catalog.click();
+}
+
 try {
   await open();
   await app.close();
@@ -33,33 +74,31 @@ try {
   db.close();
   await open();
 
-  const row = title => page.locator("tbody tr").filter({ hasText: title });
-  const status = title => row(title).locator(".status").innerText().then(text => text.trim());
-  const openItem = title => row(title).locator(".book-link").click();
-  for (const { language, all, onLoan, overdue, loaned, due, management, reports, show, active, back } of [
-    { language: "de", all: "Alle Medien", onLoan: "Ausgeliehen", overdue: "Überfällig", loaned: "Ausgeliehen", due: "Fällig", management: "Verwaltung", reports: "Berichte", show: "Anzeigen", active: "Aktive Ausleihen", back: "Zurück zu" },
-    { language: "en", all: "All media", onLoan: "On loan", overdue: "Overdue", loaned: "On loan", due: "Due", management: "Management", reports: "Reports", show: "Show", active: "Active loans", back: "Back to" }
+  for (const { language, all, onLoan, overdue, loaned, due, reports, show, active, back } of [
+    { language: "de", all: "Alle Medien", onLoan: "Ausgeliehen", overdue: "Überfällig", loaned: "Ausgeliehen", due: "Fällig", reports: "Berichte", show: "Anzeigen", active: "Aktive Ausleihen", back: "Zurück zu" },
+    { language: "en", all: "All media", onLoan: "On loan", overdue: "Overdue", loaned: "On loan", due: "Due", reports: "Reports", show: "Show", active: "Active loans", back: "Back to" }
   ]) {
     const navigation = page.locator(".sidebar nav");
     await navigation.getByRole("button", { name: language === "de" ? "Katalog" : "Catalog" }).click();
-    assert.equal(await status("Zwischen den Zeilen"), loaned, "the view of all media is unchanged");
+    assert.equal(await status("Zwischen den Zeilen"), overdue);
+    assert.equal(await status("Eine Karte für morgen"), loaned);
     await page.getByRole("button", { name: onLoan, exact: true }).click();
     assert.equal(await status("Zwischen den Zeilen"), overdue);
     assert.equal(await status("Eine Karte für morgen"), loaned);
     await openItem("Zwischen den Zeilen");
-    assert.equal((await page.locator(".panel-title .status").innerText()).trim(), loaned, "the item status badge is unchanged");
+    assert.equal((await page.locator(".detail-head .status").innerText()).trim(), overdue);
     await page.getByText(`· ${overdue} ·`).waitFor();
     await page.getByText(`${due}: 2026-01-15`).waitFor();
     await page.getByRole("button", { name: new RegExp(back) }).click();
 
-    await navigation.getByRole("button", { name: management }).click();
-    await page.getByRole("button", { name: reports, exact: true }).click();
+    await navigation.getByRole("button", { name: reports, exact: true }).click();
     await page.locator(".parity-grid select").nth(1).selectOption("p1");
     await page.getByRole("button", { name: show, exact: true }).click();
     const loan = page.locator(".parity-table tbody tr").filter({ hasText: "Zwischen den Zeilen" });
     await loan.waitFor();
     assert.deepEqual((await loan.locator("td").allTextContents()).slice(2), ["2026-01-15", "—", overdue]);
     await page.getByText(`${active}: 1`).waitFor();
+    await ownColour({ all, onLoan, loaned, reports, show, back });
     if (language === "de") await page.getByRole("button", { name: "English", exact: true }).click();
   }
 
@@ -70,6 +109,8 @@ try {
   change.close();
   await page.getByRole("button", { name: "On loan", exact: true }).click();
   await row("Eine Karte für morgen").getByText("Overdue").waitFor();
+  await page.getByRole("button", { name: "All media", exact: true }).click();
+  assert.equal(await status("Eine Karte für morgen"), "Overdue");
 
   await openItem("Zwischen den Zeilen");
   const extension = (await page.evaluate(() => window.library.parity.getSettings())).extension_period;
@@ -77,6 +118,7 @@ try {
   await page.getByText("The loan was extended.").waitFor();
   await page.getByText(`Due: ${localDay(inDays(extension))}`).waitFor();
   assert.equal(await page.getByText("· Overdue ·").count(), 0);
+  assert.equal((await page.locator(".detail-head .status").innerText()).trim(), "On loan");
   assert.equal(localDay(stored("MB-00138").due_date), localDay(inDays(extension)));
   assert.equal(stored("MB-00138").status, "overdue", "the derived status is never stored");
   await page.getByRole("button", { name: /Return item/ }).click();

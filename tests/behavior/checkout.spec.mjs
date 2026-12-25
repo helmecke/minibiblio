@@ -24,7 +24,7 @@ test("checkout remains visible after reopening", async () => {
   }
   try {
     let page = await open();
-    await expect(page.locator(".panel-title")).toContainText("Verfügbar");
+    await expect(page.locator(".detail-head .status")).toContainText("Verfügbar");
     await page.getByRole("button", { name: /Medium ausleihen/ }).click();
     await page.getByLabel("Person").selectOption("p2");
     await page.getByRole("button", { name: "Ausleihe bestätigen" }).click();

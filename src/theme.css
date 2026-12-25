@@ -1,0 +1,68 @@
+/* The only place for colours and shadows. tests/theme-contrast.mjs enforces that and the contrast of the pairs in use. */
+:root {
+  --font-serif: "Source Serif 4 Variable", Georgia, serif;
+  --font-sans: "Public Sans Variable", "Segoe UI", sans-serif;
+  --radius: 4px;
+}
+.app {
+  color-scheme: light;
+  --bg: #f7f5f0;
+  --surface: #ffffff;
+  --sidebar: #f0ede6;
+  --hover: #f3f1ea;
+  --text: #1d1c19;
+  --muted: #5d5950;
+  --border: #e3dfd5;
+  --control-border: #858074;
+  --button-border: #cbc6b9;
+  --accent: #2a4a7c;
+  --accent-hover: #1f3a64;
+  --on-accent: #ffffff;
+  --accent-bg: #e7ecf5;
+  --ok: #2d6844;
+  --ok-bg: #e8f1eb;
+  --loan: #77500d;
+  --loan-bg: #f7eeda;
+  --overdue: #9c2b20;
+  --overdue-bg: #fae7e4;
+  --spine-rose: #96544f;
+  --spine-blue: #3f5f7c;
+  --spine-green: #4f6b4d;
+  --spine-sand: #84653f;
+  --spine-purple: #6a5880;
+  --spine-orange: #965532;
+  --spine-neutral: #9a958a;
+  --backdrop: #1d1c1999;
+  --shadow-float: 0 12px 40px #1d1c1933;
+}
+.app[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161512;
+  --surface: #1f1e1a;
+  --sidebar: #1a1916;
+  --hover: #292722;
+  --text: #ece9e1;
+  --muted: #aca79b;
+  --border: #35332d;
+  --control-border: #7a766b;
+  --button-border: #4b483f;
+  --accent: #9db9e8;
+  --accent-hover: #b7cbee;
+  --on-accent: #111a28;
+  --accent-bg: #252e40;
+  --ok: #94cba7;
+  --ok-bg: #1e2e24;
+  --loan: #e3bd74;
+  --loan-bg: #322917;
+  --overdue: #f3a197;
+  --overdue-bg: #3b221e;
+  --spine-rose: #c58c86;
+  --spine-blue: #86a6c4;
+  --spine-green: #93b08f;
+  --spine-sand: #c4a67e;
+  --spine-purple: #a997c2;
+  --spine-orange: #cf9270;
+  --spine-neutral: #6f6b62;
+  --backdrop: #000000a6;
+  --shadow-float: 0 12px 40px #00000099;
+}

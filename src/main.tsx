@@ -1,7 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
 import { Dialog } from "@base-ui/react/dialog";
-import { ArrowDownLeft, ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, Library, Moon, Search, Sun, Users, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowRight, BookOpen, ChartColumn, Check, ChevronRight, DatabaseBackup, FileSpreadsheet, Languages, Library, Moon, Receipt, Search, Settings, Sun, Users, X } from "lucide-react";
+import "@fontsource-variable/public-sans";
+import "@fontsource-variable/source-serif-4";
+import "./theme.css";
 import "./style.css";
 import "./tailwind.css";
 import type { Book, Patron, LibraryApi } from "./api";
@@ -19,22 +23,26 @@ import Reports from "./screens/Reports";
 import SettingsScreen from "./screens/SettingsScreen";
 import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
 import RetireDialog from "./RetireDialog";
+import DiscardDialog from "./DiscardDialog";
+import { hasUnsaved } from "./unsaved";
 import { wrapTitle } from "./wrap-title";
 import { searchMedia } from "./media-search";
+import { spineColor } from "./spine";
 
 const unavailable = async (): Promise<never> => { throw new Error("Desktop bridge unavailable"); };
 const missingBridge: LibraryApi = { listBooks: unavailable, listPatrons: unavailable, checkout: unavailable, returnBook: unavailable, extendLoan: unavailable };
 const browserMode = import.meta.env.DEV && !window.library;
 const api = window.library ?? (import.meta.env.DEV ? browserApi : missingBridge);
-type View = "catalog" | "patrons" | "manage";
 type MediaView = "all" | "on-loan" | "retired";
-const tools = ["reports", "acquisitions", "csv", "settings", "migration"] as const;
+const tools = ["acquisitions", "reports", "csv", "settings", "migration"] as const;
 type Tool = (typeof tools)[number];
-const toolLabels: Record<Tool, MessageKey> = { reports: "reports", acquisitions: "acquisitions", csv: "csvImport", settings: "settings", migration: "migration" };
+type Screen = "catalog" | "patrons" | Tool;
+const screenLabels: Record<Screen, MessageKey> = { catalog: "catalog", patrons: "patrons", acquisitions: "acquisitions", reports: "reports", csv: "csvImport", settings: "settings", migration: "migration" };
+const screenIcons: Record<Screen, typeof Library> = { catalog: Library, patrons: Users, acquisitions: Receipt, reports: ChartColumn, csv: FileSpreadsheet, settings: Settings, migration: DatabaseBackup };
 function App() {
   const [books, setBooks] = useState<Book[]>([]);
   const [patrons, setPatrons] = useState<Patron[]>([]);
-  const [view, setView] = useState<View>("catalog");
+  const [screen, setScreen] = useState<Screen>("catalog");
   const [mediaView, setMediaView] = useState<MediaView>("all");
   const onLoan = mediaView === "on-loan", retiredView = mediaView === "retired";
   /** The copies the retire dialog is open for. */
@@ -47,14 +55,14 @@ function App() {
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set<string>());
   // Copies that have since been lent, retired or deleted drop out.
   useEffect(() => { setSelection(current => new Set(books.filter(item => current.has(item.id) && canRetire(item)).map(item => item.id))); }, [books]);
-  const [tool, setTool] = useState<Tool | null>(null);
   const [catalogEditor, setCatalogEditor] = useState<string | null>(null);
-  const [language, setLanguage] = useState<Language>("de");
+  // Kept in the renderer profile: a preference of this computer, not library data. Unknown values are ignored.
+  const [language, setLanguage] = useState<Language>(() => localStorage.getItem("language") === "en" ? "en" : "de");
   const t = (key: MessageKey) => translate(language, key);
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("theme") === "dark" ? "dark" : "light");
   const [action, setAction] = useState<"checkout" | "return" | null>(null);
   const [patron, setPatron] = useState("");
   const [dueDays, setDueDays] = useState(14);
@@ -66,8 +74,58 @@ function App() {
   const actionButton = useRef<HTMLButtonElement>(null);
   const appElement = useRef<HTMLDivElement>(null);
   const book = books.find((item) => item.id === selected);
-  useEffect(() => { document.documentElement.lang = language; }, [language]);
-  useEffect(() => { setError(null); }, [view, mediaView, tool, selected, catalogEditor]);
+  const searchInput = useRef<HTMLInputElement>(null);
+  // Only at start: coming back to the list later must not move the focus.
+  useEffect(() => { searchInput.current?.focus(); }, []);
+  const main = useRef<HTMLElement>(null);
+  /** Where the list was left for a record or the editor; `#main` scrolls all of them. */
+  const listScroll = useRef<number | null>(null);
+  const onList = screen === "catalog" && !catalogEditor && !book;
+  useLayoutEffect(() => {
+    if (!onList) main.current!.scrollTop = 0;
+    else if (listScroll.current !== null) { main.current!.scrollTop = listScroll.current; listScroll.current = null; }
+  }, [screen, catalogEditor, selected, onList]);
+  function leaveList() { listScroll.current = main.current!.scrollTop; }
+  function openRecord(id: string) { leaveList(); setSelected(id); setNotice(""); }
+  /** The question before the search shortcut drops changed input. */
+  const [discarding, setDiscarding] = useState(false);
+  /** Where focus goes when that question closes. */
+  const discardFocus = useRef<HTMLElement | null>(null);
+  const [searchRequest, setSearchRequest] = useState(0);
+  // After the effect above, so that the search is in view whatever the list had restored.
+  useLayoutEffect(() => {
+    if (!searchRequest) return;
+    main.current!.scrollTop = 0;
+    searchInput.current?.focus();
+    searchInput.current?.select();
+  }, [searchRequest]);
+  /** Ctrl+F: the catalog search. Inside Catalog the view and filters stay. */
+  function openSearch() {
+    if (screen !== "catalog") navigate("catalog");
+    else { listScroll.current = null; setSelected(null); setCatalogEditor(null); }
+    setSearchRequest(count => count + 1);
+  }
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      // AltGr reports Ctrl+Alt on Windows, so Alt never counts.
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
+      event.preventDefault();
+      if (action || retiring || discarding) return;
+      if (!hasUnsaved()) return openSearch();
+      discardFocus.current = document.activeElement as HTMLElement | null;
+      setDiscarding(true);
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  });
+  function discardAndSearch() {
+    flushSync(openSearch);
+    discardFocus.current = searchInput.current;
+    setDiscarding(false);
+  }
+  useEffect(() => { document.documentElement.lang = language; localStorage.setItem("language", language); }, [language]);
+  useEffect(() => { localStorage.setItem("theme", theme); }, [theme]);
+  useEffect(() => { setError(null); }, [screen, mediaView, selected, catalogEditor]);
   // The adapter must keep its identity across language changes: a new one reloads the open screen and drops unsaved edits.
   const parity = window.library?.parity;
   const parityApi: ParityApi | undefined = useMemo(() => parity ? {
@@ -94,8 +152,10 @@ function App() {
     retireFocus.current = trigger;
     setRetiring(copies);
   }
-  function navigate(next: View) {
-    setView(next); setTool(null); setCatalogEditor(null); setSelected(null); setSelection(new Set()); setQuery(""); setNotice(""); setError(null);
+  function navigate(next: Screen) {
+    listScroll.current = null;
+    main.current!.scrollTop = 0;
+    setScreen(next); setCatalogEditor(null); setSelected(null); setSelection(new Set()); setQuery(""); setNotice(""); setError(null);
     if (next === "catalog") {
       setMediaView("all");
       setOnlyAvailable(false);
@@ -109,7 +169,7 @@ function App() {
   function showMedia(next: MediaView) {
     if (next !== mediaView) setSelection(new Set());
     setMediaView(next);
-    if (next !== "all") void api.listBooks().then(setBooks).catch(() => setError("loadFailed"));
+    void api.listBooks().then(setBooks).catch(() => setError("loadFailed"));
   }
   function closeDialog() { setAction(null); setError(null); }
   async function save() {
@@ -176,27 +236,83 @@ function App() {
       setError(errorMessage(e, "failed"));
     }
   }
+  function navEntry(entry: Screen) {
+    const Icon = screenIcons[entry], active = screen === entry;
+    return <button key={entry} className={active ? "nav active" : "nav"} aria-current={active ? "page" : undefined} onClick={() => navigate(entry)}><Icon size={18} aria-hidden="true"/> {t(screenLabels[entry])}</button>;
+  }
   return <div ref={appElement} className="app" data-theme={theme}>
-    <a className="skip" href="#main">{t("skipToContent")}</a>
+    <a className="skip" href="#main" onClick={event => {
+      // Following the link would add #main to the address, and the desktop rejects calls from another one.
+      event.preventDefault();
+      main.current!.focus();
+    }}>{t("skipToContent")}</a>
     <aside className="sidebar">
       <div className="brand"><div className="brand-icon"><BookOpen size={19}/></div><div><strong>MiniBiblio</strong><small>{t("tagline")}</small></div></div>
       <div className="side-label">{t("workspace")}</div>
       <nav aria-label={t("mainNavigation")}>
-        <button className={view === "catalog" ? "nav active" : "nav"} aria-current={view === "catalog" ? "page" : undefined} onClick={() => navigate("catalog")}><Library size={18}/> {t("catalog")} <span>›</span></button>
-        <button className={view === "patrons" ? "nav active" : "nav"} aria-current={view === "patrons" ? "page" : undefined} onClick={() => navigate("patrons")}><Users size={18}/> {t("patrons")} <span>›</span></button>
-        <button className={view === "manage" ? "nav active" : "nav"} aria-current={view === "manage" ? "page" : undefined} onClick={() => navigate("manage")}><Users size={18}/> {t("management")} <span>›</span></button>
+        {navEntry("catalog")}
+        {navEntry("patrons")}
+        <div role="group" aria-labelledby="management-group">
+          <div id="management-group" className="side-label">{t("management")}</div>
+          {tools.map(navEntry)}
+        </div>
       </nav>
-      <div className="side-bottom">{browserMode && <div className="prototype-box"><span className="sparkle">✳</span><div><strong>{t("testLibrary")}</strong><p>{t("testDataOnly")}</p></div></div>}<button className="theme" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>{theme === "light" ? <Moon size={17}/> : <Sun size={17}/>} {t(theme === "light" ? "darkTheme" : "lightTheme")}</button><button className="theme" onClick={() => setLanguage(language === "de" ? "en" : "de")}>{t("otherLanguage")}</button></div>
+      <div className="side-bottom">{browserMode && <div className="prototype-box"><span className="sparkle">✳</span><div><strong>{t("testLibrary")}</strong><p>{t("testDataOnly")}</p></div></div>}<button className="theme" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>{theme === "light" ? <Moon size={17}/> : <Sun size={17}/>} {t(theme === "light" ? "darkTheme" : "lightTheme")}</button><button className="theme" onClick={() => setLanguage(language === "de" ? "en" : "de")}><Languages size={17} aria-hidden="true"/> {t("otherLanguage")}</button></div>
     </aside>
     <div className="workspace">
-      <header className="topbar"><div><span className="breadcrumb">{t("library")}</span><ChevronRight size={14}/>{view === "manage" && tool ? <><button className="breadcrumb" onClick={() => setTool(null)}>{t("management")}</button><ChevronRight size={14}/><strong>{t(toolLabels[tool])}</strong></> : <strong>{t(view === "manage" ? "management" : view === "patrons" ? "patrons" : "catalog")}</strong>}{book && <><ChevronRight size={14}/><span>{book.title}</span></>}</div>{browserMode && <div className="top-right"><span className="demo-dot"/> {t("browserMode")}</div>}</header>
-      <main id="main">
+      <header className="topbar"><div><span className="breadcrumb">{t("library")}</span><ChevronRight size={14}/>{screen !== "catalog" && screen !== "patrons" && <><span className="breadcrumb">{t("management")}</span><ChevronRight size={14}/></>}<strong>{t(screenLabels[screen])}</strong>{book && <><ChevronRight size={14}/><span>{book.title}</span></>}</div>{browserMode && <div className="top-right"><span className="demo-dot"/> {t("browserMode")}</div>}</header>
+      <main id="main" ref={main} tabIndex={-1}>
         {error && <div className="notice" role="alert">{t(error)}</div>}
         {notice && <div className="notice" role="status"><Check size={17}/>{notice}<button aria-label={t("dismiss")} onClick={() => setNotice("")}><X size={16}/></button></div>}
-        {view === "manage" ? (!tool ? <div className="management-overview">{tools.map(item => <button key={item} onClick={() => setTool(item)}>{t(toolLabels[item])}</button>)}</div> : tool === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={() => { void api.listBooks().then(setBooks); void api.listPatrons().then(setPatrons); }} /> : <p>{t("migrationDesktopOnly")}</p>) : parityApi ? tool === "reports" ? <Reports api={parityApi} language={language}/> : tool === "acquisitions" ? <Acquisitions library={window.library!} language={language}/> : tool === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language}/> : <p>{t("managementDesktopOnly")}</p>) : view === "patrons" ? (parityApi ? <Patrons api={parityApi} language={language}/> : <p>{t("patronsDesktopOnly")}</p>) : catalogEditor && parityApi ? <CatalogEditor key={catalogEditor} api={parityApi} language={language} itemId={catalogEditor} retired={books.some(item => item.id === catalogEditor && item.retirement)} onClose={() => setCatalogEditor(null)} onChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
+        {screen === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={() => { void api.listBooks().then(setBooks); void api.listPatrons().then(setPatrons); }} /> : <p className="unavailable">{t("migrationDesktopOnly")}</p>) : screen !== "catalog" && screen !== "patrons" ? (parityApi ? screen === "reports" ? <Reports api={parityApi} language={language}/> : screen === "acquisitions" ? <Acquisitions library={window.library!} language={language}/> : screen === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language}/> : <p className="unavailable">{t("managementDesktopOnly")}</p>) : screen === "patrons" ? (parityApi ? <Patrons api={parityApi} language={language}/> : <p className="unavailable">{t("patronsDesktopOnly")}</p>) : catalogEditor && parityApi ? <CatalogEditor key={catalogEditor} api={parityApi} language={language} itemId={catalogEditor} retired={books.some(item => item.id === catalogEditor && item.retirement)} onClose={() => setCatalogEditor(null)} onChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
           <button ref={backButton} className="back" onClick={() => setSelected(null)}><ArrowLeft size={16}/> {t("backTo")} {t(onLoan ? "loans" : "catalog")}</button>
-          <div className="detail-head"><div><div className="eyebrow">{t("itemEyebrow")} · {book.catalogId ?? book.id}</div><h1>{book.title}</h1>{book.author && <p className="subtitle">{t("by")} {book.author}</p>}</div><div>{!onLoan && parityApi && <><button className="secondary" onClick={() => setCatalogEditor(book.id)}>{t("edit")}</button> <button className="secondary" onClick={() => void deleteCatalog(book.id)}>{t("remove")}</button> {!book.retirement && <><button className="secondary" disabled={!canRetire(book)} onClick={event => openRetire([book], event.currentTarget)}>{t("retire")}</button> </>}</>}{book.patron && <button className="secondary" disabled={busy} onClick={extend}>{t("extendLoan")}</button>} {!book.retirement && <button ref={actionButton} className="primary" disabled={!book.patron && !!book.status && book.status !== "available"} onClick={beginAction}>{t(book.patron ? "returnItem" : "checkOutItem")} <ArrowRight size={16}/></button>}</div></div>
-          <div className="detail-grid"><div className={`cover large ${book.color}`}><BookOpen size={28}/><strong>{book.title}</strong><span>{book.author}</span></div><div className="detail-body"><div className="panel"><div className="panel-title"><h2>{t("aboutItem")}</h2><Status book={book} language={language}/></div><p>{book.description}</p><div className="facts"><div><span>{t("detailAuthor")}</span><strong>{book.author}</strong></div><div><span>{t("category")}</span><strong>{book.category}</strong></div><div><span>{t("publicationYear")}</span><strong>{book.year}</strong></div><div><span>ISBN</span><strong>{book.isbn}</strong></div>{parityApi && <div><span>{t("origin")}</span><strong>{originText(book, language)}</strong></div>}</div></div>{book.retirement && <div className="panel"><h2>{t("retirement")}</h2><div className="facts"><div><span>{t("retiredOn")}</span><strong>{book.retirement.date}</strong></div><div><span>{t("reason")}</span><strong>{t(reasonKeys[book.retirement.reason])}</strong></div>{book.retirement.note && <div><span>{t("note")}</span><strong>{book.retirement.note}</strong></div>}</div>{book.retirement.locked && <p>{t("lockedNotice")}</p>}<p><button className="secondary" disabled={book.retirement.locked} onClick={() => void undoRetirement(book.id)}>{t("undoRetirement")}</button></p></div>}<div className="panel"><h2>{t("loan")}</h2><p>{book.retirement ? t("itemRetired") : book.patron ? <>{t("onLoanTo")} <strong>{book.patron}</strong>.</> : book.status && book.status !== "available" ? t("itemNotAvailable") : t("readyForCheckout")}</p><h2>{t("history")}</h2>{book.history.length ? book.history.map((loan, index) => <p key={`${loan.checkoutAt}-${index}`}>{loan.patron} · {t(loan.status === "lost" ? "lost" : loan.status === "overdue" ? "overdue" : loan.returnedAt ? "returned" : "onLoan")} · {loan.checkoutAt.slice(0, 10)}{loan.dueDate && ` · ${t("due")}: ${localDate(loan.dueDate)}`}{loan.returnedAt && ` – ${loan.returnedAt.slice(0, 10)}`}</p>) : <p>{t("noHistory")}</p>}</div></div></div>
+          <div className="detail-head">
+            <span className={`spine ${spineColor(book.category)}`} aria-hidden="true"/>
+            <div>
+              <div className="eyebrow">{t("itemEyebrow")} · {book.catalogId ?? book.id}</div>
+              <h1>{book.title}</h1>
+              {book.author && <p className="subtitle">{t("by")} {book.author}</p>}
+              <Status book={book} language={language}/>
+              <div className="detail-actions">
+                {!book.retirement && <button ref={actionButton} className="primary" disabled={!book.patron && !!book.status && book.status !== "available"} onClick={beginAction}>{t(book.patron ? "returnItem" : "checkOutItem")} <ArrowRight size={16}/></button>}
+                {book.patron && <button className="secondary" disabled={busy} onClick={extend}>{t("extendLoan")}</button>}
+                {!onLoan && parityApi && <>
+                  <button className="secondary" onClick={() => setCatalogEditor(book.id)}>{t("edit")}</button>
+                  {!book.retirement && <button className="secondary" disabled={!canRetire(book)} onClick={event => openRetire([book], event.currentTarget)}>{t("retire")}</button>}
+                  <button className="secondary" onClick={() => void deleteCatalog(book.id)}>{t("remove")}</button>
+                </>}
+              </div>
+            </div>
+          </div>
+          <div className="panel">
+            <h2>{t("aboutItem")}</h2>
+            {book.description && <p>{book.description}</p>}
+            <div className="facts">
+              <div><span>{t("detailAuthor")}</span><strong>{book.author}</strong></div>
+              <div><span>{t("category")}</span><strong>{book.category}</strong></div>
+              <div><span>{t("publicationYear")}</span><strong>{book.year}</strong></div>
+              <div><span>ISBN</span><strong>{book.isbn}</strong></div>
+              {parityApi && <div><span>{t("origin")}</span><strong>{originText(book, language)}</strong></div>}
+            </div>
+          </div>
+          {book.retirement && <div className="panel">
+            <h2>{t("retirement")}</h2>
+            <div className="facts">
+              <div><span>{t("retiredOn")}</span><strong>{book.retirement.date}</strong></div>
+              <div><span>{t("reason")}</span><strong>{t(reasonKeys[book.retirement.reason])}</strong></div>
+              {book.retirement.note && <div><span>{t("note")}</span><strong>{book.retirement.note}</strong></div>}
+            </div>
+            {book.retirement.locked && <p>{t("lockedNotice")}</p>}
+            <p><button className="secondary" disabled={book.retirement.locked} onClick={() => void undoRetirement(book.id)}>{t("undoRetirement")}</button></p>
+          </div>}
+          <div className="panel">
+            <h2>{t("loan")}</h2>
+            <p>{book.retirement ? t("itemRetired") : book.patron ? <>{t("onLoanTo")} <strong>{book.patron}</strong>.</> : book.status && book.status !== "available" ? t("itemNotAvailable") : t("readyForCheckout")}</p>
+            <h2>{t("history")}</h2>
+            <div className="history">
+              {book.history.length ? book.history.map((loan, index) => <p key={`${loan.checkoutAt}-${index}`}>{loan.patron} · {loan.status === "overdue" ? <span className="overdue-mark">{t("overdue")}</span> : t(loan.status === "lost" ? "lost" : loan.returnedAt ? "returned" : "onLoan")} · {loan.checkoutAt.slice(0, 10)}{loan.dueDate && ` · ${t("due")}: ${localDate(loan.dueDate)}`}{loan.returnedAt && ` – ${loan.returnedAt.slice(0, 10)}`}</p>) : <p>{t("noHistory")}</p>}
+            </div>
+          </div>
         </section> : <section>
           <div className="catalog-panel">
             <div className="catalog-top">
@@ -204,11 +320,11 @@ function App() {
                 <h2>{t(onLoan ? "currentLoans" : retiredView ? "retiredMedia" : "catalogOverview")}</h2>
                 <p>{filtered.length} {t(filtered.length === 1 ? "itemCountOne" : "itemCountMany")} {t("shown")}{browserMode && <> · {t("sampleCatalog")}</>}</p>
               </div>
-              {mediaView === "all" && parityApi && <button className="primary" onClick={() => setCatalogEditor("new")}>{t("add")}</button>}
+              {mediaView === "all" && parityApi && <button className="primary" onClick={() => { leaveList(); setCatalogEditor("new"); }}>{t("add")}</button>}
               <div className="media-filters" role="group" aria-label={t("mediaView")}>
-                <button className="secondary" aria-pressed={mediaView === "all"} onClick={() => showMedia("all")}>{t("allMedia")}</button>
-                <button className="secondary" aria-pressed={onLoan} onClick={() => showMedia("on-loan")}>{t("onLoan")}</button>
-                {window.library && <button className="secondary" aria-pressed={retiredView} onClick={() => showMedia("retired")}>{t("retired")}</button>}
+                <button className="tab" aria-pressed={mediaView === "all"} onClick={() => showMedia("all")}>{t("allMedia")}</button>
+                <button className="tab" aria-pressed={onLoan} onClick={() => showMedia("on-loan")}>{t("onLoan")}</button>
+                {window.library && <button className="tab" aria-pressed={retiredView} onClick={() => showMedia("retired")}>{t("retired")}</button>}
               </div>
               <label className="availability-filter">
                 <input type="checkbox" checked={onlyAvailable} onChange={event => setOnlyAvailable(event.target.checked)} />
@@ -217,7 +333,7 @@ function App() {
               <label className="search">
                 <Search size={18} aria-hidden="true"/>
                 <span className="sr-only">{t("searchItems")}</span>
-                <input value={query} onChange={event => setQuery(event.target.value)} placeholder={t("searchPlaceholder")} />
+                <input ref={searchInput} value={query} onChange={event => setQuery(event.target.value)} placeholder={t("searchPlaceholder")} />
               </label>
             </div>
             {selectable && <div ref={selectionBar} tabIndex={-1} className="selection-bar" role="group" aria-label={t("selection")}>
@@ -225,15 +341,16 @@ function App() {
               <button className="secondary" disabled={!chosen.length} onClick={event => openRetire(chosen, event.currentTarget)}>{t("retire")}</button>
               <button className="secondary" disabled={!chosen.length} onClick={() => setSelection(new Set())}>{t("clearSelection")}</button>
             </div>}
-            <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t(onLoan ? "borrowerColumn" : "itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} disabled={!canRetire(item)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => {setSelected(item.id); setNotice("");}}><div className={`cover small ${item.color}`}><BookOpen size={16}/></div><span><strong style={onLoan ? undefined : { whiteSpace: "pre" }}>{onLoan ? item.title : wrapTitle(item.title)}</strong><small>{[item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language} overdue={onLoan && item.history.some(loan => loan.status === "overdue")}/></td><td className="muted">{onLoan ? item.patron : item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => {setSelected(item.id); setNotice("");}}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("noMatchingItems")}</div>}</div>
+            <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t(onLoan ? "borrowerColumn" : "itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} disabled={!canRetire(item)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => openRecord(item.id)}><span className={`spine ${spineColor(item.category)}`} aria-hidden="true"/><span><strong style={onLoan ? undefined : { whiteSpace: "pre" }}>{onLoan ? item.title : wrapTitle(item.title)}</strong><small>{[item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{onLoan ? item.patron : item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => openRecord(item.id)}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("noMatchingItems")}</div>}</div>
           </div>
         </section>}
       </main><footer>MiniBiblio <span>{t("footer")}</span></footer>
     </div>
+    {discarding && <DiscardDialog language={language} container={appElement} finalFocus={discardFocus} onKeep={() => setDiscarding(false)} onDiscard={discardAndSearch}/>}
     {retiring && window.library && <RetireDialog api={window.library.acquisitions} books={retiring} language={language} container={appElement} finalFocus={retireFocus} onClose={() => setRetiring(null)} onRetired={retired}/>}
     <Dialog.Root open={!!action} onOpenChange={(open) => { if (!open) closeDialog(); }}>
     <Dialog.Portal container={appElement}>
-    <Dialog.Backdrop className="fixed inset-0 z-10 bg-[#11111999]" />
+    <Dialog.Backdrop className="fixed inset-0 z-10 bg-[var(--backdrop)]" />
     <Dialog.Viewport className="fixed inset-0 z-10 grid place-items-center overflow-y-auto p-5">
     {book && <Dialog.Popup finalFocus={actionButton} className="dialog">
       <div className="dialog-heading"><div className="dialog-icon">{action === "checkout" ? <Users size={20}/> : <ArrowDownLeft size={20}/>}</div><Dialog.Close aria-label={t("closeDialog")} className="close"><X size={18}/></Dialog.Close></div>
@@ -261,11 +378,13 @@ function mediaStatus(book: Book): CatalogStatus {
   return book.status ?? (book.patron ? "borrowed" : "available");
 }
 
-function Status({book, language, overdue}: {book: Book; language: Language; overdue?: boolean}) {
+/** The state of a copy; an overdue loan outweighs the stored status. */
+function Status({book, language}: {book: Book; language: Language}) {
   if (book.retirement) return <span className="status retired"><span/> {translate(language, "retired")}</span>;
   const status = mediaStatus(book);
   // A borrowed item reads "On loan" here, while forms call the status value "Borrowed".
-  return <span className={`status ${status !== "available" ? "on-loan" : ""}`}><span/> {translate(language, overdue ? "overdue" : status === "borrowed" ? "onLoan" : status)}</span>;
+  if (book.history.some(loan => loan.status === "overdue")) return <span className="status overdue"><span/> {translate(language, "overdue")}</span>;
+  return <span className={`status ${status !== "available" ? "on-loan" : ""}`}><span/> {translate(language, status === "borrowed" ? "onLoan" : status)}</span>;
 }
 
 createRoot(document.getElementById("root")!).render(<App/>);

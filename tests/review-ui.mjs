@@ -77,8 +77,7 @@ try {
   await ui.getByLabel("First name", { exact: true }).fill("Unsaved");
   await language("Deutsch");
   assert.equal(await ui.getByLabel("Vorname", { exact: true }).inputValue(), "Unsaved");
-  await nav(/Verwaltung/);
-  await page.locator(".management-overview").getByRole("button", { name: "Einstellungen" }).click();
+  await nav("Einstellungen");
   await ui.getByLabel("Katalognummernformat").fill("UNSAVED-{number}");
   await ui.getByLabel(/Verfügbare Leihfristen/).fill("14, 366");
   await language("English");

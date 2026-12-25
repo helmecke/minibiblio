@@ -12,23 +12,23 @@ try {
     throw new Error(`Could not reach ${selector} with Tab`);
   }
   page.on("pageerror", e => console.error("Browser page error:", e));
-  await page.goto("http://127.0.0.1:5173/");
+  await page.goto(process.env.BROWSER_TEST_URL || "http://127.0.0.1:5173/");
   await page.locator("tbody tr").first().waitFor();
   for (const { language, labels, group, all, loan, search, available, placeholder } of [
     {
-      language: "de", labels: ["Katalog", "Personen", "Verwaltung"],
+      language: "de", labels: ["Katalog", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"],
       group: "Medienansicht", all: "Alle Medien", loan: "Ausgeliehen",
       search: "Medien suchen", available: "Nur verfügbare Medien", placeholder: "Titel, Autor, Nr., ISBN, Person"
     },
     {
-      language: "en", labels: ["Catalog", "Patrons", "Management"],
+      language: "en", labels: ["Catalog", "Patrons", "Acquisitions", "Reports", "CSV import", "Settings", "Migration"],
       group: "Media view", all: "All media", loan: "On loan",
       search: "Search items", available: "Only available media", placeholder: "Title, author, item no., ISBN, borrower"
     }
   ]) {
     if (language === "en") await page.getByRole("button", { name: "English", exact: true }).click();
     const navigation = page.locator(".sidebar nav");
-    assert.deepEqual((await navigation.locator("button").allTextContents()).map(text => text.replace("›", "").trim()), labels);
+    assert.deepEqual((await navigation.locator("button").allTextContents()).map(text => text.trim()), labels);
     await navigation.getByRole("button", { name: labels[0] }).click();
     const views = page.getByRole("group", { name: group, exact: true });
     await views.getByRole("button", { name: loan, exact: true }).click();
@@ -46,11 +46,9 @@ try {
   await page.getByRole("button", { name: "Deutsch", exact: true }).click();
   await page.locator(".sidebar nav").getByRole("button", { name: "Personen" }).click();
   await page.getByText("Personenverwaltung ist nur im Desktop verfügbar.").waitFor();
-  await page.locator(".sidebar nav").getByRole("button", { name: "Verwaltung" }).click();
-  for (const label of ["Berichte", "Erwerbung", "CSV-Import", "Einstellungen", "Migration"]) {
-    await page.getByRole("button", { name: label, exact: true }).click();
+  for (const label of ["Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"]) {
+    await page.locator(".sidebar nav").getByRole("button", { name: label, exact: true }).click();
     await page.getByText(/nur im Desktop verfügbar/).waitFor();
-    await page.locator(".topbar").getByRole("button", { name: "Verwaltung" }).click();
   }
   await page.locator(".sidebar nav").getByRole("button", { name: "Katalog" }).click();
   assert.equal(await page.getByRole("button", { name: "Hinzufügen", exact: true }).count(), 0);
@@ -140,7 +138,8 @@ try {
   await page.getByRole("button", { name: /Katalog/ }).first().click();
   await page.reload();
   await page.locator("tbody tr").first().waitFor();
-  await page.keyboard.press("Tab");
+  assert.equal(await page.getByLabel("Medien suchen").evaluate(el => el === document.activeElement), true, "the search has focus at start");
+  for (let i = 0; i < 30 && !await page.locator("a.skip").evaluate(el => el === document.activeElement); i++) await page.keyboard.press("Shift+Tab");
   assert.equal(await page.locator("a.skip").evaluate(el => el === document.activeElement), true);
   await tabTo(".search input");
   assert.equal(await page.getByLabel("Medien suchen").evaluate(el => el === document.activeElement), true);
@@ -184,7 +183,7 @@ try {
   await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
   await page.getByRole("button", { name: "Rückgabe bestätigen" }).click();
   await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();
-  assert.match(await page.locator(".panel-title").innerText(), /Verfügbar/);
+  assert.match(await page.locator(".detail-head .status").innerText(), /Verfügbar/);
   await page.getByRole("button", { name: "Zurück zu Ausleihen" }).click();
   assert.equal(await onLoan.getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator("tbody tr").count(), 0);
@@ -194,8 +193,20 @@ try {
   assert.equal(await page.locator("tbody tr").count(), 1);
   await page.reload();
   await page.locator("tbody tr").first().waitFor();
-  await page.getByRole("button", { name: "Ausgeliehen", exact: true }).click();
   const row = title => page.locator("tbody tr").filter({ hasText: title });
+  const colour = locator => locator.evaluate(element => getComputedStyle(element).color);
+  // All media and the item page mark it too, in a colour of its own.
+  const overdue = row("Zwischen den Zeilen").locator(".status"), lent = row("Eine Karte für morgen").locator(".status");
+  assert.equal((await overdue.innerText()).trim(), "Überfällig");
+  assert.equal((await lent.innerText()).trim(), "Ausgeliehen");
+  const lentColour = await colour(lent);
+  assert.notEqual(await colour(overdue), lentColour);
+  await page.getByRole("button", { name: "Zwischen den Zeilen ansehen", exact: true }).click();
+  const badge = page.locator(".detail-head .status");
+  assert.equal((await badge.innerText()).trim(), "Überfällig");
+  assert.notEqual(await colour(badge), lentColour);
+  await page.getByRole("button", { name: "Zurück zu Katalog" }).click();
+  await page.getByRole("button", { name: "Ausgeliehen", exact: true }).click();
   assert.equal((await row("Zwischen den Zeilen").locator(".status").innerText()).trim(), "Überfällig");
   assert.equal((await row("Eine Karte für morgen").locator(".status").innerText()).trim(), "Ausgeliehen");
   await page.getByRole("button", { name: "Zwischen den Zeilen ansehen", exact: true }).click();

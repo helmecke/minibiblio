@@ -1,0 +1,163 @@
+import { _electron as electron } from "playwright";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+// Every screen and dialog in both themes at 1366 by 688, with a disposable profile and fictional data.
+// Images go to evidence/screenshots/ for review by eye. Requires a current build.
+const directory = await mkdtemp(join(tmpdir(), "minibiblio-test-"));
+const output = resolve("evidence/screenshots");
+await mkdir(output, { recursive: true });
+for (const name of await readdir(output)) if (name.endsWith(".png")) await rm(join(output, name));
+
+const stamp = "2026-01-02T03:04:05Z";
+/** A small export in the legacy format, so that the migration preview can be shown. */
+const legacy = {
+  format: "minibiblio-legacy", version: 1,
+  source: { engine: "postgresql", schema: "public", alembic_revision: "a55cdc127c38" },
+  counts: { catalog_items: 1, patrons: 1, loans: 0, app_settings: 0 },
+  data: {
+    catalog_items: [{ id: "11111111-1111-4111-8111-111111111111", catalog_id: "1/26", type: "book", title: "Fiktives Altbuch", author: "Test", isbn: null, publisher: null, year: 2020, description: null, genre: null, language: "German", location: null, status: "available", created_at: stamp, updated_at: stamp }],
+    patrons: [{ id: "22222222-2222-4222-8222-222222222222", membership_id: "LIB-22", first_name: "Zoë", last_name: "Beispiel", email: null, phone: null, address: null, birthdate: null, status: "active", created_at: stamp, updated_at: stamp }],
+    loans: [], app_settings: []
+  }
+};
+const exportFile = join(directory, "fiction-export.json");
+await writeFile(exportFile, JSON.stringify(legacy));
+
+const app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: directory } });
+try {
+  const page = await app.firstWindow();
+  await page.locator("tbody tr").first().waitFor();
+  await page.setViewportSize({ width: 1366, height: 688 });
+  await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, exportFile);
+  await page.evaluate(async () => {
+    const { parity, acquisitions } = window.library;
+    for (const title of ["Sterne", "Wälder", "Wolken", "Wellen", "Gärten", "Alte Karten"]) await parity.saveCatalog({ title: `Fiktion ${title}`, author: "Test", isbn: "", publisher: "", year: "2024", description: "", genre: title === "Alte Karten" ? "" : "Atlas", language: "German", location: "", type: "book", status: "available" });
+    const year = new Date().getFullYear(), day = `${year}-01-02`;
+    await acquisitions.saveMoney({ kind: "opening", date: `${year}-01-01`, amount: 25000, donor: "", note: "Übertrag" });
+    await acquisitions.saveMoney({ kind: "donation", date: day, amount: 5000, donor: "Fiktive Spenderin", note: "" });
+    await acquisitions.saveInvoice({ supplier: "Fiktive Buchhandlung", date: day, shipping: 395, note: "Fiktive Bestellung", lines: [{ copy: { title: "Fiktive Neuerwerbung", author: "Test", type: "book", isbn: "", language: "German" }, price: 1985 }] });
+    await acquisitions.addDonations({ date: day, donor: "Fiktiver Spender", items: [{ copy: { title: "Fiktive Buchspende", author: "Test", type: "book", isbn: "", language: "German" } }] });
+    const old = (await window.library.listBooks()).find(book => book.title === "Fiktion Alte Karten");
+    await acquisitions.retire({ itemIds: [old.id], date: day, reason: "worn_out", note: "Fiktiv" });
+  });
+  await page.reload();
+  await page.locator("tbody tr").first().waitFor();
+
+  const nav = name => page.locator(".sidebar nav").getByRole("button", { name, exact: true }).click();
+  const button = name => page.getByRole("button", { name, exact: true }).click();
+  const view = name => page.locator(".media-filters").getByRole("button", { name, exact: true }).click();
+  const open = async title => { await nav("Katalog"); await button(`${title} ansehen`); await page.locator(".detail-head").waitFor(); };
+  const closeDialog = async () => { await page.keyboard.press("Escape"); await page.getByRole("dialog").waitFor({ state: "hidden" }); };
+  let theme;
+  const files = [];
+  async function shot(name) {
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.fonts.ready);
+    const file = `${name}-${theme}.png`;
+    await page.screenshot({ path: join(output, file), animations: "disabled" });
+    files.push(file);
+  }
+  /** The visible page, and the rest of it where it scrolls. */
+  async function pages(name) {
+    await page.locator("#main").evaluate(main => { main.scrollTop = 0; });
+    await shot(name);
+    for (let number = 2; number <= 6; number++) {
+      const moved = await page.locator("#main").evaluate(main => { const before = main.scrollTop; main.scrollTop += main.clientHeight - 40; return main.scrollTop > before; });
+      if (!moved) break;
+      await shot(`${name}-part${number}`);
+    }
+    await page.locator("#main").evaluate(main => { main.scrollTop = 0; });
+  }
+
+  for (theme of ["light", "dark"]) {
+    if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+    await nav("Katalog");
+    await shot("01-media-all");
+    await view("Ausgeliehen");
+    await shot("02-media-on-loan");
+    await view("Ausgesondert");
+    await shot("03-media-retired");
+
+    await open("Wildes Grün");
+    await pages("04-item");
+    await button("Medium ausleihen");
+    await page.getByRole("dialog").waitFor();
+    await shot("05-dialog-checkout");
+    await closeDialog();
+    await button("Aussondern");
+    await page.getByRole("dialog").waitFor();
+    await shot("06-dialog-retire");
+    await closeDialog();
+    await button("Bearbeiten");
+    await page.locator(".parity form").waitFor();
+    await pages("07-catalog-editor");
+
+    await open("Zwischen den Zeilen");
+    await shot("08-item-overdue");
+    await button("Rückgabe erfassen");
+    await page.getByRole("dialog").waitFor();
+    await shot("09-dialog-return");
+    await closeDialog();
+
+    await nav("Personen");
+    await page.locator(".parity-table tbody tr").first().waitFor();
+    await shot("10-patrons");
+    await button("Hinzufügen");
+    await pages("11-patron-form");
+
+    await nav("Erwerbung");
+    const section = name => page.getByRole("group", { name: "Bereiche der Erwerbung" }).getByRole("button", { name, exact: true }).click();
+    const panel = name => page.getByRole("region", { name, exact: true });
+    await section("Budget");
+    await pages("12-acquisitions-budget");
+    await panel("Geldbuchungen").getByRole("button", { name: "Hinzufügen" }).click();
+    await pages("13-acquisitions-money-form");
+    await section("Rechnungen");
+    await pages("14-acquisitions-invoices");
+    await button("Neue Rechnung");
+    await page.getByRole("button", { name: "Neues Medium", exact: false }).click();
+    await pages("15-acquisitions-invoice-form");
+    await section("Gespendete Medien");
+    await pages("16-acquisitions-donations");
+    await button("Spende erfassen");
+    await pages("17-acquisitions-donation-form");
+    await section("Jahresabschluss");
+    await pages("18-acquisitions-year-closing");
+
+    await nav("Berichte");
+    await page.locator(".parity-grid select").nth(1).selectOption({ index: 1 });
+    await button("Anzeigen");
+    await page.locator(".parity-table").waitFor();
+    await pages("19-report-patron");
+    await page.locator(".parity-grid select").first().selectOption("yearly");
+    await button("Anzeigen");
+    await page.getByRole("heading", { name: "Monatliche Ausleihen" }).waitFor();
+    await pages("20-report-yearly");
+
+    await nav("CSV-Import");
+    await shot("21-csv-import");
+    await page.getByLabel("CSV-Datei").setInputFiles({ name: "fiktion.csv", mimeType: "text/csv", buffer: Buffer.from("Titel;Inventarnr.;Autor\nFiktives Buch;W-1;Test\n;W-2;Ohne Titel\n") });
+    await button("Vorschau");
+    await page.locator(".parity-table").waitFor();
+    await pages("22-csv-preview");
+
+    await nav("Einstellungen");
+    await page.getByLabel("Katalognummernformat").waitFor();
+    await pages("23-settings");
+    await page.getByLabel("Katalognummernformat").fill("Fiktiv-{number}");
+    await page.keyboard.press("Control+f");
+    await page.getByRole("dialog").waitFor();
+    await shot("23b-dialog-discard");
+    await button("Verwerfen");
+
+    await nav("Migration");
+    await shot("24-migration");
+    await button("Exportdatei auswählen");
+    await page.getByRole("heading", { name: "Vorschau" }).waitFor();
+    await page.getByLabel(/Ich habe die Vorschau geprüft/).check();
+    await pages("25-migration-preview");
+  }
+  console.log(`${files.length} images in ${output}:\n${files.join("\n")}\nDisposable profile: ${directory}`);
+} finally { await app.close().catch(() => {}); }

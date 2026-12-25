@@ -23,11 +23,8 @@ async function connect() {
 }
 const shot = name => page.screenshot({ path: join(screenshots, `${name}.png`) });
 const sidebar = () => page.locator(".sidebar nav");
-async function openTool(management, tool) {
-  await sidebar().getByRole("button", { name: management }).click();
-  await page.locator(".management-overview").getByRole("button", { name: tool, exact: true }).click();
-}
-const acquisitions = () => openTool(/Verwaltung/, "Erwerbung");
+const openTool = tool => sidebar().getByRole("button", { name: tool, exact: true }).click();
+const acquisitions = () => openTool("Erwerbung");
 const panel = name => ui.getByRole("region", { name, exact: true });
 const field = (scope, label) => scope.getByLabel(label, { exact: true });
 /** A select's label text also holds its options, so it is found by how it starts. */
@@ -52,8 +49,8 @@ const day = monthDay => [`${thisYear}-${monthDay}`, seedLimit].sort()[0];
 /** Budget: opening balance and money entries, the warning, both languages. */
 async function budget() {
   await acquisitions();
-  assert.deepEqual((await sidebar().locator("button").allTextContents()).map(text => text.replace("›", "").trim()), ["Katalog", "Personen", "Verwaltung"]);
-  assert.equal(await sidebar().getByRole("button", { name: /Verwaltung/ }).getAttribute("aria-current"), "page");
+  assert.deepEqual((await sidebar().locator("button").allTextContents()).map(text => text.trim()), ["Katalog", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"]);
+  assert.equal(await sidebar().getByRole("button", { name: "Erwerbung" }).getAttribute("aria-current"), "page");
   await addMoney("Anfangsbestand", `${day("01-01")}`, "-5,00");
   await ui.locator(".budget-warning", { hasText: "Der Kontostand ist negativ" }).waitFor();
   assert.equal(await balance(), "-5,00 €");
@@ -279,7 +276,7 @@ async function retirement() {
     assert.equal(await listed(), 0);
     await page.getByRole("checkbox", { name: onlyAvailable }).uncheck();
     await button(page, `Wildes Grün ${back}`).click();
-    assert.equal((await page.locator(".panel-title .status").innerText()).trim(), label);
+    assert.equal((await page.locator(".detail-head .status").innerText()).trim(), label);
     const record = await page.locator(".details").innerText();
     assert.ok(record.includes(before.history[0].patron), "history stays on the record");
     assert.ok(!record.includes(ready) && !record.includes(available));
@@ -607,6 +604,8 @@ async function yearClosing() {
   }, { last, copy: [copy("Altes Kaufbuch"), copy("Altes Spendenbuch")] });
   const invoiceButton = `Alte Buchhandlung ${last}-04-01 ansehen`;
   async function openOld() {
+    // The open tool is not reloaded by its own sidebar entry, so come from the catalog.
+    await showCatalog();
     await acquisitions();
     await section("Rechnungen").click();
     await button(ui, invoiceButton).click();
@@ -780,7 +779,7 @@ async function languages() {
     const t = key => translate(language, key), other = language === "de" ? "en" : "de";
     const seen = [];
     const collect = async () => seen.push(await page.locator("body").innerText());
-    await openTool(t("management"), t("acquisitions"));
+    await openTool(t("acquisitions"));
     const part = key => button(ui.getByRole("group", { name: t("acquisitionSections") }), t(key)).click();
     await part("budget");
     await button(panel(t("moneyEntries")), t("add")).click();
@@ -836,8 +835,7 @@ async function languages() {
     data: { catalog_items: [{ id: "11111111-1111-4111-8111-111111111111", catalog_id: "1/26", type: "book", title: "Fiktiver Altbestand", author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "German", location: null, status: "available", created_at: stamp, updated_at: stamp }], patrons: [], loans: [], app_settings: [] }
   }));
   const before = (await books()).length;
-  await sidebar().getByRole("button", { name: /Verwaltung/ }).click();
-  await page.locator(".management-overview").getByRole("button", { name: translate("de", "migration"), exact: true }).click();
+  await openTool(translate("de", "migration"));
   await chooseFiles([exported]);
   await button(page, translate("de", "chooseExport")).click();
   await page.getByText(translate("de", "replacementNotice")).waitFor();

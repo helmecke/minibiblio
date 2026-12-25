@@ -43,7 +43,8 @@ assert.equal(snapshot(target).parity_catalog_items.length, 0);
 async function open() {
   const app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: directory } });
   const page = await app.firstWindow();
-  await page.getByLabel("Medien suchen").waitFor();
+  // Language independent: the relaunched profile keeps English.
+  await page.locator(".search input").waitFor();
   return { app, page };
 }
 let app;
@@ -52,9 +53,8 @@ try {
   ({ app, page } = await open());
   assert.equal(await app.evaluate(({ app }) => app.getPath("userData")), directory);
   await page.getByRole("button", { name: "English", exact: true }).click();
-  await page.getByRole("button", { name: /Management/ }).click();
   const ui = page.locator(".parity");
-  await page.locator(".management-overview").getByRole("button", { name: "Settings", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Settings" }).click();
   await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, selected);
   page.once("dialog", dialog => dialog.accept());
   await ui.getByRole("button", { name: "Restore backup" }).click();
