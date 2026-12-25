@@ -409,6 +409,62 @@ async function languageIcon() {
   await page.setViewportSize({ width: 1366, height: 688 });
 }
 
+/** Back, delete and the editor return to the same view, search, filter and scroll position. */
+async function returnToList() {
+  await page.setViewportSize({ width: 1366, height: 688 });
+  await nav("Katalog");
+  await addMedia(["Rückweg 1", "Rückweg 2", "Rückweg 3", "Rückweg 4", "Rückweg 5", "Rückweg 6"]);
+  const search = page.getByLabel("Medien suchen"), filter = page.getByLabel("Nur verfügbare Medien");
+  await search.fill("Test");
+  await filter.check();
+  const main = page.locator("#main");
+  const position = () => main.evaluate(element => Math.round(element.scrollTop));
+  const back = () => page.locator(".details .back").click();
+  /** Scrolls the list and opens a visible row without letting the click scroll it. */
+  async function openFromList() {
+    await main.evaluate(element => { element.scrollTop = 180; });
+    assert.equal(await position(), 180, "the list is long enough to scroll");
+    await page.locator("tbody .book-link").nth(6).evaluate(link => link.click());
+    await page.locator(".detail-head").waitFor();
+    assert.equal(await position(), 0, "the item page starts at its top");
+  }
+  async function restored(label) {
+    await page.locator(".catalog-panel").waitFor();
+    assert.equal(await position(), 180, `${label}: scroll position`);
+    assert.equal(await search.inputValue(), "Test", `${label}: search`);
+    assert.ok(await filter.isChecked(), `${label}: filter`);
+    assert.equal(await page.getByRole("button", { name: "Alle Medien", exact: true }).getAttribute("aria-pressed"), "true", `${label}: view`);
+  }
+  await openFromList();
+  await main.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await back();
+  await restored("Back");
+
+  await openFromList();
+  await page.getByRole("button", { name: "Bearbeiten" }).click();
+  await page.locator(".parity form").waitFor();
+  await main.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  assert.equal(await position(), 0, "the item page after the editor starts at its top");
+  await back();
+  await restored("after closing the editor");
+
+  await main.evaluate(element => { element.scrollTop = 180; });
+  await page.locator(".catalog-top .primary").evaluate(button => button.click());
+  await page.locator(".parity form").waitFor();
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await restored("after closing the editor for a new item");
+
+  await openFromList();
+  const title = await page.locator(".detail-head h1").textContent();
+  page.once("dialog", dialog => void dialog.accept());
+  await page.getByRole("button", { name: "Löschen" }).click();
+  await restored("after delete");
+  assert.equal(await page.locator("tbody tr", { hasText: title }).count(), 0, "the record is deleted");
+  await search.fill("");
+  await filter.uncheck();
+}
+
 try {
   await open();
   await typefaces();
@@ -422,5 +478,6 @@ try {
   await spines();
   await patronForm();
   await languageIcon();
-  console.log(`Workspace UI: bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed, as did tabs and borders, category spines, the patron form and the language icon. Disposable profile: ${directory}`);
+  await returnToList();
+  console.log(`Workspace UI: bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed, as did tabs and borders, category spines, the patron form, the language icon and returning to the list. Disposable profile: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }
