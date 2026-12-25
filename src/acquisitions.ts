@@ -15,7 +15,7 @@ export const moneyKinds = ["opening", "funding", "donation", "refund"] as const;
 export type MoneyKind = (typeof moneyKinds)[number];
 
 export type MoneyInput = { id?: string; kind: MoneyKind; date: string; amount: number; donor: string; note: string };
-export type MoneyEntry = MoneyInput & { id: string; counted: boolean };
+export type MoneyEntry = MoneyInput & { id: string; counted: boolean; locked: boolean };
 export type Totals = { funding: number; donation: number; refund: number; invoices: number };
 /** Where a copy came from. */
 export type Origin = { type: "purchase"; supplier: string; date: string; price: number } | { type: "donation"; date: string; donor: string };
@@ -26,15 +26,15 @@ export type InvoiceInput = { id?: string; supplier: string; date: string; shippi
 export type InvoiceLine = { itemId: string; catalogId: string; title: string; price: number };
 /** A file attached to an invoice, without its contents. */
 export type InvoiceFile = { id: string; name: string; size: number };
-export type Invoice = { id: string; supplier: string; date: string; shipping: number; note: string; total: number; counted: boolean; lines: InvoiceLine[]; files: InvoiceFile[] };
+export type Invoice = { id: string; supplier: string; date: string; shipping: number; note: string; total: number; counted: boolean; locked: boolean; lines: InvoiceLine[]; files: InvoiceFile[] };
 export type DonationInput = { date: string; donor: string; items: ({ itemId: string } | { copy: NewCopy })[] };
 export type DonationChange = { itemId: string; date: string; donor: string };
-export type Donation = DonationChange & { catalogId: string; title: string };
+export type Donation = DonationChange & { catalogId: string; title: string; locked: boolean };
 export const retirementReasons = ["worn_out", "outdated", "lost", "sold", "given_away", "other"] as const;
 export type RetirementReason = (typeof retirementReasons)[number];
 export type RetireInput = { itemIds: string[]; date: string; reason: RetirementReason; note: string };
-export type Retirement = { date: string; reason: RetirementReason; note: string };
-export type Overview = { balance: number; totals: Totals; money: MoneyEntry[]; invoices: Invoice[]; donations: Donation[] };
+export type Retirement = { date: string; reason: RetirementReason; note: string; locked: boolean };
+export type Overview = { balance: number; totals: Totals; money: MoneyEntry[]; invoices: Invoice[]; donations: Donation[]; closableYear: number | null; reopenableYear: number | null };
 /** The most lines of one invoice or copies of one action. */
 export const MAX_COPIES = 500;
 

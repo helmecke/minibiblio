@@ -9,6 +9,7 @@ const errorKeys: Record<Exclude<ErrorCode, "ERR_REQUEST">, MessageKey> = {
   ERR_PATRON: "errorPatron", ERR_NO_LOAN: "errorNoLoan", ERR_ON_LOAN: "errorOnLoan", ERR_BORROWED: "errorBorrowed",
   ERR_PERIOD: "errorPeriod", ERR_BACKUP_TARGET: "errorBackupTarget", ERR_BACKUP_INVALID: "errorBackupInvalid",
   ERR_DATE: "errorDate", ERR_OPENING: "errorOpening", ERR_ORIGIN: "errorOrigin", ERR_RETIRED: "errorRetired", ERR_ACQUIRED: "errorAcquired", ERR_RETIRE_ON_LOAN: "errorRetireOnLoan",
+  ERR_YEAR_CLOSED: "errorYearClosed", ERR_YEAR_ORDER: "errorYearOrder", ERR_OPENING_LOCKED: "errorOpeningLocked",
   ERR_FILE_SIZE: "errorFileSize", ERR_FILE_TYPE: "errorFileType", ERR_FILE_OPEN: "errorFileOpen", ERR_SAVE_TARGET: "errorSaveTarget"
 };
 /** IPC keeps only the message text, so the code is read back out of it. Unknown errors use the fallback. */

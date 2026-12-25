@@ -25,8 +25,8 @@ export class Library {
     const rows = this.db.prepare(`SELECT c.*, COALESCE(d.color,'blue') AS color FROM parity_catalog_items c LEFT JOIN parity_display d ON d.catalog_item_id=c.id ORDER BY c.rowid`).all() as unknown as (CatalogRecord & { color: string })[];
     const history = this.db.prepare(`SELECT p.first_name || ' ' || p.last_name AS patron, l.checkout_date AS checkoutAt, l.due_date AS dueDate, l.return_date AS returnedAt, l.status FROM parity_loans l JOIN parity_patrons p ON p.id=l.patron_id WHERE l.catalog_item_id=? ORDER BY l.checkout_date DESC, l.rowid DESC`);
     const origins = this.origins();
-    const retired = this.db.prepare("SELECT catalog_item_id AS itemId, retired_on AS date, reason, note FROM acq_retirements").all() as unknown as (Retirement & { itemId: string })[];
-    const retirements = new Map(retired.map(({ itemId, ...retirement }) => [itemId, retirement]));
+    const retired = this.db.prepare("SELECT catalog_item_id AS itemId, retired_on AS date, reason, note FROM acq_retirements").all() as unknown as (Omit<Retirement, "locked"> & { itemId: string })[];
+    const retirements = new Map(retired.map(({ itemId, ...retirement }) => [itemId, { ...retirement, locked: this.records.isLocked(retirement.date) }]));
     return rows.map(book => {
       const loans = (history.all(book.id) as unknown as Required<Loan>[]).map(loan => ({ ...loan, status: loanStatusAt(loan.status, loan.dueDate, now) }));
       return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron, origin: origins.get(book.id), retirement: retirements.get(book.id) };
@@ -110,6 +110,9 @@ export class Library {
     this.records.transaction(() => {
       if (this.db.prepare("SELECT 1 FROM acq_invoice_items WHERE catalog_item_id=?").get(id)) throw new LibraryError("ERR_ACQUIRED", "Cannot delete catalog item on an invoice");
       if (this.records.hasLoans("catalog_item_id", id)) throw new LibraryError("ERR_HISTORY", "Cannot delete catalog item with loan history");
+      // A donation or retirement counted in a closed year keeps its copy. Invoiced copies are refused above.
+      const dated = this.db.prepare("SELECT donated_on AS date FROM acq_donations WHERE catalog_item_id=? UNION ALL SELECT retired_on FROM acq_retirements WHERE catalog_item_id=?").all(id, id) as { date: string }[];
+      for (const record of dated) this.records.assertOpen(record.date);
       this.db.prepare("DELETE FROM acq_donations WHERE catalog_item_id=?").run(id);
       this.db.prepare("DELETE FROM acq_retirements WHERE catalog_item_id=?").run(id);
       this.records.removeCatalogItem(id);

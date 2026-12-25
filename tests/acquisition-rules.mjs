@@ -443,7 +443,7 @@ test("several copies are retired at once, within the date range, all or none", (
     for (const extra of [{ reason: "stolen" }, { itemIds: [] }, { itemIds: [first, first] }]) assert.throws(() => acquisitions.retire(retirement([first], extra), today), code("ERR_INPUT"));
     assert.deepEqual(retirementRows(path), []);
     acquisitions.retire(retirement([first, second], { note: "Fictional note" }), today);
-    for (const id of [first, second]) assert.deepEqual(library.listBooks().find(book => book.id === id).retirement, { date: "2026-05-01", reason: "outdated", note: "Fictional note" });
+    for (const id of [first, second]) assert.deepEqual(library.listBooks().find(book => book.id === id).retirement, { date: "2026-05-01", reason: "outdated", note: "Fictional note", locked: false });
     assert.throws(() => acquisitions.retire(retirement([first]), today), code("ERR_RETIRED"));
     assert.equal(acquisitions.overview().balance, 0);
     for (const date of ["1900-01-01", "2026-06-15"]) {
@@ -651,5 +651,168 @@ test("the printed summary has every list field, escapes markup and names no dono
       }
     }
     assert.ok(!text(summaryHtml(acquisitions.summary(2026), "de")).includes("Supplier"));
+  } finally { close(); }
+});
+
+const later = new Date("2028-06-01T12:00:00");
+/** Records in 2024 and 2025 and in the open year 2026, with one of every kind in 2025. */
+function closing() {
+  const opened = shelf();
+  const { acquisitions, library, first, second } = opened;
+  const third = library.addItem({ title: "Third" }), fourth = library.addItem({ title: "Fourth" });
+  acquisitions.saveMoney(money("opening", "2024-01-01", 10000, { note: "SECRET-opening" }), today);
+  acquisitions.saveMoney(money("donation", "2025-04-01", 5000, { donor: "SECRET-money-donor", note: "SECRET-money" }), today);
+  acquisitions.saveMoney(money("funding", "2026-02-02", 2000), today);
+  const invoiceId = acquisitions.saveInvoice(invoice([{ itemId: first, price: 1299 }], { date: "2025-05-01", note: "SECRET-invoice" }), today);
+  acquisitions.addFiles(invoiceId, [{ name: "a.pdf", content: Uint8Array.of(1) }]);
+  const openInvoiceId = acquisitions.saveInvoice(invoice([{ copy: copy("Open invoice copy"), price: 100 }], { date: "2026-03-01" }), today);
+  acquisitions.addDonations(donate([{ itemId: second }], { date: "2025-06-01", donor: "SECRET-donor" }), today);
+  acquisitions.addDonations(donate([{ itemId: third }], { date: "2026-01-05" }), today);
+  acquisitions.retire(retirement([fourth], { date: "2025-07-01", note: "SECRET-retirement" }), today);
+  const overview = acquisitions.overview(today);
+  const ids = {
+    invoiceId, openInvoiceId, first, second, third, fourth, fifth: library.addItem({ title: "Fifth" }),
+    file: overview.invoices.find(entry => entry.id === invoiceId).files[0].id,
+    opening: overview.money.find(entry => entry.kind === "opening").id,
+    closedMoney: overview.money.find(entry => entry.date === "2025-04-01").id,
+    openMoney: overview.money.find(entry => entry.date === "2026-02-02").id
+  };
+  return { ...opened, ...ids };
+}
+const stored = path => rows(path, acquisitionTables.filter(table => table !== "acq_closed_years"));
+
+test("years close in order from the earliest record, never the current one, and reopen latest first", () => {
+  const { acquisitions, close } = closing();
+  try {
+    const state = now => { const { closableYear, reopenableYear } = acquisitions.overview(now); return [closableYear, reopenableYear]; };
+    assert.deepEqual(state(today), [2024, null]);
+    assert.deepEqual(state(new Date("2024-12-31T23:00:00")), [null, null]);
+    for (const year of [2023, 2025, 2026]) assert.throws(() => acquisitions.closeYear(year, today), code("ERR_YEAR_ORDER"));
+    assert.throws(() => acquisitions.reopenYear(2024), code("ERR_YEAR_ORDER"));
+    acquisitions.closeYear(2024, today);
+    acquisitions.closeYear(2025, today);
+    assert.deepEqual(state(today), [null, 2025]);
+    assert.throws(() => acquisitions.closeYear(2026, today), code("ERR_YEAR_ORDER"));
+    assert.deepEqual(state(later), [2026, 2025]);
+    assert.throws(() => acquisitions.reopenYear(2024), code("ERR_YEAR_ORDER"));
+    acquisitions.reopenYear(2025);
+    assert.deepEqual(state(today), [2025, 2024]);
+  } finally { close(); }
+  const nothing = empty();
+  try {
+    assert.equal(nothing.acquisitions.overview(today).closableYear, null);
+    assert.throws(() => nothing.acquisitions.closeYear(2025, today), code("ERR_YEAR_ORDER"));
+  } finally { nothing.close(); }
+});
+
+test("every writer refuses a closed year, also as the old or new date, until it is reopened", () => {
+  const ids = closing();
+  const { acquisitions, library, path, close } = ids;
+  try {
+    acquisitions.closeYear(2024, today);
+    acquisitions.closeYear(2025, today);
+    const overview = acquisitions.overview(today);
+    const flags = list => Object.fromEntries(list.map(entry => [entry.date, entry.locked]));
+    assert.deepEqual(flags(overview.invoices), { "2025-05-01": true, "2026-03-01": false });
+    assert.deepEqual(flags(overview.donations), { "2025-06-01": true, "2026-01-05": false });
+    assert.deepEqual(flags(overview.money), { "2024-01-01": true, "2025-04-01": true, "2026-02-02": false });
+    assert.equal(library.listBooks(today).find(book => book.id === ids.fourth).retirement.locked, true);
+
+    const line = [{ itemId: ids.first, price: 1299 }];
+    const openLine = stored(path).acq_invoice_items.filter(row => row.invoice_id === ids.openInvoiceId).map(row => ({ itemId: row.catalog_item_id, price: 100 }));
+    const writers = {
+      "new invoice": () => acquisitions.saveInvoice(invoice([{ copy: copy("Late"), price: 1 }], { date: "2025-12-31" }), today),
+      "edit invoice": () => acquisitions.saveInvoice({ ...invoice(line, { date: "2025-05-01" }), id: ids.invoiceId }, today),
+      "move invoice out": () => acquisitions.saveInvoice({ ...invoice(line, { date: "2026-01-01" }), id: ids.invoiceId }, today),
+      "move invoice in": () => acquisitions.saveInvoice({ ...invoice(openLine, { date: "2025-12-31" }), id: ids.openInvoiceId }, today),
+      "delete invoice": () => acquisitions.deleteInvoice(ids.invoiceId),
+      "add file": () => acquisitions.addFiles(ids.invoiceId, [{ name: "b.pdf", content: Uint8Array.of(2) }]),
+      "remove file": () => acquisitions.deleteFile(ids.file),
+      "add donation": () => acquisitions.addDonations(donate([{ itemId: ids.fifth }], { date: "2025-12-31" }), today),
+      "edit donation": () => acquisitions.updateDonation({ itemId: ids.second, date: "2025-06-01", donor: "x" }, today),
+      "move donation out": () => acquisitions.updateDonation({ itemId: ids.second, date: "2026-01-01", donor: "" }, today),
+      "move donation in": () => acquisitions.updateDonation({ itemId: ids.third, date: "2025-12-31", donor: "" }, today),
+      "remove donation": () => acquisitions.removeDonation(ids.second),
+      "add money": () => acquisitions.saveMoney(money("funding", "2025-12-31", 1), today),
+      "edit money": () => acquisitions.saveMoney(money("donation", "2025-04-01", 1, { id: ids.closedMoney }), today),
+      "move money out": () => acquisitions.saveMoney(money("donation", "2026-01-01", 1, { id: ids.closedMoney }), today),
+      "move money in": () => acquisitions.saveMoney(money("funding", "2025-12-31", 1, { id: ids.openMoney }), today),
+      "delete money": () => acquisitions.deleteMoney(ids.closedMoney),
+      "retire": () => acquisitions.retire(retirement([ids.fifth], { date: "2025-12-31" }), today),
+      "undo retirement": () => acquisitions.undoRetirement(ids.fourth),
+      "delete donated copy": () => library.deleteCatalog(ids.second),
+      "delete retired copy": () => library.deleteCatalog(ids.fourth)
+    };
+    const before = stored(path), catalog = library.listCatalog();
+    for (const [name, write] of Object.entries(writers)) assert.throws(write, code("ERR_YEAR_CLOSED"), name);
+    assert.throws(() => library.deleteCatalog(ids.first), code("ERR_ACQUIRED"));
+    assert.deepEqual(stored(path), before);
+    assert.deepEqual(library.listCatalog(), catalog, "refused writes consume no catalog numbers and keep copies");
+
+    acquisitions.reopenYear(2025);
+    for (const name of ["edit invoice", "add file", "edit donation", "edit money", "new invoice", "add donation", "add money", "remove file", "undo retirement", "move invoice out", "move invoice in", "move donation out", "move donation in", "move money out", "move money in", "retire", "delete invoice", "remove donation", "delete money", "delete donated copy"]) {
+      assert.doesNotThrow(writers[name], name);
+    }
+    assert.doesNotThrow(() => library.deleteCatalog(ids.fourth), "delete retired copy");
+  } finally { close(); }
+});
+
+test("the opening balance is fixed while any year is closed", () => {
+  const { acquisitions, opening, openMoney, close } = closing();
+  try {
+    acquisitions.closeYear(2024, today);
+    for (const write of [
+      () => acquisitions.saveMoney(money("opening", "2024-01-01", 1, { id: opening }), today),
+      () => acquisitions.saveMoney(money("funding", "2026-01-01", 1, { id: opening }), today),
+      () => acquisitions.saveMoney(money("opening", "2026-01-01", 1, { id: openMoney }), today),
+      () => acquisitions.deleteMoney(opening)
+    ]) assert.throws(write, code("ERR_OPENING_LOCKED"));
+    acquisitions.reopenYear(2024);
+    acquisitions.deleteMoney(opening);
+    acquisitions.closeYear(2024 + 1, today);
+    assert.throws(() => acquisitions.saveMoney(money("opening", "2027-01-01", 1), later), code("ERR_OPENING_LOCKED"));
+  } finally { close(); }
+});
+
+test("a closed year's summary keeps its content, without donors or notes, through later writes, backup and restore", () => {
+  const ids = closing();
+  const { acquisitions, library, backups, path, close } = ids;
+  try {
+    acquisitions.closeYear(2024, today);
+    const open = acquisitions.summary(2025);
+    acquisitions.closeYear(2025, today);
+    const kept = acquisitions.summary(2025);
+    assert.deepEqual(kept, open);
+    assert.ok(!rows(path, ["acq_closed_years"]).acq_closed_years.some(row => row.summary.includes("SECRET")));
+    const unchanged = step => assert.deepEqual(acquisitions.summary(2025), kept, step);
+
+    const rename = (id, title) => library.saveCatalog({ ...library.listCatalog().find(entry => entry.id === id), title });
+    rename(ids.first, "Renamed");
+    unchanged("title edit");
+    const number = library.listCatalog().find(entry => entry.id === ids.second).catalog_id;
+    library.importCsv(`title,catalog_id\nImported title,${number}\n`, "update");
+    assert.ok(library.listCatalog().some(entry => entry.title === "Imported title"));
+    unchanged("CSV update");
+    acquisitions.saveMoney(money("funding", "2026-04-01", 1), today);
+    const added = acquisitions.saveInvoice(invoice([{ copy: copy("New in 2026"), price: 5 }], { date: "2026-04-02" }), today);
+    acquisitions.addFiles(added, [{ name: "c.pdf", content: Uint8Array.of(3) }]);
+    acquisitions.addDonations(donate([{ itemId: ids.fifth }], { date: "2026-04-03" }), today);
+    acquisitions.retire(retirement([ids.first, ids.second], { date: "2026-04-04" }), today);
+    acquisitions.undoRetirement(ids.second);
+    acquisitions.deleteInvoice(added);
+    acquisitions.removeDonation(ids.fifth);
+    acquisitions.deleteMoney(ids.openMoney);
+    unchanged("writes in an open year");
+
+    const backup = join(directory, `closed-${++sequence}.sqlite`);
+    backups.saveTo(backup);
+    acquisitions.reopenYear(2025);
+    assert.equal(acquisitions.summary(2025).invoices[0].items[0].title, "Renamed", "reopening discards the kept content");
+    backups.restoreFrom(backup);
+    unchanged("restore");
+    assert.equal(acquisitions.overview(today).reopenableYear, 2025);
+    acquisitions.reopenYear(2025);
+    acquisitions.closeYear(2025, today);
+    assert.equal(acquisitions.summary(2025).invoices[0].items[0].title, "Renamed");
   } finally { close(); }
 });

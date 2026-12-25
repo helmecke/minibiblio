@@ -255,6 +255,8 @@ else {
       if (result.canceled || !result.filePath) return false;
       backups.writeOutside(result.filePath, await printPdf(html)); return true;
     });
+    register("acquisitions:closeYear", 1, year => { integer(year); return acquisitions.closeYear(year); });
+    register("acquisitions:reopenYear", 1, year => { integer(year); return acquisitions.reopenYear(year); });
     register("legacy:choose", 0, async () => {
       selectedExport = undefined;
       const result = await dialog.showOpenDialog(window!, { properties: ["openFile"], filters: [{ name: "JSON", extensions: ["json"] }] });
