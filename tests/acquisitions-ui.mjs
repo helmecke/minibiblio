@@ -395,6 +395,11 @@ async function selectionByKeyboard() {
   await press(sidebar().getByRole("button", { name: /Katalog/ }));
   assert.equal(await count(), "0 ausgewählt");
   await press(box("Geschenktes Buch"), "Space");
+  const mediaViews = page.getByRole("group", { name: "Medienansicht" });
+  await press(button(mediaViews, "Ausgesondert"));
+  await press(button(mediaViews, "Alle Medien"));
+  assert.equal(await count(), "0 ausgewählt");
+  await press(box("Geschenktes Buch"), "Space");
   await press(sidebar().getByRole("button", { name: /Personen/ }));
   await press(sidebar().getByRole("button", { name: /Katalog/ }));
   assert.equal(await count(), "0 ausgewählt");

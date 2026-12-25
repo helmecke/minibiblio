@@ -231,7 +231,7 @@ try {
   await page.getByText("Anna Beispiel · Ausgeliehen ·", { exact: false }).waitFor();
   await page.getByRole("button", { name: "Zurück zu Ausleihen" }).click();
   assert.equal((await row("Zwischen den Zeilen").locator(".status").innerText()).trim(), "Ausgeliehen");
-  // Extending in the row: the overdue loan leaves the top for its new place.
+  // Extending in the row: new date and state; it is still due first, so the order stays.
   await page.reload();
   await page.locator("tbody tr").first().waitFor();
   await nav("Ausleihen");

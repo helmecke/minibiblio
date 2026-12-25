@@ -183,6 +183,17 @@ async function borrowerField() {
   await dialog.waitFor({ state: "hidden" });
   await openCheckout();
 
+  // Nor after Cancel or the close button.
+  for (const button of [page.locator(".dialog-actions .secondary"), page.getByRole("button", { name: "Dialog schließen" })]) {
+    await type("anna");
+    await press("Enter");
+    await options.first().waitFor({ state: "hidden" });
+    assert.equal(await field.inputValue(), "Anna Beispiel · p1");
+    await button.click();
+    await dialog.waitFor({ state: "hidden" });
+    await openCheckout();
+  }
+
   // Lending without a pointer.
   await type("toni");
   await options.first().waitFor();
@@ -190,6 +201,9 @@ async function borrowerField() {
   await confirm.press("Enter");
   await dialog.waitFor({ state: "hidden" });
   assert.equal(storedLoans("MB-00127").at(-1).patron_id, namesakes.find(person => shown[1].includes(person.membershipId)).id);
+  // Nor for the next medium after a completed lending.
+  await openItem("Das Haus am Meer");
+  await openCheckout();
   await close();
   console.log("Loans UI: borrower chosen by typing passed");
 }
@@ -531,6 +545,18 @@ async function loansList() {
   await row(before[0]).waitFor();
   assert.deepEqual(await titles(), before, "Undo brings the row back to its place");
   assert.equal(openCount(), 5);
+
+  // A held Enter on a row returns once: its repeats neither return the next loan nor undo.
+  await page.getByRole("button", { name: `Rückgabe: ${before[0]}` }).focus();
+  await page.keyboard.down("Enter");
+  await page.locator(".return-notice").getByRole("button", { name: "Rückgängig" }).and(page.locator(":focus")).waitFor();
+  await page.waitForTimeout(700);
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.waitForTimeout(300);
+  assert.equal(openCount(), 4);
+  assert.deepEqual(await titles(), before.slice(1));
   await close();
 
   // A long list: keyboard Return, Back, scroll position and the shortcut.
