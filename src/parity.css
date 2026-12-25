@@ -17,6 +17,9 @@
 .parity-actions button:last-child:hover:not(:disabled), .parity-toolbar > button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 .parity-toolbar, .parity-actions { display: flex; align-items: end; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
 .parity-actions { justify-content: flex-end; margin: 18px 0 0; }
+/* Backup and restore are not the save of this screen, and restore must not invite. */
+.parity .parity-actions.plain button:last-child { background: var(--surface); color: var(--text); border-color: var(--control-border); }
+.parity .parity-actions.plain button:last-child:hover:not(:disabled) { background: var(--hover); }
 .parity-toolbar h2 { margin: 0; }
 .parity-toolbar label { width: min(22rem, 100%); }
 .parity-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 24px 0; }
@@ -26,17 +29,18 @@
 .parity input, .parity select, .parity textarea { display: block; width: 100%; margin-top: 6px; padding: 7px 10px; font-weight: 400; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
 .parity input[type="checkbox"] { display: inline; width: 16px; height: 16px; margin: 0 8px 0 0; vertical-align: text-bottom; }
 .parity-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin-top: 16px; }
-.parity-form { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 20px; }
-.parity-panel > .parity-form:first-child, .reading > .parity-form:first-child { margin-top: 0; border-top: 0; padding-top: 0; }
+.parity-form { margin-top: 32px; }
+.parity-panel > .parity-form:first-child { margin-top: 0; }
+.parity .reading + h2, .parity .reading + .parity-table { margin-top: 24px; }
 /* Forms stop at a reading width; tables beside them keep the whole panel. */
 .parity-panel form { max-width: 46rem; }
 .parity fieldset { border: 1px solid var(--border); border-radius: var(--radius); margin: 18px 0 0; padding: 14px; min-width: 0; }
 .parity legend { font-weight: 600; padding: 0 6px; }
 
-.parity-table { overflow-x: auto; margin-top: 16px; }
+.parity-table { position: relative; overflow-x: auto; margin-top: 16px; }
 .parity table { width: 100%; border-collapse: collapse; text-align: left; }
 .parity th { color: var(--muted); text-transform: uppercase; border-top: 0; }
-.parity th, .parity td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.parity th, .parity td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: baseline; }
 .parity td { border-top: 0; white-space: normal; }
 .parity th:first-child, .parity td:first-child { padding-left: 0; }
 .parity td:last-child { padding-right: 0; padding-left: 12px; }
@@ -50,8 +54,8 @@
 .copy-line > .parity-grid { flex: 1; margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .parity ul.copy-results { list-style: none; padding: 0; margin: 8px 0; }
 .copy-results li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0; }
-.parity dl.totals { display: grid; grid-template-columns: max-content max-content; gap: 6px 24px; margin: 14px 0 0; }
-.parity dl.totals dt { color: var(--muted); }
+.parity dl.totals { display: grid; grid-template-columns: max-content max-content; gap: 6px 0; margin: 14px 0 0; }
+.parity dl.totals dt { color: var(--muted); padding-right: 24px; }
 .parity dl.totals dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .parity dl.totals .balance { font-weight: 700; color: var(--text); border-top: 1px solid var(--border); padding-top: 6px; }
 

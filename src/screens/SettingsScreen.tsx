@@ -43,7 +43,7 @@ export default function SettingsScreen({ api, language }: { api: ParityApi; lang
       </div>
       {nextId && <p role="status">{t("nextCatalogId")}: <strong>{nextId}</strong></p>}
       <hr />
-      <div className="parity-actions">
+      <div className="parity-actions plain">
         <button type="button" disabled={status.busy} onClick={backup}>{t("backup")}</button>
         <button type="button" disabled={status.busy} onClick={restore}>{t("restore")}</button>
       </div>

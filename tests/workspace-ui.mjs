@@ -170,6 +170,7 @@ async function fits(label) {
     return found.map(element => element.outerHTML.slice(0, 80));
   });
   assert.deepEqual(outside, [], label);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${label}: the page does not scroll sideways`);
 }
 
 /** Every item page and form stops at the reading width, every list and table spans the workspace. */
