@@ -8,7 +8,7 @@ import type { Book, Patron, LibraryApi } from "./api";
 import { browserApi } from "./browser-api";
 import { translate, type Language, type MessageKey } from "./i18n";
 import { errorMessage } from "./validation";
-import { defaultLoanPeriods, type CatalogStatus } from "./domain";
+import { defaultLoanPeriods, localDate, type CatalogStatus } from "./domain";
 import type { ParityApi } from "./api";
 import CatalogEditor from "./screens/CatalogEditor";
 import CsvImport from "./screens/CsvImport";
@@ -80,6 +80,11 @@ function App() {
       }).catch(() => setError("loadFailed"));
     }
   }
+  // Loans may have become overdue since the last load.
+  function showOnLoan() {
+    setMediaView("on-loan");
+    void api.listBooks().then(setBooks).catch(() => setError("loadFailed"));
+  }
   function closeDialog() { setAction(null); setError(null); }
   async function save() {
     if (!book || !action) return;
@@ -148,7 +153,7 @@ function App() {
         {view === "manage" ? (!tool ? <div className="management-overview">{(["reports", "csv", "settings", "migration"] as Tool[]).map(item => <button key={item} onClick={() => setTool(item)}>{t(toolLabels[item])}</button>)}</div> : tool === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={() => { void api.listBooks().then(setBooks); void api.listPatrons().then(setPatrons); }} /> : <p>{t("migrationDesktopOnly")}</p>) : parityApi ? tool === "reports" ? <Reports api={parityApi} language={language}/> : tool === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language}/> : <p>{t("managementDesktopOnly")}</p>) : view === "patrons" ? (parityApi ? <Patrons api={parityApi} language={language}/> : <p>{t("patronsDesktopOnly")}</p>) : catalogEditor && parityApi ? <CatalogEditor key={catalogEditor} api={parityApi} language={language} itemId={catalogEditor} onClose={() => setCatalogEditor(null)} onChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
           <button className="back" onClick={() => setSelected(null)}><ArrowLeft size={16}/> {t("backTo")} {t(onLoan ? "loans" : "catalog")}</button>
           <div className="detail-head"><div><div className="eyebrow">{t("itemEyebrow")} · {book.catalogId ?? book.id}</div><h1>{book.title}</h1><p className="subtitle">{t("by")} {book.author}</p></div><div>{!onLoan && parityApi && <><button className="secondary" onClick={() => setCatalogEditor(book.id)}>{t("edit")}</button> <button className="secondary" onClick={() => void deleteCatalog(book.id)}>{t("remove")}</button> </>}{book.patron && <button className="secondary" disabled={busy} onClick={extend}>{t("extendLoan")}</button>} <button ref={actionButton} className="primary" disabled={!book.patron && !!book.status && book.status !== "available"} onClick={beginAction}>{t(book.patron ? "returnItem" : "checkOutItem")} <ArrowRight size={16}/></button></div></div>
-          <div className="detail-grid"><div className={`cover large ${book.color}`}><BookOpen size={28}/><strong>{book.title}</strong><span>{book.author}</span></div><div className="detail-body"><div className="panel"><div className="panel-title"><h2>{t("aboutItem")}</h2><Status book={book} language={language}/></div><p>{book.description}</p><div className="facts"><div><span>{t("detailAuthor")}</span><strong>{book.author}</strong></div><div><span>{t("category")}</span><strong>{book.category}</strong></div><div><span>{t("publicationYear")}</span><strong>{book.year}</strong></div><div><span>ISBN</span><strong>{book.isbn}</strong></div></div></div><div className="panel"><h2>{t("loan")}</h2><p>{book.patron ? <>{t("onLoanTo")} <strong>{book.patron}</strong>.</> : book.status && book.status !== "available" ? t("itemNotAvailable") : t("readyForCheckout")}</p><h2>{t("history")}</h2>{book.history.length ? book.history.map((loan, index) => <p key={`${loan.checkoutAt}-${index}`}>{loan.patron} · {t(loan.status === "lost" ? "lost" : loan.status === "overdue" ? "overdue" : loan.returnedAt ? "returned" : "onLoan")} · {loan.checkoutAt.slice(0, 10)}{loan.dueDate && ` · ${t("due")}: ${loan.dueDate.slice(0, 10)}`}{loan.returnedAt && ` – ${loan.returnedAt.slice(0, 10)}`}</p>) : <p>{t("noHistory")}</p>}</div></div></div>
+          <div className="detail-grid"><div className={`cover large ${book.color}`}><BookOpen size={28}/><strong>{book.title}</strong><span>{book.author}</span></div><div className="detail-body"><div className="panel"><div className="panel-title"><h2>{t("aboutItem")}</h2><Status book={book} language={language}/></div><p>{book.description}</p><div className="facts"><div><span>{t("detailAuthor")}</span><strong>{book.author}</strong></div><div><span>{t("category")}</span><strong>{book.category}</strong></div><div><span>{t("publicationYear")}</span><strong>{book.year}</strong></div><div><span>ISBN</span><strong>{book.isbn}</strong></div></div></div><div className="panel"><h2>{t("loan")}</h2><p>{book.patron ? <>{t("onLoanTo")} <strong>{book.patron}</strong>.</> : book.status && book.status !== "available" ? t("itemNotAvailable") : t("readyForCheckout")}</p><h2>{t("history")}</h2>{book.history.length ? book.history.map((loan, index) => <p key={`${loan.checkoutAt}-${index}`}>{loan.patron} · {t(loan.status === "lost" ? "lost" : loan.status === "overdue" ? "overdue" : loan.returnedAt ? "returned" : "onLoan")} · {loan.checkoutAt.slice(0, 10)}{loan.dueDate && ` · ${t("due")}: ${localDate(loan.dueDate)}`}{loan.returnedAt && ` – ${loan.returnedAt.slice(0, 10)}`}</p>) : <p>{t("noHistory")}</p>}</div></div></div>
         </section> : <section>
           <div className="catalog-panel">
             <div className="catalog-top">
@@ -159,7 +164,7 @@ function App() {
               {!onLoan && parityApi && <button className="primary" onClick={() => setCatalogEditor("new")}>{t("add")}</button>}
               <div className="media-filters" role="group" aria-label={t("mediaView")}>
                 <button className="secondary" aria-pressed={!onLoan} onClick={() => setMediaView("all")}>{t("allMedia")}</button>
-                <button className="secondary" aria-pressed={onLoan} onClick={() => setMediaView("on-loan")}>{t("onLoan")}</button>
+                <button className="secondary" aria-pressed={onLoan} onClick={showOnLoan}>{t("onLoan")}</button>
               </div>
               <label className="availability-filter">
                 <input type="checkbox" checked={onlyAvailable} onChange={event => setOnlyAvailable(event.target.checked)} />
@@ -171,7 +176,7 @@ function App() {
                 <input value={query} onChange={event => setQuery(event.target.value)} placeholder={t("searchPlaceholder")} />
               </label>
             </div>
-            <div className="table-wrap"><table><thead><tr><th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t(onLoan ? "borrowerColumn" : "itemNumberColumn")}</th><th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><button className="book-link" onClick={() => {setSelected(item.id); setNotice("");}}><div className={`cover small ${item.color}`}><BookOpen size={16}/></div><span><strong style={onLoan ? undefined : { whiteSpace: "pre" }}>{onLoan ? item.title : wrapTitle(item.title)}</strong><small>{item.author} · {item.year}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{onLoan ? item.patron : item.catalogId ?? item.id}</td><td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => {setSelected(item.id); setNotice("");}}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("noMatchingItems")}</div>}</div>
+            <div className="table-wrap"><table><thead><tr><th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t(onLoan ? "borrowerColumn" : "itemNumberColumn")}</th><th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><button className="book-link" onClick={() => {setSelected(item.id); setNotice("");}}><div className={`cover small ${item.color}`}><BookOpen size={16}/></div><span><strong style={onLoan ? undefined : { whiteSpace: "pre" }}>{onLoan ? item.title : wrapTitle(item.title)}</strong><small>{item.author} · {item.year}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language} overdue={onLoan && item.history.some(loan => loan.status === "overdue")}/></td><td className="muted">{onLoan ? item.patron : item.catalogId ?? item.id}</td><td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => {setSelected(item.id); setNotice("");}}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("noMatchingItems")}</div>}</div>
           </div>
         </section>}
       </main><footer>MiniBiblio <span>{t("footer")}</span></footer>
@@ -197,10 +202,10 @@ function mediaStatus(book: Book): CatalogStatus {
   return book.status ?? (book.patron ? "borrowed" : "available");
 }
 
-function Status({book, language}: {book: Book; language: Language}) {
+function Status({book, language, overdue}: {book: Book; language: Language; overdue?: boolean}) {
   const status = mediaStatus(book);
   // A borrowed item reads "On loan" here, while forms call the status value "Borrowed".
-  return <span className={`status ${status !== "available" ? "on-loan" : ""}`}><span/> {translate(language, status === "borrowed" ? "onLoan" : status)}</span>;
+  return <span className={`status ${status !== "available" ? "on-loan" : ""}`}><span/> {translate(language, overdue ? "overdue" : status === "borrowed" ? "onLoan" : status)}</span>;
 }
 
 createRoot(document.getElementById("root")!).render(<App/>);
