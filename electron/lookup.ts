@@ -140,10 +140,10 @@ function trimPunctuation(text: string): string {
 }
 /**
  * The title with the number and name of a volume. Subtitles (245 $b) are left out, and so is a statement of
- * responsibility, which some records put behind " / " inside a part.
+ * responsibility, which some records put behind " / " inside the number or name of a volume. In $a it is the title's own.
  */
 function marcTitle(record: MarcRecord): string {
-  const parts = fields(record, "245")[0]?.subfields.filter(([code]) => code === "a" || code === "n" || code === "p").map(([, part]) => trimPunctuation(clean(part).split(" / ")[0])).filter(Boolean) ?? [];
+  const parts = fields(record, "245")[0]?.subfields.filter(([code]) => code === "a" || code === "n" || code === "p").map(([code, part]) => trimPunctuation(code === "a" ? clean(part) : clean(part).split(" / ")[0])).filter(Boolean) ?? [];
   return parts.length > 1 ? parts.map(part => part.replace(/\.$/, "")).join(". ") : parts[0] ?? "";
 }
 function marcDetails(record: MarcRecord): LookupDetails {

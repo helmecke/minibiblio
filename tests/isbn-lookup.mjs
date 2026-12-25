@@ -125,9 +125,13 @@ test("a volume is titled with its number and name, and several titles are flagge
   assert.equal(result.incomplete, false);
 });
 
-test("a statement of responsibility inside a title part is left out", async () => {
+test("a statement of responsibility inside a volume part is left out, and a slash in the title stays", async () => {
   const result = await lookup().find("9783833936340");
   assert.equal(result.details.title, "Gregs Tagebuch. 3. Jetzt reicht's!");
+  for (const title of ["AC / DC", "Er / Sie"]) {
+    const answer = marc("9783000002007", field("245", { a: title }));
+    assert.equal((await lookup(url => sources.national(url) ? new Response(answer) : undefined).find("9783000002007")).details.title, title);
+  }
 });
 
 test("a record of the National Library with another ISBN is ignored", async () => {

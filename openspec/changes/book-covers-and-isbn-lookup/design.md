@@ -48,7 +48,7 @@ A `webRequest.onBeforeRequest` filter on that session cancels every address that
 Both catalogues are asked in parallel. For Open Library, `data` and `details` are requested together.
 
 - **DNB fields:** title from MARC 245 `$a` with `$n` and `$p` for volumes, author from 100 `$a` (otherwise 700 with the author role), publisher from 264 `$b` (260 in older records), year from 264 or 260 `$c`, language from 041 `$a`, otherwise field 008.
-- **Subtitles:** 245 `$b` is dropped. There is no field for it, and it is often only "Roman". Some records put a statement of responsibility behind " / " inside another part, which is cut off too.
+- **Subtitles:** 245 `$b` is dropped. There is no field for it, and it is often only "Roman". Some records put a statement of responsibility behind " / " inside `$n` or `$p`, which is cut off there; in `$a` a " / " belongs to the title, as in "AC / DC".
 - **Normalisation:** non-sorting marks are removed, text is normalised to NFC, "Last, First" becomes "First Last", and a year is the first four-digit number. Languages use the stored English names ("German", "English"), others through `Intl.DisplayNames`. Values longer than the catalog limits are cut.
 - **Several records:** only records whose 020 `$a` holds the ISBN count. The first is used; if their titles differ, the result carries a flag for the message.
 
