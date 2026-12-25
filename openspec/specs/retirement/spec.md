@@ -52,7 +52,7 @@ Changing the search or the availability filter SHALL keep the selection. The app
 
 #### Scenario: Switch view
 - **GIVEN** selected copies
-- **WHEN** a staff member switches to the media on loan and back
+- **WHEN** a staff member switches to Loans or the retired view and back to all media
 - **THEN** no copy is selected
 
 ### Requirement: Staff can retire copies

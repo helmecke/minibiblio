@@ -112,7 +112,7 @@ The application SHALL move to the catalog search field and select its text when 
 - **THEN** the input is discarded and the catalog search field is focused
 
 #### Scenario: Unsaved lending input
-- **GIVEN** a typed return note on an item page, or media or a note collected on a person page
+- **GIVEN** a typed return note on an item page, or media collected on a person page whose person may borrow
 - **WHEN** a staff member presses Ctrl+F
 - **THEN** the application asks whether to discard the input
 
