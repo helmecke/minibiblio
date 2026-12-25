@@ -22,14 +22,16 @@ export default function Acquisitions({ library, language }: { library: DesktopLi
   };
   useLoaded(library, load, setData, status.setError);
   const act: SectionProps["act"] = work => status.run(async () => { await work(); setData(await load(library)); });
-  const Section = sections.find(([key]) => key === section)![1];
   return <Screen language={language} status={status}>
     {data && <div className="parity-stack">
       <div className="parity-tabs" role="group" aria-label={t("acquisitionSections")}>
         {sections.map(([key]) => <button type="button" key={key} aria-pressed={section === key} onClick={() => { status.setError(null); setSection(key); }}>{t(key)}</button>)}
       </div>
       {data.overview.balance < 0 && <div className="parity-message budget-warning" role="status">{t("negativeBalance")}: {formatAmount(data.overview.balance, language)}</div>}
-      <Section api={library.acquisitions} books={data.books} overview={data.overview} language={language} status={status} act={act}/>
+      {/* Hidden rather than unmounted: unsaved input stays, and all sections read the same records. */}
+      {sections.map(([key, Section]) => <div key={key} className="parity-stack" hidden={section !== key}>
+        <Section api={library.acquisitions} books={data.books} overview={data.overview} language={language} status={status} act={act}/>
+      </div>)}
     </div>}
   </Screen>;
 }

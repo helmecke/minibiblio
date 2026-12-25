@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { translate, type MessageKey } from "../../i18n";
 import type { SectionProps } from "./section";
 
@@ -9,12 +9,14 @@ export default function Closing({ api, overview, language, status, act }: Sectio
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const { closableYear, reopenableYear } = overview;
   const save = () => void status.run(async () => { if (await api.exportSummary(Number(year), language)) status.setNotice("saved"); });
-  const close = (closing: number) => { if (window.confirm(inYear("confirmCloseYear", closing))) void act(() => api.closeYear(closing)); };
-  const reopen = (reopening: number) => { if (window.confirm(inYear("confirmReopenYear", reopening))) void act(() => api.reopenYear(reopening)); };
+  const state = useRef<HTMLParagraphElement>(null);
+  const change = (work: () => Promise<void>) => void act(work).then(() => state.current?.focus());
+  const close = (closing: number) => { if (window.confirm(inYear("confirmCloseYear", closing))) change(() => api.closeYear(closing)); };
+  const reopen = (reopening: number) => { if (window.confirm(inYear("confirmReopenYear", reopening))) change(() => api.reopenYear(reopening)); };
   return <>
     <section className="parity-panel" aria-labelledby="closing-title">
       <h2 id="closing-title">{t("yearClosing")}</h2>
-      <p>{reopenableYear === null ? t("nothingClosed") : inYear("closedThrough", reopenableYear)}</p>
+      <p ref={state} tabIndex={-1}>{reopenableYear === null ? t("nothingClosed") : inYear("closedThrough", reopenableYear)}</p>
       {closableYear === null && <p>{t("nothingToClose")}</p>}
       <div className="parity-actions">
         {reopenableYear !== null && <button type="button" disabled={status.busy} onClick={() => reopen(reopenableYear)}>{inYear("reopenYear", reopenableYear)}</button>}

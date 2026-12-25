@@ -48,7 +48,7 @@ export default function Budget({ api, overview, language, status, act }: Section
         <div className="parity-actions"><button type="button" onClick={() => setDraft(null)}>{t("cancel")}</button><button disabled={status.busy}>{t("save")}</button></div>
       </form>}
       <div className="parity-table"><table aria-labelledby="money-title">
-        <thead><tr><th>{t("date")}</th><th>{t("moneyKind")}</th><th>{t("amount")}</th><th>{t("donor")}</th><th>{t("note")}</th><th><span className="sr-only">{t("actions")}</span></th></tr></thead>
+        <thead><tr><th>{t("date")}</th><th>{t("moneyKind")}</th><th>{t("amount")}</th><th>{t("donorColumn")}</th><th>{t("note")}</th><th><span className="sr-only">{t("actions")}</span></th></tr></thead>
         <tbody>{overview.money.map(entry => <tr key={entry.id}>
           <td>{entry.date}{!entry.counted && <small>{t("notCounted")}</small>}{entry.locked && <small>{t("locked")}</small>}</td><td>{t(kindKeys[entry.kind])}</td><td>{money(entry.amount)}</td><td>{entry.donor}</td><td>{entry.note}</td>
           <td><button type="button" disabled={entry.locked} onClick={() => open(entry)}>{t("edit")}</button> <button type="button" disabled={entry.locked} onClick={() => remove(entry)}>{t("remove")}</button></td>

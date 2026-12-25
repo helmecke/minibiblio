@@ -24,7 +24,7 @@ export default function Invoices(props: SectionProps) {
     event.preventDefault();
     const amount = (text: string) => { const cents = parseAmount(text); return cents === null || cents < 0 ? null : cents; };
     const shipping = amount(current.shipping), prices = current.lines.map(line => amount(line.price));
-    if (shipping === null || prices.includes(null)) { status.setError("errorAmount"); return; }
+    if (shipping === null || prices.includes(null)) { status.setError("errorPrice"); return; }
     const lines: LineInput[] = current.lines.map((line, index) => "itemId" in line ? { itemId: line.itemId, price: prices[index]! } : { copy: line.copy, price: prices[index]! });
     void act(async () => {
       setOpenId(await api.saveInvoice({ id: current.id, supplier: current.supplier, date: current.date, shipping, note: current.note, lines }));
