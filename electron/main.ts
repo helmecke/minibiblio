@@ -9,7 +9,7 @@ import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
 import { isLoanDays, LibraryError } from "../src/domain";
 import type { Catalog, Patron, Settings, ReportRequest } from "../src/domain";
-import { MAX_COPIES, type InvoiceInput, type MoneyInput } from "../src/acquisitions";
+import { MAX_COPIES, type DonationChange, type DonationInput, type InvoiceInput, type MoneyInput } from "../src/acquisitions";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "minibiblio", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.setName("MiniBiblio");
@@ -183,6 +183,16 @@ else {
       return acquisitions.saveInvoice(invoice as unknown as InvoiceInput);
     });
     register("acquisitions:deleteInvoice", 1, value => { id(value); return acquisitions.deleteInvoice(value); });
+    register("acquisitions:addDonations", 1, donations => {
+      object(donations, ["date", "donor", "items"]); stringFields(donations, ["date", "donor"]); list(donations.items);
+      for (const item of donations.items) { object(item, ["itemId", "copy"]); copyReference(item); }
+      return acquisitions.addDonations(donations as unknown as DonationInput);
+    });
+    register("acquisitions:updateDonation", 1, donation => {
+      object(donation, ["itemId", "date", "donor"]); stringFields(donation, ["itemId", "date", "donor"]); id(donation.itemId);
+      return acquisitions.updateDonation(donation as unknown as DonationChange);
+    });
+    register("acquisitions:removeDonation", 1, value => { id(value); return acquisitions.removeDonation(value); });
     register("acquisitions:saveMoney", 1, entry => {
       object(entry, ["id", "kind", "date", "amount", "donor", "note"]); stringFields(entry, ["id", "kind", "date", "donor", "note"], ["id"]); if (entry.id !== undefined) id(entry.id);
       cents(entry.amount);

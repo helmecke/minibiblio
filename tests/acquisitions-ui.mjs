@@ -162,10 +162,51 @@ async function invoices() {
 }
 const today = () => page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
 
+/** Donated media with and without a donor name. */
+async function donations() {
+  await acquisitions();
+  await section("Gespendete Medien").click();
+  const list = panel("Gespendete Medien");
+  const form = panel("Spende erfassen");
+  await section("Budget").click();
+  const before = await balance();
+  await section("Gespendete Medien").click();
+  await button(list, "Spende erfassen").click();
+  await field(form, "Spendendatum").fill(`${thisYear}-02-02`);
+  await pick(form, "Zwischen den Zeilen", "Zwischen den Zeilen");
+  await button(form, "Speichern").click();
+  await form.waitFor({ state: "hidden" });
+  await button(list, "Spende erfassen").click();
+  await field(form, "Spendendatum").fill(`${thisYear}-02-03`);
+  await field(form, "Spender/in (optional)").fill("Fiktiver Spender");
+  await button(form, "Neues Medium").click();
+  await field(form.getByRole("group", { name: "Medium 1" }), "Titel").fill("Geschenktes Buch");
+  await button(form, "Speichern").click();
+  await form.waitFor({ state: "hidden" });
+  assert.equal(await list.locator("tbody tr").count(), 2);
+  await openRecord("Zwischen den Zeilen");
+  assert.equal(await origin(), `Spende vom ${thisYear}-02-02`);
+  await openRecord("Geschenktes Buch");
+  assert.equal(await origin(), `Spende vom ${thisYear}-02-03 von Fiktiver Spender`);
+  await acquisitions();
+  await section("Budget").click();
+  assert.equal(await balance(), before);
+  await section("Gespendete Medien").click();
+  await button(list.locator("tbody tr", { hasText: "Zwischen den Zeilen" }), "Bearbeiten").click();
+  const change = ui.getByRole("region", { name: /^Spende bearbeiten/ });
+  await field(change, "Spender/in (optional)").fill("Fiktive Leserin");
+  await button(change, "Speichern").click();
+  await list.getByText("Fiktive Leserin").waitFor();
+  await button(list.locator("tbody tr", { hasText: "Zwischen den Zeilen" }), "Löschen").click();
+  await list.getByText("Fiktive Leserin").waitFor({ state: "hidden" });
+  assert.equal((await book("Zwischen den Zeilen")).origin, undefined);
+}
+
 try {
   await connect();
   await budget();
   await invoices();
+  await donations();
   console.log("Acquisitions UI passed");
   console.log("Disposable profile:", dir);
   console.log("Screenshots:", screenshots);

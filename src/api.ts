@@ -1,5 +1,5 @@
 import type { Catalog, CatalogStatus, CsvPreview, CsvResult, DuplicateHandling, ImportSummary, LoanStatus, Patron as PatronRecord, Report, ReportRequest, Settings } from "./domain";
-import type { InvoiceInput, MoneyInput, Origin, Overview } from "./acquisitions";
+import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview } from "./acquisitions";
 
 export type Patron = { id: string; name: string };
 export type Loan = { patron: string; checkoutAt: string; returnedAt: string | null; dueDate?: string; status?: LoanStatus };
@@ -30,6 +30,9 @@ export interface AcquisitionsBridge {
   overview(): Promise<Overview>;
   saveInvoice(invoice: InvoiceInput): Promise<string>;
   deleteInvoice(id: string): Promise<void>;
+  addDonations(donations: DonationInput): Promise<void>;
+  updateDonation(donation: DonationChange): Promise<void>;
+  removeDonation(itemId: string): Promise<void>;
   saveMoney(entry: MoneyInput): Promise<void>;
   deleteMoney(id: string): Promise<void>;
 }

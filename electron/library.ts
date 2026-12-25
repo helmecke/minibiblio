@@ -32,7 +32,11 @@ export class Library {
   }
   private origins(): Map<string, Origin> {
     const purchases = this.db.prepare("SELECT l.catalog_item_id AS itemId, i.supplier, i.invoice_date AS date, l.price_cents AS price FROM acq_invoice_items l JOIN acq_invoices i ON i.id=l.invoice_id").all() as unknown as { itemId: string; supplier: string; date: string; price: number }[];
-    return new Map(purchases.map(({ itemId, ...purchase }) => [itemId, { type: "purchase", ...purchase }]));
+    const donations = this.db.prepare("SELECT catalog_item_id AS itemId, donated_on AS date, donor FROM acq_donations").all() as unknown as { itemId: string; date: string; donor: string }[];
+    return new Map<string, Origin>([
+      ...purchases.map(({ itemId, ...purchase }) => [itemId, { type: "purchase", ...purchase }] as const),
+      ...donations.map(({ itemId, ...donation }) => [itemId, { type: "donation", ...donation }] as const)
+    ]);
   }
   /** Checkout choices: only active patrons may borrow. */
   listBorrowers(): Borrower[] {
@@ -101,6 +105,7 @@ export class Library {
     this.records.transaction(() => {
       if (this.db.prepare("SELECT 1 FROM acq_invoice_items WHERE catalog_item_id=?").get(id)) throw new LibraryError("ERR_ACQUIRED", "Cannot delete catalog item on an invoice");
       if (this.records.hasLoans("catalog_item_id", id)) throw new LibraryError("ERR_HISTORY", "Cannot delete catalog item with loan history");
+      this.db.prepare("DELETE FROM acq_donations WHERE catalog_item_id=?").run(id);
       this.records.removeCatalogItem(id);
     });
   }

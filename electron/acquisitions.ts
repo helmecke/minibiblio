@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { budget, isCounted, isRecordDate, MAX_CENTS, MAX_COPIES, moneyKinds } from "../src/acquisitions";
-import type { Invoice, InvoiceInput, InvoiceLine, MoneyEntry, MoneyInput, NewCopy, Overview } from "../src/acquisitions";
+import type { Donation, DonationChange, DonationInput, Invoice, InvoiceInput, InvoiceLine, MoneyEntry, MoneyInput, NewCopy, Overview } from "../src/acquisitions";
 import { LibraryError } from "../src/domain";
 import type { Library } from "./library";
 import { now as timestamp, oneOf, Records } from "./records";
@@ -33,7 +33,44 @@ export class Acquisitions {
   overview(): Overview {
     const money = this.money(), openingDate = money.find(entry => entry.kind === "opening")?.date;
     const invoices: Invoice[] = this.invoices().map(invoice => ({ ...invoice, counted: isCounted(invoice.date, openingDate) }));
-    return { ...budget(money, invoices), money: money.map(entry => ({ ...entry, counted: entry.kind === "opening" || isCounted(entry.date, openingDate) })), invoices };
+    return { ...budget(money, invoices), money: money.map(entry => ({ ...entry, counted: entry.kind === "opening" || isCounted(entry.date, openingDate) })), invoices, donations: this.donations() };
+  }
+  private donations(): Donation[] {
+    return this.db.prepare("SELECT d.catalog_item_id AS itemId, c.catalog_id AS catalogId, c.title, d.donated_on AS date, d.donor FROM acq_donations d JOIN parity_catalog_items c ON c.id=d.catalog_item_id ORDER BY d.donated_on DESC, d.rowid DESC").all() as unknown as Donation[];
+  }
+  private donationDate(itemId: string): string {
+    const row = this.db.prepare("SELECT donated_on AS date FROM acq_donations WHERE catalog_item_id=?").get(itemId) as { date: string } | undefined;
+    if (!row) throw new LibraryError("ERR_NOT_FOUND");
+    return row.date;
+  }
+
+  /** Records new or existing copies as donated, all of them or none. */
+  addDonations(input: DonationInput, now = new Date()): void {
+    limited(input.donor, "donor", 255);
+    if (!input.items.length || input.items.length > MAX_COPIES) throw invalid("items");
+    recordDate(input.date, now);
+    this.records.transaction(() => {
+      const insert = this.db.prepare("INSERT INTO acq_donations VALUES (?, ?, ?)");
+      for (const item of input.items) {
+        // A copy named twice already has this donation as its origin the second time.
+        if ("itemId" in item) this.requireEligible(item.itemId);
+        insert.run("itemId" in item ? item.itemId : this.addCopy(item.copy), input.date, input.donor.trim());
+      }
+    });
+  }
+  updateDonation(input: DonationChange, now = new Date()): void {
+    limited(input.donor, "donor", 255);
+    recordDate(input.date, now);
+    this.records.transaction(() => {
+      this.donationDate(input.itemId);
+      this.db.prepare("UPDATE acq_donations SET donated_on=?, donor=? WHERE catalog_item_id=?").run(input.date, input.donor.trim(), input.itemId);
+    });
+  }
+  removeDonation(itemId: string): void {
+    this.records.transaction(() => {
+      this.donationDate(itemId);
+      this.db.prepare("DELETE FROM acq_donations WHERE catalog_item_id=?").run(itemId);
+    });
   }
   private invoices(): Omit<Invoice, "counted">[] {
     const invoices = this.db.prepare("SELECT id, supplier, invoice_date AS date, shipping_cents AS shipping, note FROM acq_invoices ORDER BY invoice_date DESC, created_at DESC, id").all() as unknown as Omit<Invoice, "counted" | "total" | "lines">[];

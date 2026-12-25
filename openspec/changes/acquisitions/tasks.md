@@ -34,7 +34,7 @@ Acceptance criteria and their proof. "Rules" is `tests/acquisition-rules.mjs` (h
 
 ## 4. Donated media
 
-- [ ] 4.1 (AC2) Add donation records for new and existing copies, their list and form, and the donation origin on the catalog record. Verify with rules that a retired copy (seeded) or one with an origin is refused, the date range holds, origins stay exclusive, the balance is unchanged, records can be changed and removed and a deletable copy takes its record with it, and with the UI run that recording with and without a donor name shows on the records.
+- [x] 4.1 (AC2) Add donation records for new and existing copies, their list and form, and the donation origin on the catalog record. Verify with rules that a retired copy (seeded) or one with an origin is refused, the date range holds, origins stay exclusive, the balance is unchanged, records can be changed and removed and a deletable copy takes its record with it, and with the UI run that recording with and without a donor name shows on the records.
 
 ## 5. Retirement
 

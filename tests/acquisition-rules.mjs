@@ -379,3 +379,45 @@ test("an invoice holding a retired copy can be corrected, lines removed and the 
     assert.throws(() => acquisitions.deleteInvoice(id), code("ERR_NOT_FOUND"));
   } finally { close(); }
 });
+
+const donate = (items, extra = {}) => ({ date: "2026-04-01", donor: "", items, ...extra });
+
+test("donated copies need no origin and leave the balance alone", () => {
+  const { path, library, acquisitions, first, second, close } = shelf();
+  try {
+    acquisitions.addDonations(donate([{ itemId: first }, { copy: copy("Donated new") }]), today);
+    assert.deepEqual(acquisitions.overview().donations.map(entry => [entry.title, entry.date, entry.donor]), [["Donated new", "2026-04-01", ""], ["First", "2026-04-01", ""]]);
+    assert.equal(acquisitions.overview().balance, 0);
+    assert.deepEqual(library.listBooks().find(book => book.id === first).origin, { type: "donation", date: "2026-04-01", donor: "" });
+    assert.equal(library.listBooks().find(book => book.id === second).origin, undefined);
+    const before = invoiceRows(path);
+    assert.throws(() => acquisitions.addDonations(donate([{ copy: copy("Not created") }, { itemId: first }]), today), code("ERR_ORIGIN"));
+    assert.throws(() => acquisitions.addDonations(donate([{ itemId: second }, { itemId: second }]), today), code("ERR_ORIGIN"));
+    assert.throws(() => acquisitions.saveInvoice(invoice([{ itemId: first, price: 1 }]), today), code("ERR_ORIGIN"));
+    acquisitions.saveInvoice(invoice([{ itemId: second, price: 1 }]), today);
+    assert.throws(() => acquisitions.addDonations(donate([{ itemId: second }]), today), code("ERR_ORIGIN"));
+    acquisitions.deleteInvoice(acquisitions.overview().invoices[0].id);
+    retire(path, second);
+    assert.throws(() => acquisitions.addDonations(donate([{ itemId: second }]), today), code("ERR_RETIRED"));
+    for (const date of ["1899-12-31", "2026-06-16"]) assert.throws(() => acquisitions.addDonations(donate([{ copy: copy("Not created") }], { date }), today), code("ERR_DATE"));
+    assert.throws(() => acquisitions.addDonations(donate([]), today), code("ERR_INPUT"));
+    assert.deepEqual(invoiceRows(path), before);
+  } finally { close(); }
+});
+
+test("donation records can be changed and removed, and go with a deleted copy", () => {
+  const { library, acquisitions, first, second, close } = shelf();
+  try {
+    acquisitions.addDonations(donate([{ itemId: first }, { itemId: second }]), today);
+    acquisitions.updateDonation({ itemId: first, date: "2025-12-24", donor: " Fictional Donor " }, today);
+    assert.deepEqual(library.listBooks().find(book => book.id === first).origin, { type: "donation", date: "2025-12-24", donor: "Fictional Donor" });
+    assert.throws(() => acquisitions.updateDonation({ itemId: first, date: "2026-06-16", donor: "" }, today), code("ERR_DATE"));
+    acquisitions.removeDonation(first);
+    assert.equal(library.listBooks().find(book => book.id === first).origin, undefined);
+    assert.equal(library.listCatalog().length, 2);
+    assert.throws(() => acquisitions.removeDonation(first), code("ERR_NOT_FOUND"));
+    assert.throws(() => acquisitions.updateDonation({ itemId: first, date: "2026-01-01", donor: "" }, today), code("ERR_NOT_FOUND"));
+    library.deleteCatalog(second);
+    assert.deepEqual(acquisitions.overview().donations, []);
+  } finally { close(); }
+});
