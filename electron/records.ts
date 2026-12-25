@@ -139,6 +139,10 @@ export class Records {
     if (!this.db.prepare("DELETE FROM parity_patrons WHERE id=?").run(id).changes) throw new LibraryError("ERR_NOT_FOUND", "Patron not found");
   }
 
+  loan(id: string): LoanRecord | null { return this.get<LoanRecord>("parity_loans", id); }
+  loanCount(catalogItemId: string): number {
+    return (this.db.prepare("SELECT COUNT(*) AS count FROM parity_loans WHERE catalog_item_id=?").get(catalogItemId) as { count: number }).count;
+  }
   hasLoans(column: "catalog_item_id" | "patron_id", id: string): boolean {
     return Boolean(this.db.prepare(`SELECT 1 FROM parity_loans WHERE ${column}=? LIMIT 1`).get(id));
   }
@@ -151,7 +155,7 @@ export class Records {
     validateLoan(loan); this.requireReferences(loan); this.insert("parity_loans", loanFields, loan);
   }
   updateLoan(id: string, changes: Partial<LoanRecord>): void {
-    const loan = this.get<LoanRecord>("parity_loans", id); if (!loan) throw new LibraryError("ERR_NO_LOAN", "Loan not found");
+    const loan = this.loan(id); if (!loan) throw new LibraryError("ERR_NO_LOAN", "Loan not found");
     const updated = { ...loan, ...changes, id: loan.id, created_at: loan.created_at, updated_at: now() };
     validateLoan(updated); this.requireReferences(updated); this.replace("parity_loans", loanFields, updated);
   }

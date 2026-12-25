@@ -10,11 +10,20 @@ import { now, oneOf, Records, text } from "./records";
 import type { CatalogRecord, LoanRecord, PatronRecord } from "./records";
 
 type IdConfig = Pick<Settings, "format" | "last_number" | "last_year">;
+/** What undoing a return needs: the loan and medium as they were, and what must still be true. */
+type ReturnReceipt = {
+  id: string; loanId: string; loanStatus: LoanStatus; notes: string | null; bookStatus: CatalogRecord["status"];
+  /** As the return wrote it, so that any later change to the loan is noticed. */
+  updatedAt: string;
+  loanCount: number; patronStatus: PatronRecord["status"];
+};
 
 /** Circulation, catalog, patron, settings and report rules of one open library. Every change is atomic. */
 export class Library {
   private readonly db: DatabaseSync;
   private readonly records: Records;
+  /** The latest return of each medium since the library was opened. Kept in memory only. */
+  private readonly returns = new Map<string, ReturnReceipt>();
   constructor(db: DatabaseSync) {
     this.db = db;
     this.records = new Records(db);
@@ -29,7 +38,7 @@ export class Library {
     const retirements = new Map(retired.map(({ itemId, ...retirement }) => [itemId, { ...retirement, locked: this.records.isLocked(retirement.date) }]));
     return rows.map(book => {
       const loans = (history.all(book.id) as unknown as Required<Loan>[]).map(loan => ({ ...loan, status: loanStatusAt(loan.status, loan.dueDate, now) }));
-      return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron, origin: origins.get(book.id), retirement: retirements.get(book.id) };
+      return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron, origin: origins.get(book.id), retirement: retirements.get(book.id), undoReturn: this.undoableReturn(book.id)?.id };
     });
   }
   private origins(): Map<string, Origin> {
@@ -59,14 +68,41 @@ export class Library {
       this.records.updateCatalogItem(bookId, { status: "borrowed" });
     });
   }
-  returnBook(bookId: string, notes = ""): void {
+  /** Returns the id under which `undoReturn` reverses this return. */
+  returnBook(bookId: string, notes = ""): string {
     if (typeof notes !== "string" || notes.length > 10000) throw new LibraryError("ERR_INPUT", "Invalid notes");
-    this.records.transaction(() => {
+    const receipt = this.records.transaction(() => {
       const loan = this.openLoan(bookId);
+      const bookStatus = this.records.catalogItem(bookId)!.status, patronStatus = this.records.patron(loan.patron_id)!.status;
       const returnNotes = notes ? `${loan.notes ?? ""}\nReturn note: ${notes}`.trim() : loan.notes;
       this.records.updateLoan(loan.id, { return_date: now(), status: "returned", notes: returnNotes });
       this.records.updateCatalogItem(bookId, { status: "available" });
+      return { id: randomUUID(), loanId: loan.id, loanStatus: loan.status, notes: loan.notes, bookStatus, updatedAt: this.records.loan(loan.id)!.updated_at, loanCount: this.records.loanCount(bookId), patronStatus };
     });
+    this.returns.set(bookId, receipt);
+    return receipt.id;
+  }
+  /** Reopens the returned loan as it was, unless a later change concerning lending rules that out. */
+  undoReturn(returnId: string): void {
+    const bookId = this.records.transaction(() => {
+      const bookId = [...this.returns].find(([, receipt]) => receipt.id === returnId)?.[0];
+      const receipt = bookId === undefined ? undefined : this.undoableReturn(bookId);
+      if (!bookId || !receipt) throw new LibraryError("ERR_UNDO", "The return can no longer be undone");
+      this.records.updateLoan(receipt.loanId, { return_date: null, status: receipt.loanStatus, notes: receipt.notes });
+      this.records.updateCatalogItem(bookId, { status: receipt.bookStatus });
+      return bookId;
+    });
+    this.returns.delete(bookId);
+  }
+  private undoableReturn(bookId: string): ReturnReceipt | undefined {
+    const receipt = this.returns.get(bookId);
+    if (!receipt) return;
+    const loan = this.records.loan(receipt.loanId), book = this.records.catalogItem(bookId);
+    const holds = loan?.updated_at === receipt.updatedAt
+      && book?.status === "available" && !this.records.retiredOn(bookId)
+      && !this.records.openLoans(bookId).length && this.records.loanCount(bookId) === receipt.loanCount
+      && this.records.patron(loan.patron_id)?.status === receipt.patronStatus;
+    return holds ? receipt : undefined;
   }
   extendLoan(bookId: string, now = new Date()): void {
     this.records.transaction(() => {
@@ -239,5 +275,6 @@ export class Library {
       const setting = this.db.prepare("INSERT INTO parity_settings(key,value,updated_at) VALUES (?,?,?)");
       for (const row of document.data.app_settings) setting.run(row.key as string, row.value as string, row.updated_at as string);
     });
+    this.returns.clear();
   }
 }

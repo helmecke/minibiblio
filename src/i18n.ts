@@ -336,6 +336,7 @@ const messages = {
   errorUnavailable: ["Das Medium ist nicht verfügbar.", "This item is not available."],
   errorPatron: ["Die Person ist nicht aktiv oder nicht vorhanden.", "This patron is not active or no longer exists."],
   errorNoLoan: ["Für dieses Medium gibt es keine offene Ausleihe.", "This item has no open loan."],
+  errorUndo: ["Die Rückgabe von „{title}“ kann nicht mehr rückgängig gemacht werden.", "The return of “{title}” can no longer be undone."],
   errorOnLoan: ["Ein ausgeliehenes Medium muss den Status „Ausgeliehen“ behalten.", "An item on loan must keep the status “Borrowed”."],
   errorBorrowed: ["Nur eine Ausleihe kann ein Medium als ausgeliehen markieren.", "Only a checkout can mark an item as borrowed."],
   errorPeriod: ["Die Leihfrist ist ungültig. Erlaubt sind 1 bis 365 Tage.", "The loan period is invalid. Use 1 to 365 days."],

@@ -332,3 +332,149 @@ test("restore accepts a complete backup and rejects incompatible ones before cha
     assert.deepEqual(rules.listCatalog().map(entry => entry.title), ["Fictional item"]);
   } finally { close(); }
 });
+
+const loanRow = (path, loanId) => loans(path).find(row => row.id === loanId);
+/** A loan row without the one column that every write renews. */
+const unstamped = ({ updated_at, ...row }) => row;
+const offered = (rules, bookId) => rules.listBooks().find(book => book.id === bookId).undoReturn;
+/** Refused: nothing offered, the code reported, and neither loans nor media changed. */
+function assertRefused(path, rules, bookId, returnId, label) {
+  const state = () => sql(path, db => [db.prepare("SELECT * FROM parity_loans ORDER BY rowid").all(), db.prepare("SELECT * FROM parity_catalog_items ORDER BY rowid").all()]);
+  const before = state();
+  assert.equal(offered(rules, bookId), undefined, `${label}: not offered`);
+  assert.throws(() => rules.undoReturn(returnId), code("ERR_UNDO"), label);
+  assert.deepEqual(state(), before, label);
+}
+/** A second item beside the one `library()` holds. */
+function addItem(rules, title) {
+  rules.saveCatalog({ ...item, title });
+  return rules.listCatalog().find(entry => entry.title === title).id;
+}
+
+test("undo restores the returned loan and the medium exactly", () => {
+  for (const imported of [false, true]) {
+    for (const [checkoutNote, returnNote] of [["", ""], ["", "Back"], ["Out", ""], ["Out\nReturn note: earlier", "Back"]]) {
+      const { path, library: rules, close, bookId, patronId } = library();
+      try {
+        const label = `${imported ? "imported overdue" : "normal"} ${JSON.stringify([checkoutNote, returnNote])}`;
+        rules.checkout(bookId, patronId, { dueDays: 7, notes: checkoutNote });
+        if (imported) sql(path, db => db.exec("UPDATE parity_loans SET status='overdue', due_date='2026-01-15T12:00:00.000Z'"));
+        const [before] = loans(path);
+        const returnId = rules.returnBook(bookId, returnNote);
+        assert.ok(typeof returnId === "string" && returnId, label);
+        assert.equal(offered(rules, bookId), returnId, label);
+        rules.undoReturn(returnId);
+        const [after] = loans(path);
+        assert.deepEqual(unstamped(after), unstamped(before), label);
+        const [book] = rules.listBooks();
+        assert.deepEqual([book.status, book.patron, book.history.length, book.history[0].returnedAt, book.undoReturn], ["borrowed", "Fictional Patron", 1, null, undefined], label);
+        assert.equal(rules.getReport({ type: "patron", patronId }).active_loans, 1, label);
+        assert.throws(() => rules.undoReturn(returnId), code("ERR_UNDO"), `${label}: repeated`);
+        assert.deepEqual(loans(path), [after], label);
+      } finally { close(); }
+    }
+  }
+});
+
+test("an earlier return can be undone while a later one stays", () => {
+  const { path, library: rules, close, bookId: a, patronId } = library();
+  try {
+    const b = addItem(rules, "Second item");
+    rules.checkout(a, patronId);
+    rules.checkout(b, patronId);
+    const returnedA = rules.returnBook(a), returnedB = rules.returnBook(b);
+    assert.notEqual(returnedA, returnedB);
+    assert.equal(offered(rules, a), returnedA);
+    assert.equal(offered(rules, b), returnedB);
+    rules.undoReturn(returnedA);
+    assert.deepEqual(loans(path).map(row => [row.catalog_item_id, row.status]), [[a, "active"], [b, "returned"]]);
+    assert.equal(offered(rules, b), returnedB);
+  } finally { close(); }
+});
+
+test("undo is refused after a new loan, whether open or returned", () => {
+  const { path, library: rules, close, bookId, patronId } = library();
+  try {
+    rules.checkout(bookId, patronId);
+    const first = rules.returnBook(bookId);
+    rules.checkout(bookId, patronId);
+    assertRefused(path, rules, bookId, first, "lent again");
+    const second = rules.returnBook(bookId);
+    assert.equal(offered(rules, bookId), second, "the newer return is offered");
+    assert.throws(() => rules.undoReturn(first), code("ERR_UNDO"), "returned again");
+    assert.deepEqual(loans(path).map(row => row.status), ["returned", "returned"]);
+  } finally { close(); }
+});
+
+test("undo is refused while the medium or the borrower has changed, and works again once taken back", () => {
+  const { path, library: rules, acquisitions, close, bookId, patronId } = library();
+  try {
+    rules.checkout(bookId, patronId, { dueDays: 7, notes: "Out" });
+    const [open] = loans(path);
+    const returnId = rules.returnBook(bookId, "Back");
+
+    rules.saveCatalog({ ...item, id: bookId, status: "damaged" });
+    assertRefused(path, rules, bookId, returnId, "damaged");
+    rules.saveCatalog({ ...item, id: bookId });
+    assert.equal(offered(rules, bookId), returnId, "available again");
+
+    acquisitions.retire({ itemIds: [bookId], date: localDate(new Date()), reason: "lost", note: "" });
+    assertRefused(path, rules, bookId, returnId, "retired");
+    acquisitions.undoRetirement(bookId);
+    assert.equal(offered(rules, bookId), returnId, "retirement undone");
+
+    for (const status of ["inactive", "suspended"]) {
+      rules.savePatron({ ...person, id: patronId, status });
+      assertRefused(path, rules, bookId, returnId, `borrower ${status}`);
+    }
+    rules.savePatron({ ...person, id: patronId });
+    assert.equal(offered(rules, bookId), returnId, "reactivated");
+
+    rules.saveCatalog({ ...item, id: bookId, title: "Corrected title", location: "Shelf 2" });
+    assert.equal(offered(rules, bookId), returnId, "description corrected");
+    rules.undoReturn(returnId);
+    assert.deepEqual(unstamped(loanRow(path, open.id)), unstamped(open));
+    assert.equal(rules.listBooks()[0].title, "Corrected title");
+  } finally { close(); }
+});
+
+test("undo is refused after a change to the loan row", () => {
+  const { path, library: rules, close, bookId, patronId } = library();
+  try {
+    rules.checkout(bookId, patronId);
+    const returnId = rules.returnBook(bookId);
+    sql(path, db => db.exec("UPDATE parity_loans SET notes='Changed elsewhere', updated_at='2030-01-01T00:00:00.000Z'"));
+    assertRefused(path, rules, bookId, returnId, "loan changed");
+  } finally { close(); }
+});
+
+test("a refused return leaves no receipt", () => {
+  const { library: rules, close, bookId, patronId } = library();
+  try {
+    rules.checkout(bookId, patronId);
+    assert.throws(() => rules.returnBook(bookId, "x".repeat(10001)), code("ERR_INPUT"));
+    assert.equal(offered(rules, bookId), undefined);
+  } finally { close(); }
+});
+
+test("a legacy import drops the receipts and a new library has none", () => {
+  const source = library();
+  const { path, library: rules, bookId, patronId } = source;
+  let returnId;
+  try {
+    rules.checkout(bookId, patronId);
+    returnId = rules.returnBook(bookId);
+    const rows = table => sql(path, db => db.prepare(`SELECT * FROM ${table}`).all()).map(row => ({ ...row }));
+    const data = { catalog_items: rows("parity_catalog_items"), patrons: rows("parity_patrons"), loans: rows("parity_loans"), app_settings: rows("parity_settings") };
+    assert.throws(() => rules.replaceLegacy({ data: { ...data, catalog_items: [...data.catalog_items, ...data.catalog_items] } }), code("ERR_DUPLICATE"));
+    assert.equal(offered(rules, bookId), returnId, "a failed import keeps them");
+    // The same rows again: only dropping the receipt stops the undo.
+    rules.replaceLegacy({ data });
+    assertRefused(path, rules, bookId, returnId, "imported");
+    rules.checkout(bookId, patronId);
+    returnId = rules.returnBook(bookId);
+  } finally { source.close(); }
+  const reopened = openLibrary(path);
+  try { assertRefused(path, reopened.library, bookId, returnId, "reopened"); }
+  finally { reopened.close(); }
+});

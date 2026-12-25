@@ -6,7 +6,7 @@ import { translate, type Language, type MessageKey } from "./i18n";
 const errorKeys: Record<Exclude<ErrorCode, "ERR_REQUEST">, MessageKey> = {
   ERR_INPUT: "errorInput", ERR_HISTORY: "errorHistory", ERR_FORMAT: "errorFormat", ERR_CSV: "errorCsv",
   ERR_DUPLICATE: "errorDuplicate", ERR_NOT_FOUND: "errorNotFound", ERR_UNAVAILABLE: "errorUnavailable",
-  ERR_PATRON: "errorPatron", ERR_NO_LOAN: "errorNoLoan", ERR_ON_LOAN: "errorOnLoan", ERR_BORROWED: "errorBorrowed",
+  ERR_PATRON: "errorPatron", ERR_NO_LOAN: "errorNoLoan", ERR_UNDO: "errorUndo", ERR_ON_LOAN: "errorOnLoan", ERR_BORROWED: "errorBorrowed",
   ERR_PERIOD: "errorPeriod", ERR_BACKUP_TARGET: "errorBackupTarget", ERR_BACKUP_INVALID: "errorBackupInvalid",
   ERR_DATE: "errorDate", ERR_OPENING: "errorOpening", ERR_ORIGIN: "errorOrigin", ERR_RETIRED: "errorRetired", ERR_ACQUIRED: "errorAcquired", ERR_RETIRE_ON_LOAN: "errorRetireOnLoan",
   ERR_YEAR_CLOSED: "errorYearClosed", ERR_YEAR_ORDER: "errorYearOrder", ERR_OPENING_LOCKED: "errorOpeningLocked",

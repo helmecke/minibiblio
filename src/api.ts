@@ -12,6 +12,8 @@ export type Book = {
   origin?: Origin;
   /** Desktop only; present while the copy is retired. */
   retirement?: Retirement;
+  /** Present while the latest return of this medium can be undone. */
+  undoReturn?: string;
   history: Loan[];
 };
 export interface LibraryApi {
