@@ -36,7 +36,7 @@
 
 - [x] 6.1 Describe the lookup, sources, contacted hosts, what is stored, and cover rights in `README.md` and `DESKTOP.md`, and the new test commands and the test replacement in `DESKTOP.md` and `AGENTS.md`; verify that the documented commands run as written
 - [x] 6.2 Measure the library and backup size and the start of the media list with 1,000 stored covers; verify that the figures are recorded in `DESKTOP.md` and that the list opens without a noticeable delay compared with no covers
-- [ ] 6.3 Run `npm run build`, `npm test`, and all interface tests affected; verify that they pass
+- [x] 6.3 Run `npm run build`, `npm test`, and all interface tests affected; verify that they pass
 - [ ] 6.4 Check by hand in an isolated profile against the real services with one German and one English ISBN, then without a connection; record the result in the pull request
 
 ## Workflow follow-up
