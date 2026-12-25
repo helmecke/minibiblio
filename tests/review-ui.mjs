@@ -56,18 +56,16 @@ try {
     ipcMain.handle("library:listBooks", globalThis.listBooks);
   });
 
-  // A late initial load must not wipe a new item being typed.
+  // A new item loads nothing, so no late load can wipe what is being typed.
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler("parity:listCatalog");
-    // Only the first load is delayed.
-    ipcMain.handle("parity:listCatalog", () => globalThis.releaseCatalog ? [] : new Promise(resolve => { globalThis.releaseCatalog = () => resolve([]); }));
+    globalThis.catalogLoads = 0;
+    ipcMain.handle("parity:listCatalog", () => { globalThis.catalogLoads++; return []; });
   });
   await nav(/Katalog/);
   await page.getByRole("button", { name: "Hinzufügen", exact: true }).click();
   await ui.getByLabel("Titel", { exact: true }).fill("Fiktion ungespeichert");
-  await app.evaluate(() => globalThis.releaseCatalog());
-  await page.waitForTimeout(300);
-  assert.equal(await ui.getByLabel("Titel", { exact: true }).inputValue(), "Fiktion ungespeichert");
+  assert.equal(await app.evaluate(() => globalThis.catalogLoads), 0);
 
   // New items cannot be marked borrowed; language changes keep unsaved edits.
   assert.equal(await ui.locator('option[value="borrowed"]').count(), 0);
@@ -129,5 +127,5 @@ try {
   await zoomAfter("0", 0);
   await zoomAfter("numadd", 0.5);
   await zoomAfter("num0", 0);
-  console.log("Review UI: notes reset, unsaved edits kept, late load, borrowed status, 365-day message, stale errors, padding and zoom passed");
+  console.log("Review UI: notes reset, unsaved edits kept, new item without load, borrowed status, 365-day message, stale errors, padding and zoom passed");
 } finally { await app.close(); }
