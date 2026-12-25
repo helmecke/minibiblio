@@ -87,7 +87,7 @@ try {
   await tabTo(".detail-head button.primary");
   await page.keyboard.press("Enter");
   await page.getByRole("dialog").waitFor();
-  await tabTo(".dialog label:first-of-type select");
+  await tabTo(".dialog input[role=combobox]");
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.equal(await page.locator(".detail-head button.primary").evaluate(el => el === document.activeElement), true);

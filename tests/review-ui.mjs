@@ -102,6 +102,8 @@ try {
     ipcMain.handle("library:checkout", () => { throw new Error("ERR_REQUEST"); });
   });
   await page.getByRole("button", { name: /Check out item/ }).click();
+  await page.getByRole("combobox", { name: "Borrower" }).fill("Anna");
+  await page.getByRole("option", { name: /Anna/ }).click();
   await page.getByRole("button", { name: "Confirm checkout" }).click();
   await page.getByRole("dialog").getByRole("alert").waitFor();
   await page.getByRole("button", { name: "Cancel" }).click();

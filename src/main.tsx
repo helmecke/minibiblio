@@ -28,6 +28,7 @@ import { hasUnsaved } from "./unsaved";
 import { wrapTitle } from "./wrap-title";
 import { searchMedia } from "./media-search";
 import { spineColor } from "./spine";
+import BorrowerField from "./BorrowerField";
 
 const unavailable = async (): Promise<never> => { throw new Error("Desktop bridge unavailable"); };
 const missingBridge: LibraryApi = { listBooks: unavailable, listPatrons: unavailable, checkout: unavailable, returnBook: unavailable, undoReturn: unavailable, extendLoan: unavailable };
@@ -64,7 +65,9 @@ function App() {
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("theme") === "dark" ? "dark" : "light");
   const [action, setAction] = useState<"checkout" | "return" | null>(null);
-  const [patron, setPatron] = useState("");
+  /** Chosen anew in every checkout dialog. */
+  const [borrower, setBorrower] = useState<Patron | null>(null);
+  const borrowerInput = useRef<HTMLInputElement>(null);
   const [dueDays, setDueDays] = useState(14);
   const [periods, setPeriods] = useState(() => defaultLoanPeriods().available_periods);
   const [loanNotes, setLoanNotes] = useState("");
@@ -135,7 +138,7 @@ function App() {
   } : undefined, [parity]);
   useEffect(() => {
     Promise.all([api.listBooks(), api.listPatrons()]).then(([items, people]) => {
-      setBooks(items); setPatrons(people); setPatron(people[0]?.id ?? "");
+      setBooks(items); setPatrons(people);
     }).catch(() => setError("loadFailed"));
   }, []);
   // Retired copies appear only in their own view and never count as available.
@@ -161,7 +164,6 @@ function App() {
       setOnlyAvailable(false);
       void Promise.all([api.listBooks(), api.listPatrons()]).then(([items, people]) => {
         setBooks(items); setPatrons(people);
-        setPatron(current => people.some(person => person.id === current) ? current : (people[0]?.id ?? ""));
       }).catch(() => setError("loadFailed"));
     }
   }
@@ -176,10 +178,10 @@ function App() {
     if (!book || !action) return;
     setBusy(true); setError(null);
     try {
-      if (action === "checkout") await api.checkout(book.id, patron, { dueDays, notes: loanNotes });
+      if (action === "checkout") await api.checkout(book.id, borrower!.id, { dueDays, notes: loanNotes });
       else await api.returnBook(book.id, loanNotes);
       setBooks(await api.listBooks());
-      const person = patrons.find(p => p.id === patron)?.name;
+      const person = borrower?.name;
       setNotice(translate(language, action === "checkout" ? "checkedOut" : "returnedNotice", { title: book.title, person: String(person) }));
       closeDialog();
     } catch (e) { setError(errorMessage(e, "loanFailed")); }
@@ -187,7 +189,7 @@ function App() {
   }
   async function beginAction() {
     if (!book) return;
-    setError(null); setLoanNotes("");
+    setError(null); setLoanNotes(""); setBorrower(null);
     if (!book.patron && window.library) {
       try {
         const settings = await window.library.parity.getSettings();
@@ -352,13 +354,13 @@ function App() {
     <Dialog.Portal container={appElement}>
     <Dialog.Backdrop className="fixed inset-0 z-10 bg-[var(--backdrop)]" />
     <Dialog.Viewport className="fixed inset-0 z-10 grid place-items-center overflow-y-auto p-5">
-    {book && <Dialog.Popup finalFocus={actionButton} className="dialog">
+    {book && <Dialog.Popup initialFocus={action === "checkout" ? borrowerInput : undefined} finalFocus={actionButton} className="dialog">
       <div className="dialog-heading"><div className="dialog-icon">{action === "checkout" ? <Users size={20}/> : <ArrowDownLeft size={20}/>}</div><Dialog.Close aria-label={t("closeDialog")} className="close"><X size={18}/></Dialog.Close></div>
       <Dialog.Title>{t(action === "checkout" ? "checkOutItem" : "returnItem")}</Dialog.Title><Dialog.Description>{t(action === "checkout" ? "chooseBorrower" : "confirmAvailable")}</Dialog.Description><div className="dialog-book"><BookOpen size={19}/><div><strong>{book.title}</strong><small>{[book.author, book.catalogId ?? book.id].filter(Boolean).join(" · ")}</small></div></div>
-      {action === "checkout" ? <><label className="field">{t("borrower")}<select value={patron} onChange={(e) => setPatron(e.target.value)}>{patrons.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label className="field">{t("loanPeriod")}<select value={dueDays} onChange={event => setDueDays(Number(event.target.value))}>{periods.map(days => <option key={days} value={days}>{days} {t("days")}</option>)}</select></label></> : <p>{t("borrowedBy")} <strong>{book.patron}</strong></p>}
+      {action === "checkout" ? <><BorrowerField people={patrons} value={borrower} onChange={setBorrower} language={language} inputRef={borrowerInput} container={appElement}/><label className="field">{t("loanPeriod")}<select value={dueDays} onChange={event => setDueDays(Number(event.target.value))}>{periods.map(days => <option key={days} value={days}>{days} {t("days")}</option>)}</select></label></> : <p>{t("borrowedBy")} <strong>{book.patron}</strong></p>}
       <label className="field">{t("notes")}<textarea value={loanNotes} maxLength={10000} onChange={event => setLoanNotes(event.target.value)}/></label>
       {error && <div role="alert">{t(error)}</div>}
-      {browserMode && <div className="dialog-note">{t("dialogTestData")}</div>}<div className="dialog-actions"><button className="secondary" onClick={closeDialog}>{t("cancel")}</button><button className="primary" disabled={busy || (action === "checkout" && !patrons.some(p => p.id === patron))} onClick={save}>{t(action === "checkout" ? "confirmCheckout" : "confirmReturn")}</button></div>
+      {browserMode && <div className="dialog-note">{t("dialogTestData")}</div>}<div className="dialog-actions"><button className="secondary" onClick={closeDialog}>{t("cancel")}</button><button className="primary" disabled={busy || (action === "checkout" && !borrower)} onClick={save}>{t(action === "checkout" ? "confirmCheckout" : "confirmReturn")}</button></div>
     </Dialog.Popup>}
     </Dialog.Viewport>
     </Dialog.Portal>

@@ -98,6 +98,8 @@ const messages = {
   chooseBorrower: ["Wähle eine Person für diese Ausleihe aus.", "Choose a borrower for this item."],
   confirmAvailable: ["Dieses Medium wieder als verfügbar markieren?", "Mark this item as available again?"],
   borrower: ["Person", "Borrower"],
+  borrowerPlaceholder: ["Name oder Mitgliedsnummer", "Name or membership number"],
+  noMatchingBorrower: ["Keine passende aktive Person.", "No matching active person."],
   loanPeriod: ["Leihfrist", "Loan period"],
   days: ["Tage", "days"],
   notes: ["Notizen", "Notes"],

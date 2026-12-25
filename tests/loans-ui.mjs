@@ -92,6 +92,109 @@ async function bridgeCalls() {
   console.log("Loans UI: bridge calls, argument checks and receipts across restore passed");
 }
 
+const nav = name => page.locator(".sidebar nav").getByRole("button", { name, exact: true }).click();
+const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
+const type = text => page.keyboard.type(text);
+const focused = locator => locator.evaluate(element => element === document.activeElement);
+/** Opens a medium from the list of all media by keyboard. */
+async function openItem(title) {
+  await press("Control+f");
+  await type(title);
+  await page.getByRole("button", { name: `${title} ansehen`, exact: true }).press("Enter");
+  await page.getByRole("heading", { name: title }).waitFor();
+}
+
+async function borrowerField() {
+  await open();
+  // Two persons with one name, and one who may not borrow.
+  for (const [first_name, status] of [["Toni", "active"], ["Toni", "active"], ["Ina", "inactive"]]) {
+    await bridge("parity.savePatron", { first_name, last_name: "Doppel", email: "", phone: "", address: "", birthdate: "", status });
+  }
+  const namesakes = (await bridge("listPatrons")).value.filter(person => person.name === "Toni Doppel");
+  await nav("Katalog");
+  const dialog = page.getByRole("dialog"), field = page.getByRole("combobox", { name: "Person" }), options = page.locator(".suggestion");
+  // By class: open suggestions hide the rest of the dialog from assistive technology.
+  const confirm = page.locator(".dialog-actions .primary"), checkOut = page.getByRole("button", { name: "Medium ausleihen" });
+  async function openCheckout() {
+    await checkOut.press("Enter");
+    await field.waitFor();
+    assert.equal(await field.inputValue(), "", "empty on opening");
+    await page.locator("input[role=combobox]:focus").waitFor();
+    assert.equal(await confirm.isDisabled(), true, "nobody is preselected");
+    assert.equal(await options.count(), 0);
+  }
+  /** Each step closes one layer: the suggestions, then the dialog. */
+  async function escapeTwice(gone) {
+    await press("Escape");
+    await gone.waitFor({ state: "hidden" });
+    assert.equal(await dialog.count(), 1, "the first Escape keeps the dialog");
+    await press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+  }
+  await openItem("Wildes Grün");
+  await openCheckout();
+
+  await type("max");
+  await options.first().waitFor();
+  assert.deepEqual((await options.allInnerTexts()).map(text => text.split(/\s+/)), [["Max", "Muster", "p2"]]);
+  await press("Enter");
+  await options.first().waitFor({ state: "hidden" });
+  assert.equal(await field.inputValue(), "Max Muster · p2");
+  assert.equal(await confirm.isDisabled(), false);
+  await press("Backspace");
+  assert.equal(await field.inputValue(), "Max Muster · p", "editing keeps the typed text");
+  assert.equal(await confirm.isDisabled(), true, "editing withdraws the choice");
+
+  // Found by membership number; the arrow keys reach the second namesake.
+  await press("Control+a");
+  await type("p3");
+  await options.filter({ hasText: "Lea Fantasie" }).waitFor();
+  assert.equal(await options.count(), 1);
+  await press("Control+a");
+  await type("toni dop");
+  await options.filter({ hasText: "Toni Doppel" }).first().waitFor();
+  const shown = await options.allInnerTexts();
+  assert.equal(shown.length, 2);
+  for (const person of namesakes) assert.equal(shown.filter(text => text.includes(person.membershipId)).length, 1, "namesakes are told apart");
+  await press("ArrowDown", "Enter");
+  const second = shown[1].split(/\s+/).at(-1);
+  assert.equal(await field.inputValue(), `Toni Doppel · ${second}`);
+  assert.equal(await confirm.isDisabled(), false);
+
+  await press("Control+a");
+  await type("ina doppel");
+  const unmatched = page.getByText("Keine passende aktive Person.");
+  await unmatched.waitFor();
+  assert.equal(await options.count(), 0);
+  assert.equal(await confirm.isDisabled(), true);
+  await escapeTwice(unmatched);
+  assert.equal(await focused(checkOut), true);
+
+  // With suggestions shown, and after a choice: nothing is kept for the next opening.
+  await openCheckout();
+  await type("anna");
+  await options.first().waitFor();
+  await escapeTwice(options.first());
+  await openCheckout();
+  await type("anna");
+  await press("Enter");
+  await options.first().waitFor({ state: "hidden" });
+  await press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await openCheckout();
+
+  // Lending without a pointer.
+  await type("toni");
+  await options.first().waitFor();
+  await press("ArrowDown", "Enter");
+  await confirm.press("Enter");
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(storedLoans("MB-00127").at(-1).patron_id, namesakes.find(person => shown[1].includes(person.membershipId)).id);
+  await close();
+  console.log("Loans UI: borrower chosen by typing passed");
+}
+
 try {
   await bridgeCalls();
+  await borrowerField();
 } finally { await close(); }

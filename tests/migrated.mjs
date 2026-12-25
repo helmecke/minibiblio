@@ -97,7 +97,8 @@ try {
   await page.getByText(item.catalog_id, { exact: true }).waitFor();
   await page.locator("tbody .book-link").first().click();
   await page.getByRole("button", { name: /Medium ausleihen/ }).click();
-  await page.getByLabel("Person").selectOption(patron.id);
+  await page.getByRole("combobox", { name: "Person" }).fill(patron.membership_id);
+  await page.locator(".suggestion").click();
   await page.getByLabel("Leihfrist").selectOption("21");
   await page.getByLabel("Notizen").fill("Fiktion: Äpfel & Öl");
   await page.getByRole("button", { name: "Ausleihe bestätigen" }).click();

@@ -158,6 +158,13 @@ td input[type="checkbox"] { width: 16px; height: 16px; }
 .field + .field { margin-top: 12px; }
 .field input, .field select, .field textarea { display: block; width: 100%; margin-top: 6px; padding: 8px 10px; font-weight: 400; background: var(--surface); color: var(--text); border: 1px solid var(--control-border); border-radius: var(--radius); }
 .field textarea { resize: vertical; margin-bottom: 18px; }
+/* The suggestions of a typed choice; above the dialog that holds the field. */
+.suggestions-position { z-index: 20; }
+.suggestions { width: var(--anchor-width); max-height: min(16rem, var(--available-height)); overflow-y: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-float); }
+.suggestion { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 7px 10px; font-size: 13px; cursor: pointer; }
+.suggestion small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.suggestion[data-highlighted] { background: var(--accent-bg); }
+.suggestions-empty { padding: 9px 10px; font-size: 13px; color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 .parity { min-height: 0; }

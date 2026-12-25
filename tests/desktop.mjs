@@ -92,7 +92,8 @@ try {
   await page.getByLabel("Medien suchen").fill("Grün");
   await page.getByRole("button", { name: /Wildes Grün Johanna/ }).click();
   await page.getByRole("button", { name: /Medium ausleihen/ }).click();
-  await page.getByLabel("Person").selectOption("p2");
+  await page.getByRole("combobox", { name: "Person" }).fill("Max");
+  await page.getByRole("option", { name: /Max Muster/ }).click();
   await page.getByRole("button", { name: "Ausleihe bestätigen" }).click();
   await page.getByText("Max Muster", { exact: false }).first().waitFor();
   await mkdir("evidence", { recursive: true });
