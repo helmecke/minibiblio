@@ -13,6 +13,9 @@ await cp(fixtures, recordings, { recursive: true });
 const slow = "9780141439518";
 const index = JSON.parse(await readFile(join(recordings, "index.json"), "utf8"));
 for (const [address, answer] of Object.entries(index)) if (address.includes(slow)) answer.delay = 1500;
+// One edition for which Open Library fails while the German National Library answers.
+const halfKnown = "9783833936340";
+for (const command of ["data", "details"]) index[`https://openlibrary.org/api/books?bibkeys=ISBN:${halfKnown}&format=json&jscmd=${command}`] = { fail: true };
 await writeFile(join(recordings, "index.json"), JSON.stringify(index));
 
 const app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: directory, MINIBIBLIO_TEST_LOOKUP: recordings } });
@@ -114,6 +117,7 @@ try {
   // A file that is no picture leaves the previous cover.
   await add();
   await field("Titel").fill("Fiktives Spiel");
+  await page.locator(".parity-form select").first().selectOption("other");
   const choose = buffer => page.getByLabel("Bilddatei als Cover").setInputFiles({ name: "datei.jpg", mimeType: "image/jpeg", buffer });
   await choose(await readFile(join(fixtures, "cover.jpg")));
   await preview("Cover").waitFor();
@@ -132,7 +136,8 @@ try {
   if (windowSize) await page.setViewportSize(windowSize);
   assert.equal(await preview("Cover").getAttribute("src"), before);
   await save();
-  assert.equal((await record("Fiktives Spiel")).cover.source, "file");
+  const game = await record("Fiktives Spiel");
+  assert.deepEqual([game.type, game.isbn, game.cover.source], ["other", "", "file"]);
 
   // The German National Library: its picture is shown, only the reference is saved.
   await add();
@@ -149,6 +154,65 @@ try {
   await page.locator(".cover-previews > div").first().locator(".cover.shown").waitFor();
   await save();
   assert.equal((await record("Die Erfindung des Countdowns")).cover.source, "dnb");
+
+  // One source fails and the other finds the medium.
+  await add();
+  await field("ISBN").fill(halfKnown);
+  await lookUp();
+  await messages.getByText("Eine Quelle war nicht erreichbar.", { exact: false }).waitFor();
+  assert.equal(await value("Titel"), "Gregs Tagebuch. 3. Jetzt reicht's!");
+  await button("Abbrechen");
+
+  // A language that staff typed is theirs, also in a new medium.
+  await add();
+  await field("Sprache").fill("French");
+  await field("ISBN").fill("9783551551672");
+  await lookUp();
+  await preview("Cover").waitFor();
+  assert.equal(await value("Sprache"), "French");
+  assert.ok((await offers.allTextContents()).includes("Gefunden: German"));
+  await button("Abbrechen");
+
+  // A replaced cover shows at once, on the item page and in the list.
+  await add();
+  await field("Titel").fill("Fiktion Wechselbild");
+  const jpeg = (width, height) => page.evaluate(([width, height]) => {
+    const canvas = document.createElement("canvas");
+    Object.assign(canvas, { width, height });
+    canvas.getContext("2d").fillRect(0, 0, width, height / 2);
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  }, [width, height]).then(base64 => Buffer.from(base64, "base64"));
+  const choosePicture = async (width, height) => {
+    const before = await preview("Cover").count() ? await preview("Cover").getAttribute("src") : null;
+    await choose(await jpeg(width, height));
+    await page.waitForFunction(previous => { const image = document.querySelector(".cover-previews img"); return image && image.getAttribute("src") !== previous; }, before);
+  };
+  const shownPicture = async place => {
+    // Pictures load when they come into view.
+    await page.locator(`${place} .cover`).scrollIntoViewIfNeeded();
+    const image = page.locator(`${place} .cover.shown img`);
+    await image.waitFor();
+    return image.evaluate(element => [element.getAttribute("src"), element.naturalWidth, element.naturalHeight]);
+  };
+  const row = "tbody tr:has-text('Fiktion Wechselbild')";
+  const openItem = () => page.getByRole("button", { name: "Fiktion Wechselbild ansehen", exact: true }).click();
+  await choosePicture(120, 180);
+  await save();
+  await nav("Katalog");
+  const [listBefore, ...listSize] = await shownPicture(row);
+  await openItem();
+  const [headBefore] = await shownPicture(".detail-head");
+  assert.deepEqual(listSize, [120, 180]);
+  await button("Bearbeiten");
+  await choosePicture(60, 90);
+  await save();
+  const [headAfter, ...headSize] = await shownPicture(".detail-head");
+  assert.notEqual(headAfter, headBefore);
+  assert.deepEqual(headSize, [60, 90], "the item page shows the new picture");
+  await nav("Katalog");
+  const [listAfter, ...listNow] = await shownPicture(row);
+  assert.notEqual(listAfter, listBefore);
+  assert.deepEqual(listNow, [60, 90], "and so does the list");
 
   // Several titles, nothing found, no connection.
   await add();

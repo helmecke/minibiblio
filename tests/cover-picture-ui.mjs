@@ -52,6 +52,7 @@ try {
     }
     const file = async bytes => read(await window.covers.coverFromFile(new Blob([bytes])));
     const photo = withExif(await drawn(1200, 800, "image/jpeg"));
+    window.photo = photo;
     const big = new Uint8Array(20 * 1024 * 1024 + 1);
     big.set(photo);
     const largest = new Uint8Array(20 * 1024 * 1024);
@@ -76,6 +77,33 @@ try {
   assert.equal(results.big, null, "over 20 MB");
   assert.ok(results.largest, "20 MB is allowed");
   assert.deepEqual([results.text, results.broken, results.gif], [null, null, null]);
+  // The same photo, saved through the form: what the library holds is upright and names no place.
+  await page.locator(".catalog-top .primary").click();
+  const form = page.locator(".parity-form");
+  await form.getByLabel("Titel", { exact: true }).fill("Fiktives Foto");
+  await page.evaluate(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([window.photo], "foto.jpg", { type: "image/jpeg" }));
+    const input = document.querySelector('.parity-form input[type="file"]');
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await form.locator(".cover-previews img").waitFor({ state: "attached" });
+  await form.getByRole("button", { name: "Speichern", exact: true }).click();
+  await form.waitFor({ state: "hidden" });
+  const stored = await page.evaluate(async () => {
+    const item = (await window.library.listBooks()).find(book => book.title === "Fiktives Foto");
+    const response = await fetch(`minibiblio://app/cover/item/${encodeURIComponent(item.id)}?v=${encodeURIComponent(item.cover.version)}`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    // As stored: no orientation in the file may be needed to show it upright.
+    const bitmap = await createImageBitmap(new Blob([bytes]), { imageOrientation: "none" });
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), context = canvas.getContext("2d");
+    context.drawImage(bitmap, 0, 0);
+    const [top, bottom] = [2, bitmap.height - 3].map(y => context.getImageData(bitmap.width >> 1, y, 1, 1).data);
+    const text = String.fromCharCode(...bytes);
+    return { size: [bitmap.width, bitmap.height], redOnTop: top[0] > 150 && top[2] < 80, blueBelow: bottom[2] > 150 && bottom[0] < 80, exif: text.includes("Exif"), place: text.includes("FICTIONAL-PLACE") };
+  });
+  assert.deepEqual(stored, { size: [400, 600], redOnTop: true, blueBelow: true, exif: false, place: false });
   console.log("Cover pictures passed: rotated JPEG turned upright without its place, PNG and WebP reduced to JPEG, too large and unreadable files refused.");
 } finally {
   await app.close();

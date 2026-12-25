@@ -56,6 +56,10 @@ try {
   assert.deepEqual(await size("minibiblio://app/cover/dnb/3-423-28238-X"), [120, 180], "the preview, also by the ISBN-10");
   assert.equal(await size("minibiblio://app/cover/dnb/9783423282384"), null, "a wrong check digit");
   assert.equal(await size("minibiblio://app/cover/item/unknown"), null);
+  // Nothing may keep a copy of what is served.
+  for (const address of [addresses["Fiktion gespeichert"], addresses["Fiktion verwiesen"], `minibiblio://app/cover/dnb/${isbn}`]) {
+    assert.equal(await page.evaluate(async url => (await fetch(url)).headers.get("cache-control"), address), "no-store", address);
+  }
   const requests = (await readFile(join(directory, "lookup-requests.log"), "utf8")).trim().split("\n").map(line => JSON.parse(line).url);
   assert.deepEqual(requests, [`https://portal.dnb.de/opac/mvb/cover?isbn=${isbn}`], "asked once, then held in memory");
 

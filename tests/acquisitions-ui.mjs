@@ -1,5 +1,5 @@
 import { _electron as electron } from "playwright";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ const dir = await mkdtemp(join(tmpdir(), "minibiblio-test-"));
 const screenshots = process.env.MINIBIBLIO_SCREENSHOTS ?? join(dir, "screenshots");
 await mkdir(screenshots, { recursive: true });
 // Recorded answers take the place of the internet.
-const launch = (profile = dir) => electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: profile, MINIBIBLIO_TEST_LOOKUP: "tests/fixtures/lookup" } });
+const launch = (profile = dir, recordings = "tests/fixtures/lookup") => electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: profile, MINIBIBLIO_TEST_LOOKUP: recordings } });
 let app = await launch();
 let page, ui, accept;
 async function connect() {
@@ -234,7 +234,13 @@ async function donations() {
 /** New copies are completed by the ISBN lookup, on invoices and donations. Starts from a fresh library. */
 async function lookups() {
   await app.close();
-  app = await launch(await mkdtemp(join(tmpdir(), "minibiblio-test-")));
+  // The same answers, with those for one edition held back long enough to type meanwhile.
+  const recordings = await mkdtemp(join(tmpdir(), "minibiblio-test-answers-"));
+  await cp("tests/fixtures/lookup", recordings, { recursive: true });
+  const index = JSON.parse(await readFile(join(recordings, "index.json"), "utf8"));
+  for (const [address, answer] of Object.entries(index)) if (address.includes("9780141439518")) answer.delay = 1500;
+  await writeFile(join(recordings, "index.json"), JSON.stringify(index));
+  app = await launch(await mkdtemp(join(tmpdir(), "minibiblio-test-")), recordings);
   await connect();
   await acquisitions();
   await section("Rechnungen").click();
@@ -274,6 +280,48 @@ async function lookups() {
   await button(copy(2), "Cover entfernen").click();
   assert.equal(await copy(2).locator("img").count(), 0);
   assert.equal(await focused(), "Medium 2 Angaben suchen");
+  // The search shortcut asks before looked-up input is discarded.
+  const asksFirst = async () => {
+    await page.keyboard.press("Control+f");
+    await dialog().waitFor();
+    await button(dialog(), "Weiter bearbeiten").click();
+    await dialog().waitFor({ state: "hidden" });
+  };
+  await asksFirst();
+  assert.deepEqual(await values(copy(1)), found);
+  // What is typed while a lookup runs stays, in this line and elsewhere.
+  await button(form, "Neues Medium").click();
+  await field(copy(3), "ISBN").fill("9780141439518");
+  await button(copy(3), "Angaben suchen").click();
+  await copy(3).getByText("Suche läuft…").waitFor();
+  await field(copy(3), "Titel").fill("Während der Suche");
+  await field(copy(3), "Preis inkl. MwSt. (€)").fill("3");
+  await field(copy(2), "Titel").fill("Währenddessen geändert");
+  await field(form, "Lieferant").fill("Währenddessen");
+  await copy(3).getByText("Angaben gefunden.").waitFor();
+  assert.deepEqual([await field(copy(3), "Titel").inputValue(), await field(copy(3), "Preis inkl. MwSt. (€)").inputValue(), await field(copy(3), "Autor/in").inputValue(),
+    await field(copy(2), "Titel").inputValue(), await field(form, "Lieferant").inputValue()], ["Während der Suche", "3", "Jane Austen", "Währenddessen geändert", "Währenddessen"]);
+  // The preset language of a new copy gives way to the found one.
+  assert.equal(await field(copy(3), "Sprache").inputValue(), "English");
+  // A new copy that has a cover keeps it, and is offered the found one.
+  const coverOf = () => copy(3).locator(".cover-previews > div").first().locator("img").getAttribute("src");
+  await copy(3).locator(".cover-previews button").scrollIntoViewIfNeeded();
+  await copy(3).locator(".cover.shown").waitFor();
+  const kept = await coverOf();
+  await field(copy(3), "ISBN").fill("9783423282383");
+  await button(copy(3), "Angaben suchen").click();
+  await button(copy(3), "Cover übernehmen").waitFor();
+  assert.equal(await coverOf(), kept);
+  await button(copy(3), "Entfernen").click();
+  // A language that staff typed stays.
+  await button(form, "Neues Medium").click();
+  await field(copy(3), "Sprache").fill("French");
+  await field(copy(3), "ISBN").fill("9783551551672");
+  await button(copy(3), "Angaben suchen").click();
+  await copy(3).getByText("Angaben gefunden.").waitFor();
+  assert.equal(await field(copy(3), "Sprache").inputValue(), "French");
+  await button(copy(3), "Entfernen").click();
+  await field(copy(2), "Titel").fill("Eigener Titel");
   // A removed line drops its running lookup.
   await button(form, "Neues Medium").click();
   await field(copy(3), "ISBN").fill("9780141439518");
@@ -296,6 +344,8 @@ async function lookups() {
   await field(line, "ISBN").fill("9783423282383");
   await button(line, "Angaben suchen").click();
   await line.locator(".cover.shown").waitFor();
+  await asksFirst();
+  assert.equal(await field(line, "Titel").inputValue(), "Die Erfindung des Countdowns");
   await button(gift, "Speichern").click();
   await gift.waitFor({ state: "hidden" });
   const given = await book("Die Erfindung des Countdowns");
