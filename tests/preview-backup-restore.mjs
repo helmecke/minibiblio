@@ -36,8 +36,8 @@ const target = join(directory, "MiniBiblio.sqlite");
 // otherwise MINIBIBLIO_TEST_DIR would deliberately seed synthetic fixtures.
 const bundledDatabase = join(directory, "database.cjs");
 await build({ entryPoints: ["electron/database.ts"], outfile: bundledDatabase, bundle: true, platform: "node", format: "cjs" });
-const { LibraryDatabase } = createRequire(import.meta.url)(bundledDatabase);
-const empty = new LibraryDatabase(target);
+const { openLibrary } = createRequire(import.meta.url)(bundledDatabase);
+const empty = openLibrary(target);
 empty.close();
 assert.equal(snapshot(target).parity_catalog_items.length, 0);
 async function open() {
