@@ -4,6 +4,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { ArrowDownLeft, ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, Library, Moon, Search, Sun, Users, X } from "lucide-react";
 import "@fontsource-variable/public-sans";
 import "@fontsource-variable/source-serif-4";
+import "./theme.css";
 import "./style.css";
 import "./tailwind.css";
 import type { Book, Patron, LibraryApi } from "./api";
@@ -235,7 +236,7 @@ function App() {
     {retiring && window.library && <RetireDialog api={window.library.acquisitions} books={retiring} language={language} container={appElement} finalFocus={retireFocus} onClose={() => setRetiring(null)} onRetired={retired}/>}
     <Dialog.Root open={!!action} onOpenChange={(open) => { if (!open) closeDialog(); }}>
     <Dialog.Portal container={appElement}>
-    <Dialog.Backdrop className="fixed inset-0 z-10 bg-[#11111999]" />
+    <Dialog.Backdrop className="fixed inset-0 z-10 bg-[var(--backdrop)]" />
     <Dialog.Viewport className="fixed inset-0 z-10 grid place-items-center overflow-y-auto p-5">
     {book && <Dialog.Popup finalFocus={actionButton} className="dialog">
       <div className="dialog-heading"><div className="dialog-icon">{action === "checkout" ? <Users size={20}/> : <ArrowDownLeft size={20}/>}</div><Dialog.Close aria-label={t("closeDialog")} className="close"><X size={18}/></Dialog.Close></div>

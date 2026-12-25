@@ -29,7 +29,7 @@ export default function RetireDialog({ api, books, language, container, finalFoc
   }
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
     <Dialog.Portal container={container}>
-      <Dialog.Backdrop className="fixed inset-0 z-10 bg-[#11111999]" />
+      <Dialog.Backdrop className="fixed inset-0 z-10 bg-[var(--backdrop)]" />
       <Dialog.Viewport className="fixed inset-0 z-10 grid place-items-center overflow-y-auto p-5">
         <Dialog.Popup finalFocus={finalFocus} className="dialog">
           <div className="dialog-heading"><div className="dialog-icon"><Archive size={20}/></div><Dialog.Close aria-label={t("closeDialog")} className="close"><X size={18}/></Dialog.Close></div>

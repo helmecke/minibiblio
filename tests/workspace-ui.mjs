@@ -39,8 +39,39 @@ async function typefaces() {
   for (const name of ["PublicSans-OFL.txt", "SourceSerif4-OFL.txt"]) assert.match(await readFile(join("dist/licenses", name), "utf8"), /SIL Open Font License/i);
 }
 
+const themes = ["light", "dark"];
+async function setTheme(theme) {
+  if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+  assert.equal(await page.locator(".app").getAttribute("data-theme"), theme);
+}
+/** Contrast of an element's computed text colour against the background it is drawn on. */
+const contrast = locator => locator.evaluate(element => {
+  const channels = colour => colour.match(/[\d.]+/g).map(Number);
+  let ground = element;
+  while (ground && channels(getComputedStyle(ground).backgroundColor)[3] === 0) ground = ground.parentElement;
+  const luminance = colour => {
+    const [r, g, b] = channels(colour).slice(0, 3).map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [high, low] = [getComputedStyle(element).color, getComputedStyle(ground).backgroundColor].map(luminance).sort((a, b) => b - a);
+  return (high + 0.05) / (low + 0.05);
+});
+
+/** Token pairs cannot show which tokens a rule combines, so the real buttons are measured too. */
+async function readableActions() {
+  for (const theme of themes) {
+    await setTheme(theme);
+    for (const [name, locator] of [["primary button", page.locator(".catalog-top .primary")], ["active sidebar entry", page.locator(".sidebar .nav.active")]]) {
+      const value = await contrast(locator);
+      assert.ok(value >= 4.5, `${theme}: ${name} has ${value.toFixed(2)}:1`);
+    }
+  }
+  await setTheme("light");
+}
+
 try {
   await open();
   await typefaces();
-  console.log(`Workspace UI: bundled typefaces passed. Disposable profile: ${directory}`);
+  await readableActions();
+  console.log(`Workspace UI: bundled typefaces and readable actions passed. Disposable profile: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }

@@ -40,7 +40,7 @@ try {
   await tabTo("button.theme:nth-of-type(1)");
   await page.keyboard.press("Enter");
   assert.equal(await page.locator(".app").getAttribute("data-theme"), "dark");
-  assert.equal(await page.locator(".parity").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(25, 25, 29)");
+  assert.equal(await page.locator(".parity").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(22, 21, 18)");
   assert.equal(await page.locator("main").count(), 1);
   await tabTo("nav[aria-label='Hauptnavigation'] button:has-text('Katalog')");
   await page.keyboard.press("Enter");
