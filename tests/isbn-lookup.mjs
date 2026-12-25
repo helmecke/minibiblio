@@ -167,17 +167,21 @@ test("malformed, refused and oversized answers count as a failed source", async 
   }
 });
 
-test("a cover that is no picture, too large or unreachable falls back and is reported", async () => {
+test("a cover that is no picture, too large or unreachable is left out and reported, without asking the National Library", async () => {
   const answers = {
     "a page": () => new Response("<html>"),
     "too large": () => new Response(new Uint8Array(5 * 1024 * 1024 + 1).fill(0xff)),
     refused: () => Response.error()
   };
   for (const [name, answer] of Object.entries(answers)) {
-    const result = await lookup(url => url.startsWith("https://covers.openlibrary.org/") ? answer() : undefined).find("9783551551672");
-    assert.deepEqual(result.cover, { source: "dnb", isbn: "9783551551672" }, name);
+    const { find, asked } = lookup(url => url.startsWith("https://covers.openlibrary.org/") ? answer() : undefined);
+    const result = await find("9783551551672");
+    assert.equal(result.cover, undefined, name);
     assert.equal(result.incomplete, true, name);
+    assert.ok(!asked.includes(addresses.dnbCover("9783551551672")), name);
   }
+  const noCover = await lookup(url => url.startsWith("https://covers.openlibrary.org/") ? new Response(null, { status: 404 }) : undefined).find("9783551551672");
+  assert.deepEqual([noCover.cover, noCover.incomplete], [{ source: "dnb", isbn: "9783551551672" }, false], "Open Library has none");
   const redirected = await lookup().find("9783000002021");
   assert.deepEqual([redirected.cover, redirected.incomplete, redirected.unreachable], [undefined, true, false]);
 });

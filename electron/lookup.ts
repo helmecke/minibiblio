@@ -170,13 +170,11 @@ export function createLookup(fetch: Fetch, deadline = DEADLINE) {
       const isbn13 = toIsbn13(isbn);
       const controller = new AbortController(), timer = setTimeout(() => controller.abort(), deadline), { signal } = controller;
       try {
-        let coverFailed = false;
-        const failed = () => { coverFailed = true; return null; };
-        /** Open Library first; the German National Library only if that has none or fails. Its bytes stay here. */
+        /** Open Library first; the German National Library only if that has none, not if it fails. Its bytes stay here. */
         const findCover = async (): Promise<LookupCover | undefined> => {
-          const image = await picture(fetch, addresses.openLibraryCover(isbn), signal).catch(failed);
+          const image = await picture(fetch, addresses.openLibraryCover(isbn), signal);
           if (image) return { source: "openlibrary", image };
-          if (await picture(fetch, addresses.dnbCover(isbn13), signal).catch(failed)) return { source: "dnb", isbn: isbn13 };
+          if (await picture(fetch, addresses.dnbCover(isbn13), signal)) return { source: "dnb", isbn: isbn13 };
         };
         const [dnb, entry, more, cover] = await Promise.allSettled([
           data(fetch, addresses.dnb(isbn), signal).then(xml => fromNationalLibrary(xml, isbn13)),
@@ -191,7 +189,7 @@ export function createLookup(fetch: Fetch, deadline = DEADLINE) {
         return {
           details, cover: found,
           several: dnb.status === "fulfilled" && dnb.value.several,
-          incomplete: dnb.status === "rejected" || openLibraryFailed || coverFailed,
+          incomplete: dnb.status === "rejected" || openLibraryFailed || cover.status === "rejected",
           unreachable: dnb.status === "rejected" && openLibraryFailed && !found && !Object.keys(details).length
         };
       } finally { clearTimeout(timer); }
