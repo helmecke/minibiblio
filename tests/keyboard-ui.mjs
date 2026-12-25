@@ -28,7 +28,7 @@ try {
   assert.ok(await page.locator(":focus").evaluate(el => parseFloat(getComputedStyle(el).outlineWidth)) >= 2.5);
   await page.keyboard.press("Enter");
   await page.locator(".management-overview").waitFor();
-  await tabTo(".management-overview button:nth-child(3)");
+  await tabTo(".management-overview button:nth-child(4)");
   await page.keyboard.press("Enter");
   await page.getByLabel("Katalognummernformat").waitFor();
   await tabTo(".parity-form label:first-child input");

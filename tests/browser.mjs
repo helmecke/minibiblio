@@ -47,7 +47,7 @@ try {
   await page.locator(".sidebar nav").getByRole("button", { name: "Personen" }).click();
   await page.getByText("Personenverwaltung ist nur im Desktop verfügbar.").waitFor();
   await page.locator(".sidebar nav").getByRole("button", { name: "Verwaltung" }).click();
-  for (const label of ["Berichte", "CSV-Import", "Einstellungen", "Migration"]) {
+  for (const label of ["Berichte", "Erwerbung", "CSV-Import", "Einstellungen", "Migration"]) {
     await page.getByRole("button", { name: label, exact: true }).click();
     await page.getByText(/nur im Desktop verfügbar/).waitFor();
     await page.locator(".topbar").getByRole("button", { name: "Verwaltung" }).click();

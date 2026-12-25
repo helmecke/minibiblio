@@ -9,6 +9,7 @@ import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
 import { isLoanDays, LibraryError } from "../src/domain";
 import type { Catalog, Patron, Settings, ReportRequest } from "../src/domain";
+import type { MoneyInput } from "../src/acquisitions";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "minibiblio", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.setName("MiniBiblio");
@@ -38,6 +39,9 @@ function object(value: unknown, fields: string[]): asserts value is Record<strin
 }
 function stringFields(value: Record<string, unknown>, fields: string[], optional: string[] = []): void {
   for (const field of fields) if (!(optional.includes(field) && value[field] === undefined) && (typeof value[field] !== "string" || (value[field] as string).length > 1000000)) throw new LibraryError("ERR_INPUT");
+}
+function cents(value: unknown): asserts value is number {
+  if (!Number.isSafeInteger(value)) throw new LibraryError("ERR_INPUT");
 }
 function bytes(value: unknown): asserts value is Uint8Array {
   if (!(value instanceof Uint8Array) || value.byteLength > MAX_CSV) throw new LibraryError("ERR_INPUT");
@@ -102,7 +106,7 @@ else {
         }
       });
     };
-    const library = database.library, backups = database.backups;
+    const library = database.library, backups = database.backups, acquisitions = database.acquisitions;
     register("library:listBooks", 0, () => library.listBooks());
     register("library:listPatrons", 0, () => library.listBorrowers());
     register("library:checkout", 3, (bookId, patronId, options) => {
@@ -161,6 +165,13 @@ else {
       if (result.canceled || result.filePaths.length !== 1) return false;
       backups.restoreFrom(result.filePaths[0], Boolean(testDir && process.env.MINIBIBLIO_TEST_FAIL_RESTORE === "1")); return true;
     });
+    register("acquisitions:overview", 0, () => acquisitions.overview());
+    register("acquisitions:saveMoney", 1, entry => {
+      object(entry, ["id", "kind", "date", "amount", "donor", "note"]); stringFields(entry, ["id", "kind", "date", "donor", "note"], ["id"]); if (entry.id !== undefined) id(entry.id);
+      cents(entry.amount);
+      return acquisitions.saveMoney(entry as unknown as MoneyInput);
+    });
+    register("acquisitions:deleteMoney", 1, value => { id(value); return acquisitions.deleteMoney(value); });
     register("legacy:choose", 0, async () => {
       selectedExport = undefined;
       const result = await dialog.showOpenDialog(window!, { properties: ["openFile"], filters: [{ name: "JSON", extensions: ["json"] }] });

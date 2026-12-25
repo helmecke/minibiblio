@@ -25,7 +25,7 @@ Acceptance criteria and their proof. "Rules" is `tests/acquisition-rules.mjs` (h
 ## 2. Budget
 
 - [x] 2.1 (AC3) Add amount parsing, formatting and balance calculation in `src/acquisitions.ts`, the record date check, and money entries with the single dated opening balance in `Acquisitions`. Verify with rules covering comma and point input, more than two decimals, limits, sums such as 0.10 + 0.20, a second opening balance, records before, on and after the opening date, a negative balance, edit and delete, and the dates 1899-12-31, 1900-01-01, today and tomorrow.
-- [ ] 2.2 (AC3, AC10) Add the IPC and preload operations and the Acquisitions tool with balance, per-kind totals, money entries, not-counted marks and the negative warning. Update the tool list in `tests/staff-management.mjs` and the position of Settings in `tests/keyboard-ui.mjs`, and verify that both pass and, with the UI run in German and English, that the tool is under Management with three sidebar entries, entries can be added, corrected and deleted, the warning appears without blocking, and browser mode says desktop-only (`npm run test:browser` passes).
+- [x] 2.2 (AC3, AC10) Add the IPC and preload operations and the Acquisitions tool with balance, per-kind totals, money entries, not-counted marks and the negative warning. Update the tool list in `tests/staff-management.mjs` and the position of Settings in `tests/keyboard-ui.mjs`, and verify that both pass and, with the UI run in German and English, that the tool is under Management with three sidebar entries, entries can be added, corrected and deleted, the warning appears without blocking, and browser mode says desktop-only (`npm run test:browser` passes).
 
 ## 3. Invoices
 

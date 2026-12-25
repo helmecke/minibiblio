@@ -35,4 +35,5 @@
 .app[data-theme="dark"] .parity-message { background:#373044; color:#e8e0fa; }
 .app[data-theme="dark"] .parity th { background:#2b2a30; }
 .app[data-theme="dark"] .parity input,
-.app[data-theme="dark"] .parity select { border-color:#4b4951; }
+.app[data-theme="dark"] .parity select,
+.app[data-theme="dark"] .parity textarea { border-color:#4b4951; }

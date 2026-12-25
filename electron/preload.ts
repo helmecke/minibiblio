@@ -23,6 +23,11 @@ const api: DesktopLibraryApi = {
     backup: () => ipcRenderer.invoke("library:backup"),
     restore: () => ipcRenderer.invoke("library:restore")
   },
+  acquisitions: {
+    overview: () => ipcRenderer.invoke("acquisitions:overview"),
+    saveMoney: entry => ipcRenderer.invoke("acquisitions:saveMoney", entry),
+    deleteMoney: id => ipcRenderer.invoke("acquisitions:deleteMoney", id)
+  },
   chooseLegacyExport: () => ipcRenderer.invoke("legacy:choose"),
   commitLegacyExport: () => ipcRenderer.invoke("legacy:commit")
 };

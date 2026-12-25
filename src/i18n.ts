@@ -214,6 +214,27 @@ const messages = {
   legacyInvalid: ["Ungültiger Export. Bitte Quelldaten prüfen.", "Invalid export. Check the source data."],
   legacyLoanPeriods: ["Einstellungen: ungültige Leihfristen.", "Settings: invalid loan periods."],
 
+  // Acquisitions
+  acquisitions: ["Erwerbung", "Acquisitions"],
+  budget: ["Budget", "Budget"],
+  balance: ["Kontostand", "Balance"],
+  negativeBalance: ["Warnung: Der Kontostand ist negativ", "Warning: the balance is negative"],
+  noOpening: ["nicht erfasst", "not recorded"],
+  kindOpening: ["Anfangsbestand", "Opening balance"],
+  kindFunding: ["Feste Mittel", "Fixed funding"],
+  kindDonation: ["Geldspende", "Money donation"],
+  kindRefund: ["Erstattung vom Lieferanten", "Supplier refund"],
+  invoiceTotal: ["Rechnungen einschließlich Versand", "Invoices including shipping"],
+  moneyEntries: ["Geldbuchungen", "Money entries"],
+  moneyKind: ["Art", "Kind"],
+  date: ["Datum", "Date"],
+  amount: ["Betrag (€)", "Amount (€)"],
+  donor: ["Spender/in (optional)", "Donor (optional)"],
+  note: ["Notiz", "Note"],
+  actions: ["Aktionen", "Actions"],
+  notCounted: ["Nicht im Kontostand enthalten", "Not counted in the balance"],
+  errorAmount: ["Bitte gib einen Betrag mit höchstens zwei Nachkommastellen bis 10.000.000 € ein. Außer beim Anfangsbestand muss er größer als null sein.", "Enter an amount with at most two decimals, up to €10,000,000. Except for the opening balance it must be above zero."],
+
   // Errors
   failed: ["Die Aktion ist fehlgeschlagen.", "The action failed."],
   loadFailed: ["Bibliothek konnte nicht geladen werden. Die Desktop-Verbindung ist möglicherweise nicht verfügbar.", "Could not load the library. The desktop connection may be unavailable."],

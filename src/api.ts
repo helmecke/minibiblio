@@ -1,4 +1,5 @@
 import type { Catalog, CatalogStatus, CsvPreview, CsvResult, DuplicateHandling, ImportSummary, LoanStatus, Patron as PatronRecord, Report, ReportRequest, Settings } from "./domain";
+import type { MoneyInput, Overview } from "./acquisitions";
 
 export type Patron = { id: string; name: string };
 export type Loan = { patron: string; checkoutAt: string; returnedAt: string | null; dueDate?: string; status?: LoanStatus };
@@ -18,8 +19,15 @@ export interface LibraryApi {
 }
 export interface DesktopLibraryApi extends LibraryApi {
   parity: ParityBridge;
+  acquisitions: AcquisitionsBridge;
   chooseLegacyExport(): Promise<ImportSummary | null>;
   commitLegacyExport(): Promise<ImportSummary>;
+}
+/** Acquisitions and retirement operations across the preload bridge. Save methods create when id is absent. */
+export interface AcquisitionsBridge {
+  overview(): Promise<Overview>;
+  saveMoney(entry: MoneyInput): Promise<void>;
+  deleteMoney(id: string): Promise<void>;
 }
 /** Management operations across the preload bridge. Save methods create when id is absent and update otherwise. */
 export interface ParityBridge {

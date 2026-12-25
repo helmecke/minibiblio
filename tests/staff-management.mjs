@@ -12,11 +12,12 @@ try {
   const management = page.locator(".sidebar nav").getByRole("button", { name: /Verwaltung/ });
   await management.click();
   const overview = page.locator(".management-overview");
-  assert.deepEqual(await overview.locator("button").allTextContents(), ["Berichte", "CSV-Import", "Einstellungen", "Migration"]);
+  assert.deepEqual(await overview.locator("button").allTextContents(), ["Berichte", "Erwerbung", "CSV-Import", "Einstellungen", "Migration"]);
   const widths = await overview.evaluate(element => [element.getBoundingClientRect().width, element.parentElement.getBoundingClientRect().width]);
   assert.equal(widths[0], widths[1]);
   for (const [label, target] of [
     ["Berichte", ".parity-panel"],
+    ["Erwerbung", "#budget-title"],
     ["CSV-Import", ".parity-panel"],
     ["Einstellungen", ".parity-panel"],
     ["Migration", "#migration-title"]
@@ -28,7 +29,7 @@ try {
     await page.locator(".topbar").getByRole("button", { name: "Verwaltung" }).click();
     await overview.waitFor();
   }
-  console.log("Staff management: four full-width tools, active navigation and breadcrumb return passed");
+  console.log("Staff management: five full-width tools, active navigation and breadcrumb return passed");
 } finally {
   await app.close();
 }
