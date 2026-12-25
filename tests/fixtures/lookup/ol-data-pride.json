@@ -1,0 +1,22 @@
+{
+ "ISBN:9780141439518": {
+  "title": "Pride and Prejudice",
+  "authors": [
+   {
+    "url": "http://openlibrary.org/authors/OL21594A/Jane_Austen",
+    "name": "Jane Austen"
+   }
+  ],
+  "publishers": [
+   {
+    "name": "Penguin Books"
+   }
+  ],
+  "publish_date": "2003",
+  "subjects": [
+   {
+    "name": "Fiction, Romance, Historical, Regency"
+   }
+  ]
+ }
+}

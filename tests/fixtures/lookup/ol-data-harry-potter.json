@@ -1,0 +1,22 @@
+{
+ "ISBN:9783551551672": {
+  "title": "Harry Potter und der Stein der Weisen",
+  "authors": [
+   {
+    "url": "http://openlibrary.org/authors/OL23919A/J._K._Rowling",
+    "name": "J. K. Rowling"
+   }
+  ],
+  "publishers": [
+   {
+    "name": "Carlsen"
+   }
+  ],
+  "publish_date": "2000",
+  "subjects": [
+   {
+    "name": "Fantasy"
+   }
+  ]
+ }
+}

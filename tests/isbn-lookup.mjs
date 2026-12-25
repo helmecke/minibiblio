@@ -1,7 +1,7 @@
 import { build } from "esbuild";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -53,4 +53,155 @@ test("the preset language counts as empty until it is changed", () => {
   assert.equal(changed.draft.language, "English");
   assert.equal(changed.offers.language, "German");
   assert.deepEqual(mergeDetails(blank, {}, true), { draft: blank, offers: {} });
+});
+
+const { addresses, allowedAddress, createLookup } = await bundle("electron/lookup.ts");
+const { recordedAnswers } = await bundle("electron/recorded-lookup.ts");
+
+const fixtures = resolve("tests/fixtures/lookup");
+const fixture = name => readFile(join(fixtures, name), "utf8");
+const recorded = recordedAnswers(fixtures);
+/**
+ * A lookup over the recorded answers that remembers what it asked. `change` replaces single answers. Redirects are
+ * followed only to permitted addresses, as the application's network session does.
+ */
+function lookup(change = () => undefined, deadline) {
+  const asked = [];
+  const { find } = createLookup(async function fetch(url, init) {
+    if (!allowedAddress(url)) return Response.error();
+    asked.push(url);
+    const response = await (change(url) ?? recorded(url, init));
+    const location = response.headers.get("location");
+    return location ? fetch(location, init) : response;
+  }, deadline);
+  return { find, asked };
+}
+const never = () => new Promise(() => {});
+const picture = async () => new Uint8Array(await readFile(join(fixtures, "cover.jpg")));
+const sources = { national: url => url.startsWith("https://services.dnb.de/"), openLibrary: url => url.startsWith("https://openlibrary.org/") };
+/** One made-up record of the German National Library with the given fields. */
+const marc = (isbn, data, control = "ger") => `<searchRetrieveResponse><numberOfRecords>1</numberOfRecords><records><record><recordData><record xmlns="http://www.loc.gov/MARC21/slim">
+<controlfield tag="008">200101s2020    gw ||||| |||| 00||||${control}  </controlfield><datafield tag="020" ind1=" " ind2=" "><subfield code="a">${isbn} (Broschur)</subfield></datafield>${data}
+</record></recordData></record></records></searchRetrieveResponse>`;
+const field = (tag, subfields, second = " ") => `<datafield tag="${tag}" ind1=" " ind2="${second}">${Object.entries(subfields).map(([code, value]) => `<subfield code="${code}">${value}</subfield>`).join("")}</datafield>`;
+
+test("details come from the German National Library first and the cover from Open Library", async () => {
+  const { find, asked } = lookup();
+  assert.deepEqual(await find("978-3-551-55167-2"), {
+    details: { title: "Harry Potter und der Stein der Weisen", author: "J. K. Rowling", publisher: "Carlsen", year: "1998", language: "German" },
+    cover: { source: "openlibrary", image: Buffer.from(await picture()) }, several: false, incomplete: false, unreachable: false
+  });
+  assert.ok(!asked.includes(addresses.dnbCover("9783551551672")), "Open Library has a cover");
+  for (const url of asked) assert.ok(url.includes("9783551551672") || url.includes("0012630802"), `${url}: the ISBN or an address the source gave`);
+});
+
+test("an ISBN-10 is asked as entered, and the cover of the National Library by its 13-digit form", async () => {
+  const { find, asked } = lookup();
+  const result = await find("3-423-28238-X");
+  assert.deepEqual(asked.slice().sort(), [addresses.dnb("342328238X"), addresses.openLibrary("342328238X", "data"), addresses.openLibrary("342328238X", "details"), addresses.openLibraryCover("342328238X"), addresses.dnbCover("9783423282383")].sort());
+  assert.deepEqual(result.cover, { source: "dnb", isbn: "9783423282383" });
+});
+
+test("non-sorting marks are removed, a bracketed year is read, and only the reference of the National Library cover leaves", async () => {
+  const { find } = lookup();
+  const result = await find("9783423282383");
+  assert.deepEqual(result.details, { title: "Die Erfindung des Countdowns", author: "Daniel Mellem", publisher: "dtv", year: "2020", language: "German" });
+  assert.deepEqual(result.cover, { source: "dnb", isbn: "9783423282383" });
+  assert.deepEqual([result.several, result.incomplete, result.unreachable], [false, false, false]);
+});
+
+test("a volume is titled with its number and name, and several titles are flagged", async () => {
+  const result = await lookup().find("9783150000014");
+  assert.deepEqual(result.details, { title: "Faust. Teil 1. Der Tragödie erster Teil", author: "Johann Wolfgang von Goethe", publisher: "Reclam", year: "2012", language: "German" });
+  assert.equal(result.several, true);
+  assert.equal(result.cover, undefined, "a 404 page is no cover");
+  assert.equal(result.incomplete, false);
+});
+
+test("an edition only Open Library knows is taken from it, without description or subjects", async () => {
+  const result = await lookup().find("9780141439518");
+  assert.deepEqual(result.details, { title: "Pride and Prejudice", author: "Jane Austen", publisher: "Penguin Books", year: "2003", language: "English" });
+  assert.deepEqual([result.cover.source, result.incomplete], ["openlibrary", false]);
+});
+
+test("an unknown ISBN finds nothing and is not a failure", async () => {
+  assert.deepEqual(await lookup().find("9783000002007"), { details: {}, cover: undefined, several: false, incomplete: false, unreachable: false });
+});
+
+test("an invalid ISBN is refused without a request", async () => {
+  const { find, asked } = lookup();
+  for (const input of ["9783551551673", "12345", "", undefined]) await assert.rejects(find(input), { code: "ERR_INPUT" }, String(input));
+  assert.deepEqual(asked, []);
+});
+
+test("one failing source leaves the other, and two failing ones are named unreachable", async () => {
+  for (const [name, matches] of Object.entries(sources)) {
+    const result = await lookup(url => matches(url) ? Response.error() : undefined).find("9783551551672");
+    assert.equal(result.details.title, "Harry Potter und der Stein der Weisen", name);
+    assert.deepEqual([result.incomplete, result.unreachable], [true, false], name);
+    assert.equal(result.details.year, name === "national" ? "2000" : "1998", name);
+  }
+  assert.deepEqual(await lookup().find("9783000002014"), { details: {}, cover: undefined, several: false, incomplete: true, unreachable: true });
+  const offline = await createLookup(async () => { throw new TypeError("fetch failed"); }).find("9783551551672");
+  assert.equal(offline.unreachable, true);
+});
+
+test("malformed, refused and oversized answers count as a failed source", async () => {
+  const good = await fixture("dnb-harry-potter.xml");
+  const bad = {
+    "a page": () => new Response("<!doctype html><title>Maintenance</title>"),
+    "cut off": () => new Response(good.slice(0, good.length / 2)),
+    "no records despite a count": () => new Response("<searchRetrieveResponse><numberOfRecords>3</numberOfRecords></searchRetrieveResponse>"),
+    "server error": () => new Response("", { status: 500 }),
+    "not found": () => new Response("", { status: 404 }),
+    "too large": () => new Response(good.replace("<records>", `<records>${" ".repeat(2 * 1024 * 1024)}`))
+  };
+  for (const [name, answer] of Object.entries(bad)) {
+    const result = await lookup(url => sources.national(url) ? answer() : undefined).find("9783551551672");
+    assert.equal(result.incomplete, true, name);
+    assert.equal(result.details.year, "2000", `${name}: Open Library is used`);
+  }
+  for (const body of ["<html>", "[]", "null"]) {
+    const result = await lookup(url => sources.openLibrary(url) ? new Response(body) : undefined).find("9783551551672");
+    assert.deepEqual([result.incomplete, result.details.year], [true, "1998"], body);
+  }
+});
+
+test("a cover that is no picture, too large or unreachable falls back and is reported", async () => {
+  const answers = {
+    "a page": () => new Response("<html>"),
+    "too large": () => new Response(new Uint8Array(5 * 1024 * 1024 + 1).fill(0xff)),
+    refused: () => Response.error()
+  };
+  for (const [name, answer] of Object.entries(answers)) {
+    const result = await lookup(url => url.startsWith("https://covers.openlibrary.org/") ? answer() : undefined).find("9783551551672");
+    assert.deepEqual(result.cover, { source: "dnb", isbn: "9783551551672" }, name);
+    assert.equal(result.incomplete, true, name);
+  }
+  const redirected = await lookup().find("9783000002021");
+  assert.deepEqual([redirected.cover, redirected.incomplete, redirected.unreachable], [undefined, true, false]);
+});
+
+test("a slow source ends at the deadline and counts as failed", async () => {
+  for (const [name, answer] of [["no answer", never], ["a stalled body", async () => new Response(new ReadableStream({ start() {} }))]]) {
+    const started = Date.now();
+    const result = await lookup(url => sources.national(url) ? answer() : undefined, 200).find("9783551551672");
+    assert.ok(Date.now() - started < 5000, name);
+    assert.deepEqual([result.incomplete, result.unreachable, result.details.year, result.cover.source], [true, false, "2000", "openlibrary"], name);
+  }
+});
+
+test("record fields are read as the catalog stores them", async () => {
+  const find = async data => (await lookup(url => sources.national(url) ? new Response(marc("9783000002007", data)) : undefined).find("9783000002007")).details;
+  assert.deepEqual(await find(field("245", { a: "Ma\u0308rchen &amp; Sagen", b: "Roman" }) + field("700", { a: "Ubersetzer, Uwe", "4": "trl" }) + field("700", { a: "Autorin, Anna", "4": "aut" }) + field("260", { b: "Alt &#x26; Neu", c: "c 1987" })),
+    { title: "Märchen & Sagen", author: "Anna Autorin", publisher: "Alt & Neu", year: "1987", language: "German" });
+  assert.deepEqual(await find(field("245", { a: "Reihe", p: "Ein Band" }) + field("264", { b: "Vertrieb", c: "2001" }, "2") + field("264", { b: "Verlag", c: "[2002]" }, "1") + field("041", { a: "fre" })),
+    { title: "Reihe. Ein Band", publisher: "Verlag", year: "2002", language: "French" });
+  const long = await find(field("245", { a: "t".repeat(600) }) + field("100", { a: "a".repeat(300) }) + field("264", { b: "p".repeat(300) }, "1"));
+  assert.deepEqual([long.title.length, long.author.length, long.publisher.length], [500, 255, 255]);
+});
+
+test("only the permitted services are allowed, over HTTPS", () => {
+  for (const url of [addresses.dnb("x"), addresses.dnbCover("x"), addresses.openLibrary("x", "data"), addresses.openLibraryCover("x"), "https://archive.org/download/a.jpg", "https://ia800100.us.archive.org/a.jpg"]) assert.ok(allowedAddress(url), url);
+  for (const url of ["http://openlibrary.org/a", "https://example.invalid/a", "https://evilarchive.org/a", "https://archive.org.example.invalid/a", "https://www.openlibrary.org/a", "https://dnb.de/a", "https://user@openlibrary.org/a", "https://openlibrary.org:8443/a", "file:///etc/passwd", "no address"]) assert.ok(!allowedAddress(url), url);
 });

@@ -58,10 +58,12 @@ The MARC XML is read by a small function for `datafield`, `subfield`, and `contr
 
 ### The lookup result keeps the two cover kinds apart
 
-`lookup.find(isbn)` returns details, the `several` and `incomplete` flags, and one of:
+`lookup.find(isbn)` returns details, the flags `several`, `incomplete` and `unreachable`, and one of:
 
 - `{ source: "openlibrary", image }` with the picture bytes, or
 - `{ source: "dnb", isbn }` without bytes. The main process has loaded the picture only to check that it exists.
+
+`incomplete` says that a catalogue failed, which includes its cover request; `unreachable` says that both catalogues failed and nothing was found, so that the message can tell "could not be reached" from "nothing found". The German National Library is asked for a cover when Open Library has none or its request fails. Its cover address refuses ISBN-10 (status 400), so the request and the stored reference use the 13-digit form of the same ISBN.
 
 DNB bytes therefore never reach the form or a save call. A draft holds a cover as `{ source, image }` with the picture as a base64 string, which `useUnsaved` can compare, or as `{ source: "dnb", isbn }`.
 

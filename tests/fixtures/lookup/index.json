@@ -1,0 +1,110 @@
+{
+ "https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&query=num%3D9783551551672&recordSchema=MARC21-xml&maximumRecords=25": {
+  "file": "dnb-harry-potter.xml"
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9783551551672&format=json&jscmd=data": {
+  "file": "ol-data-harry-potter.json"
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9783551551672&format=json&jscmd=details": {
+  "file": "ol-details-harry-potter.json"
+ },
+ "https://covers.openlibrary.org/b/isbn/9783551551672-L.jpg?default=false": {
+  "status": 302,
+  "location": "https://archive.org/download/l_covers_0012/0012630802-L.jpg"
+ },
+ "https://archive.org/download/l_covers_0012/0012630802-L.jpg": {
+  "status": 302,
+  "location": "https://ia800100.us.archive.org/view_archive.php?file=0012630802-L.jpg"
+ },
+ "https://ia800100.us.archive.org/view_archive.php?file=0012630802-L.jpg": {
+  "file": "cover.jpg"
+ },
+ "https://portal.dnb.de/opac/mvb/cover?isbn=9783551551672": {
+  "file": "cover.jpg"
+ },
+ "https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&query=num%3D9783423282383&recordSchema=MARC21-xml&maximumRecords=25": {
+  "file": "dnb-countdown.xml"
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9783423282383&format=json&jscmd=data": {
+  "file": "ol-none.json"
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9783423282383&format=json&jscmd=details": {
+  "file": "ol-none.json"
+ },
+ "https://portal.dnb.de/opac/mvb/cover?isbn=9783423282383": {
+  "file": "cover.jpg"
+ },
+ "https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&query=num%3D9780141439518&recordSchema=MARC21-xml&maximumRecords=25": {
+  "file": "dnb-none.xml"
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9780141439518&format=json&jscmd=data": {
+  "file": "ol-data-pride.json"
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9780141439518&format=json&jscmd=details": {
+  "file": "ol-details-pride.json"
+ },
+ "https://covers.openlibrary.org/b/isbn/9780141439518-L.jpg?default=false": {
+  "status": 302,
+  "location": "https://archive.org/download/l_covers_0012/0012645114-L.jpg"
+ },
+ "https://archive.org/download/l_covers_0012/0012645114-L.jpg": {
+  "status": 302,
+  "location": "https://ia800100.us.archive.org/view_archive.php?file=0012645114-L.jpg"
+ },
+ "https://ia800100.us.archive.org/view_archive.php?file=0012645114-L.jpg": {
+  "file": "cover.jpg"
+ },
+ "https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&query=num%3D9783150000014&recordSchema=MARC21-xml&maximumRecords=25": {
+  "file": "dnb-faust.xml"
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9783150000014&format=json&jscmd=data": {
+  "file": "ol-none.json"
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9783150000014&format=json&jscmd=details": {
+  "file": "ol-none.json"
+ },
+ "https://portal.dnb.de/opac/mvb/cover?isbn=9783150000014": {
+  "status": 404,
+  "file": "not-found.html"
+ },
+ "https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&query=num%3D9783000002007&recordSchema=MARC21-xml&maximumRecords=25": {
+  "file": "dnb-none.xml"
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9783000002007&format=json&jscmd=data": {
+  "file": "ol-none.json"
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9783000002007&format=json&jscmd=details": {
+  "file": "ol-none.json"
+ },
+ "https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&query=num%3D9783000002014&recordSchema=MARC21-xml&maximumRecords=25": {
+  "fail": true
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9783000002014&format=json&jscmd=data": {
+  "fail": true
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9783000002014&format=json&jscmd=details": {
+  "fail": true
+ },
+ "https://covers.openlibrary.org/b/isbn/9783000002014-L.jpg?default=false": {
+  "fail": true
+ },
+ "https://portal.dnb.de/opac/mvb/cover?isbn=9783000002014": {
+  "fail": true
+ },
+ "https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&query=num%3D9783000002021&recordSchema=MARC21-xml&maximumRecords=25": {
+  "file": "dnb-none.xml"
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9783000002021&format=json&jscmd=data": {
+  "file": "ol-none.json"
+ },
+ "https://openlibrary.org/api/books?bibkeys=ISBN:9783000002021&format=json&jscmd=details": {
+  "file": "ol-none.json"
+ },
+ "https://covers.openlibrary.org/b/isbn/9783000002021-L.jpg?default=false": {
+  "status": 302,
+  "location": "https://example.invalid/cover.jpg"
+ },
+ "https://example.invalid/cover.jpg": {
+  "file": "cover.jpg"
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "ISBN:9780141439518": {
+  "details": {
+   "title": "Pride and Prejudice",
+   "publishers": [
+    "Penguin Books"
+   ],
+   "publish_date": "2003",
+   "languages": [
+    {
+     "key": "/languages/eng"
+    }
+   ],
+   "description": "A description the lookup leaves alone."
+  }
+ }
+}
