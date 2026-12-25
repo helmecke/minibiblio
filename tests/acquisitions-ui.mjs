@@ -59,6 +59,8 @@ async function budget() {
   assert.equal(await balance(), "-5,00 €");
   await addMoney("Geldspende", `${day("01-02")}`, "2,50", "Fiktive Spenderin");
   assert.equal(await balance(), "-2,50 €");
+  const headers = name => panel(name).locator("thead th").allTextContents();
+  assert.ok((await headers("Geldbuchungen")).includes("Spender/in"));
   await addMoney("Feste Mittel", `${thisYear - 1}-12-31`, "100");
   const money = panel("Geldbuchungen");
   const oldRow = money.locator("tbody tr", { hasText: `${thisYear - 1}-12-31` });
@@ -134,11 +136,30 @@ async function invoices() {
   const added = form.getByRole("group", { name: "Medium 2" });
   await field(added, "Titel").fill("Fiktive Neuerwerbung");
   await field(added, "Preis inkl. MwSt. (€)").fill("12,99");
+  await section("Budget").click();
+  await button(panel("Geldbuchungen"), "Hinzufügen").click();
+  await field(panel("Geldbuchungen"), "Betrag (€)").fill("77");
+  await section("Rechnungen").click();
+  assert.equal(await field(form, "Lieferant").inputValue(), "Fiktive Buchhandlung");
+  assert.equal(await field(form.getByRole("group", { name: "Medium 2" }), "Titel").inputValue(), "Fiktive Neuerwerbung");
+  for (const [price, shipping] of [["-1", "3,95"], ["12,99", "-1"]]) {
+    await field(added, "Preis inkl. MwSt. (€)").fill(price);
+    await field(form, "Versandkosten (€)").fill(shipping);
+    await button(form, "Rechnung speichern").click();
+    await ui.getByRole("alert").getByText("von 0 bis 10.000.000 €", { exact: false }).waitFor();
+    assert.ok(!(await ui.getByRole("alert").innerText()).includes("größer als null"));
+  }
+  await field(added, "Preis inkl. MwSt. (€)").fill("12,99");
+  await field(form, "Versandkosten (€)").fill("3,95");
   await button(form, "Rechnung speichern").click();
   const saved = panel(`Rechnung: Fiktive Buchhandlung · ${day("02-01")}`);
   await saved.getByText("24,44", { exact: false }).waitFor();
   assert.equal((await books()).length, before + 1);
   assert.equal((await book("Fiktive Neuerwerbung")).status, "available");
+  await section("Budget").click();
+  await panel("Budget").getByText("24,44", { exact: false }).waitFor();
+  assert.equal(await field(panel("Geldbuchungen"), "Betrag (€)").inputValue(), "77");
+  await button(panel("Geldbuchungen"), "Abbrechen").click();
   await openRecord("Wildes Grün");
   assert.equal(await origin(), `Gekauft bei Fiktive Buchhandlung, Rechnung vom ${day("02-01")}, 7,50 €`);
 
@@ -192,6 +213,8 @@ async function donations() {
   await button(form, "Speichern").click();
   await form.waitFor({ state: "hidden" });
   assert.equal(await list.locator("tbody tr").count(), 2);
+  const columns = await list.locator("thead th").allTextContents();
+  assert.ok(columns.includes("Spender/in") && !columns.join().includes("optional"));
   await openRecord("Zwischen den Zeilen");
   assert.equal(await origin(), `Spende vom ${day("02-02")}`);
   await openRecord("Geschenktes Buch");
@@ -303,6 +326,20 @@ async function type(target, text) {
   await page.keyboard.press("Control+A");
   await page.keyboard.press("Delete");
   if (text) await page.keyboard.insertText(text);
+}
+
+async function separators() {
+  await showCatalog();
+  await view("Alle Medien");
+  const line = title => page.locator("tbody tr", { hasText: title }).locator("small").innerText();
+  assert.equal((await line("Fiktive Neuerwerbung")).trim(), "");
+  assert.match(await line("Wildes Grün"), /^Johanna Feld · \d{4}$/);
+  await openRecord("Fiktive Neuerwerbung");
+  await page.locator(".detail-head button.primary").click();
+  assert.equal((await dialog().locator(".dialog-book small").innerText()).trim(), (await book("Fiktive Neuerwerbung")).catalogId);
+  await page.keyboard.press("Escape");
+  await dialog().waitFor({ state: "hidden" });
+  await showCatalog();
 }
 
 /** Selecting across searches and retiring the selection, with the keyboard only. */
@@ -445,6 +482,14 @@ async function files() {
   await button(ui, "werkzeug.exe speichern").click();
   await ui.getByRole("alert").getByText("darf die Bibliothek nicht überschreiben", { exact: false }).waitFor();
 
+  await chooseFiles([join(dir, "nicht-vorhanden.pdf")]);
+  await button(ui, "Dateien anhängen").click();
+  await ui.getByRole("alert").getByText("kann nicht gelesen werden", { exact: false }).waitFor();
+  assert.equal(await filesTable().locator("tbody tr").count(), 2);
+  await chooseTarget(dir);
+  await button(ui, "werkzeug.exe speichern").click();
+  await ui.getByRole("alert").getByText("kann dort nicht gespeichert werden", { exact: false }).waitFor();
+
   await button(ui, "werkzeug.exe löschen").click();
   await filesTable().getByText("werkzeug.exe").waitFor({ state: "hidden" });
 
@@ -520,8 +565,9 @@ async function summaries() {
   assert.equal(await app.evaluate(() => globalThis.suggested), `minibiblio-${thisYear}.pdf`);
   const german = await pdfText(target);
   const invoice = (await page.evaluate(() => window.library.acquisitions.overview())).invoices[0];
-  for (const expected of [`Erwerbungsübersicht ${thisYear}`, "Anfangsbestand", "Endbestand", "Fiktive Buchhandlung", "Wildes Grün", "7,50", "12,99", "25,49", "12,34", invoice.lines[0].catalogId, "Gespendeter Atlas", "Geschenktes Buch", "Veraltet", "Verschenkt", day("02-06")]) assert.ok(german.includes(expected), `German PDF: ${expected}\n${german}`);
+  for (const expected of [`Erwerbungsübersicht ${thisYear}`, "Anfangsbestand", "Endbestand", "Fiktive Buchhandlung", "Wildes Grün", "7,50", "12,99", "25,49", "12,34", invoice.lines[0].catalogId, "Gespendeter Atlas", "Geschenktes Buch", "Veraltet", "Verschenkt", day("02-06").split("-").reverse().join(".")]) assert.ok(german.includes(expected), `German PDF: ${expected}\n${german}`);
   for (const secret of ["GEHEIM", "Spenderin", "Fiktiver Spender", "Rechnung März", "fictional invoice"]) assert.ok(!german.includes(secret), secret);
+  assert.doesNotMatch(german, /\d{4}-\d{2}-\d{2}/);
   await pdfPicture(target, "summary-pdf-page-de");
 
   await button(page, "English").click();
@@ -530,7 +576,7 @@ async function summaries() {
   await button(panel("Yearly summary"), "Save as PDF").click();
   await ui.getByText("Saved.").waitFor();
   const text = await pdfText(english);
-  for (const expected of [`Acquisitions summary ${thisYear}`, "Opening balance", "Closing balance", "€25.49", "€12.34", "Money donation", "Gespendeter Atlas", "Given away", "Outdated"]) assert.ok(text.includes(expected), `English PDF: ${expected}\n${text}`);
+  for (const expected of [`Acquisitions summary ${thisYear}`, "Opening balance", "Closing balance", "€25.49", "€12.34", "Money donation", "Gespendeter Atlas", "Given away", "Outdated", day("02-06")]) assert.ok(text.includes(expected), `English PDF: ${expected}\n${text}`);
   for (const secret of ["GEHEIM", "Spenderin", "Fiktiver Spender", "Rechnung März"]) assert.ok(!text.includes(secret), secret);
   await chooseTarget(join(dir, "MiniBiblio.sqlite"));
   await button(panel("Yearly summary"), "Save as PDF").click();
@@ -574,6 +620,8 @@ async function yearClosing() {
   accept = true;
   await button(closing, `Jahr ${last} abschließen`).click();
   await closing.getByText(`Abgeschlossen bis einschließlich ${last}.`).waitFor();
+  const focused = () => page.evaluate(() => document.activeElement?.textContent);
+  await page.waitForFunction(text => document.activeElement?.textContent === text, `Abgeschlossen bis einschließlich ${last}.`);
   await closing.getByText("Derzeit kann kein Jahr abgeschlossen werden.", { exact: false }).waitFor();
   await shot("closing-de");
 
@@ -628,6 +676,10 @@ async function yearClosing() {
   await dialog().waitFor({ state: "hidden" });
   assert.equal((await book("Altes Spendenbuch")).retirement, undefined);
 
+  await button(page.locator(".detail-head"), "Löschen").click();
+  await page.getByText("Um es aus dem Bestand zu nehmen, wird es ausgesondert", { exact: false }).waitFor();
+  assert.ok(await book("Altes Spendenbuch"));
+
   // The catalog keeps the new title, the closed year's PDF the old one.
   await button(page, "Bearbeiten").click();
   await field(ui, "Titel").fill("Umbenanntes Spendenbuch");
@@ -651,6 +703,8 @@ async function yearClosing() {
   await button(page, "Deutsch").click();
   await button(panel("Jahresabschluss"), `Jahr ${last} wieder öffnen`).click();
   await panel("Jahresabschluss").getByText("Noch ist kein Jahr abgeschlossen.").waitFor();
+  await page.waitForFunction(() => document.activeElement?.textContent === "Noch ist kein Jahr abgeschlossen.");
+  assert.equal(await focused(), "Noch ist kein Jahr abgeschlossen.");
   assert.ok((await exportLast("reopened")).includes("Umbenanntes Spendenbuch"));
   await openOld();
   for (const name of ["Löschen", "Bearbeiten", "Dateien anhängen", "beleg.pdf löschen"]) assert.equal(await button(detail, name).isEnabled(), true, name);
@@ -688,7 +742,7 @@ async function languages() {
   for (const language of ["de", "en"]) {
     const t = key => translate(language, key), other = language === "de" ? "en" : "de";
     const seen = [];
-    const collect = async () => seen.push(await page.locator("body").textContent());
+    const collect = async () => seen.push(await page.locator("body").innerText());
     await openTool(t("management"), t("acquisitions"));
     const part = key => button(ui.getByRole("group", { name: t("acquisitionSections") }), t(key)).click();
     await part("budget");
@@ -728,10 +782,11 @@ async function languages() {
     await button(views(), t("allMedia")).click();
     // Without the fictional data that happens to contain German module words.
     const all = seen.join("\n").replaceAll("Fiktive Neuerwerbung", "").replaceAll("GEHEIM-Geldspender", "");
-    const missing = screenTexts.filter(key => !pattern(t(key)).test(all));
+    // Table headers are shown in capitals, where "ß" becomes "SS".
+    const missing = screenTexts.filter(key => !pattern(t(key).toUpperCase()).test(all.toUpperCase()));
     assert.deepEqual(missing, [], `texts missing in ${language}`);
     // Longer texts of the other language must not slip through.
-    const foreign = screenTexts.map(key => translate(other, key)).filter(text => text.length >= 9 && !text.includes("{") && !screenTexts.some(key => t(key).toLowerCase().includes(text.toLowerCase())) && pattern(text).test(all));
+    const foreign = screenTexts.map(key => translate(other, key)).filter(text => text.length >= 9 && !text.includes("{") && !screenTexts.some(key => t(key).toLowerCase().includes(text.toLowerCase())) && pattern(text.toUpperCase()).test(all.toUpperCase()));
     assert.deepEqual(foreign, [], `untranslated in ${language}`);
     await button(page, language === "de" ? "English" : "Deutsch").click();
   }
@@ -761,6 +816,7 @@ try {
   await connect();
   await budget();
   await invoices();
+  await separators();
   await files();
   await donations();
   await retirement();
