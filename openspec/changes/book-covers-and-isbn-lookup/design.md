@@ -39,7 +39,7 @@ Observed on 2026-12-25 with a few public ISBNs:
 
 `electron/lookup.ts` receives a `fetch` function and contains the source logic, so headless tests pass a stub. `electron/main.ts` supplies the `fetch` of a separate in-memory session created with `cache: false`, so nothing it loads reaches the disk cache.
 
-A `webRequest.onBeforeRequest` filter on that session cancels every address that is not HTTPS on `services.dnb.de`, `portal.dnb.de`, `openlibrary.org`, `covers.openlibrary.org`, `archive.org`, or a subdomain of `archive.org`. The filter also sees redirects, so they need no separate handling. The session sends no cookies and a generic user agent without library or user details. Each answer has a size limit (2 MB for data, 5 MB for pictures), and the whole lookup shares one 15-second deadline.
+A `webRequest.onBeforeRequest` filter on that session cancels every address that is not HTTPS on `services.dnb.de`, `portal.dnb.de`, `openlibrary.org`, `covers.openlibrary.org`, `archive.org`, or a subdomain of `archive.org`. The filter also sees redirects, so they need no separate handling. The session sends no cookies and a generic user agent without library or user details. Each answer has a size limit (512 KB for data, which leaves room for 25 full records, and 5 MB for pictures), and the whole lookup shares one 15-second deadline.
 
 *Alternative:* requests from the renderer. That would need a wider CSP and depend on each service's CORS rules.
 
@@ -48,11 +48,11 @@ A `webRequest.onBeforeRequest` filter on that session cancels every address that
 Both catalogues are asked in parallel. For Open Library, `data` and `details` are requested together.
 
 - **DNB fields:** title from MARC 245 `$a` with `$n` and `$p` for volumes, author from 100 `$a` (otherwise 700 with the author role), publisher from 264 `$b` (260 in older records), year from 264 or 260 `$c`, language from 041 `$a`, otherwise field 008.
-- **Subtitles:** 245 `$b` is dropped. There is no field for it, and it is often only "Roman".
+- **Subtitles:** 245 `$b` is dropped. There is no field for it, and it is often only "Roman". Some records put a statement of responsibility behind " / " inside another part, which is cut off too.
 - **Normalisation:** non-sorting marks are removed, text is normalised to NFC, "Last, First" becomes "First Last", and a year is the first four-digit number. Languages use the stored English names ("German", "English"), others through `Intl.DisplayNames`. Values longer than the catalog limits are cut.
 - **Several records:** only records whose 020 `$a` holds the ISBN count. The first is used; if their titles differ, the result carries a flag for the message.
 
-The MARC XML is read by a small function for `datafield`, `subfield`, and `controlfield` with entity decoding, because Node has no XML parser and this format is flat. A malformed answer counts as a failed source. Real answers, trimmed, serve as test fixtures.
+The MARC XML is read by a small function for `datafield`, `subfield`, and `controlfield` with entity decoding, because Node has no XML parser and this format is flat. The reader takes each part of an answer once, and every value is cut to 1,000 characters before it is normalised, so that no answer can hold up the main process, where the deadline cannot act. A malformed answer counts as a failed source. Real answers, trimmed, serve as test fixtures.
 
 *Alternative:* DNB's `oai_dc` format. It puts title, subtitle, and responsibility into one string that would have to be split by guessing.
 

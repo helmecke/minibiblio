@@ -118,6 +118,56 @@ test("a volume is titled with its number and name, and several titles are flagge
   assert.equal(result.incomplete, false);
 });
 
+test("a statement of responsibility inside a title part is left out", async () => {
+  const result = await lookup().find("9783833936340");
+  assert.equal(result.details.title, "Gregs Tagebuch. 3. Jetzt reicht's!");
+});
+
+test("a record of the National Library with another ISBN is ignored", async () => {
+  const other = marc("9783551551672", field("245", { a: "Ein anderes Buch" }) + field("100", { a: "Fremd, Frieda" }));
+  const result = await lookup(url => sources.national(url) ? new Response(other) : undefined).find("9783000002007");
+  assert.deepEqual([result.details, result.several, result.incomplete], [{}, false, false]);
+  // Beside a matching record it neither gives details nor counts as a second title.
+  const records = xml => xml.slice(xml.indexOf("<records>") + 9, xml.indexOf("</records>"));
+  const both = other.replace("<records>", `<records>${records(other)}`).replace(records(other) + "</records>", records(marc("9783000002007", field("245", { a: "Das gesuchte Buch" }))) + "</records>");
+  const mixed = await lookup(url => sources.national(url) ? new Response(both) : undefined).find("9783000002007");
+  assert.deepEqual([mixed.details.title, mixed.details.author, mixed.several], ["Das gesuchte Buch", undefined, false]);
+});
+
+test("catalogues that fail beside a cover that is found are not called unreachable", async () => {
+  const result = await lookup(url => sources.national(url) || sources.openLibrary(url) ? Response.error() : undefined).find("9783551551672");
+  assert.deepEqual([result.details, result.cover.source, result.incomplete, result.unreachable], [{}, "openlibrary", true, false]);
+});
+
+test("hostile answers at the size limit are read in well under a second", async () => {
+  const limit = 512 * 1024;
+  const start = '<searchRetrieveResponse><numberOfRecords>1</numberOfRecords><records><record><recordData><record xmlns="http://www.loc.gov/MARC21/slim">' + field("020", { a: "9783000002007" });
+  const end = "</record></recordData></record></records></searchRetrieveResponse>";
+  const room = limit - Buffer.byteLength(start + end) - 200;
+  const fill = (unit, space = room) => unit.repeat(Math.floor(space / Buffer.byteLength(unit)));
+  const title = content => `<datafield tag="245" ind1=" " ind2=" ">${content}</datafield>`;
+  const part = content => `<subfield code="a">${content}</subfield>`;
+  const shapes = {
+    "slashes in a title": title(part(`${fill("/")}x`)),
+    "many title parts of slashes": title(fill(part(`${"/".repeat(4000)}x`))),
+    "combining marks": title(part(`a${fill("\u0316\u0301")}`)),
+    "record openings without an end": fill("<record "),
+    "unclosed datafields": fill("<datafield>"),
+    "unclosed subfields": title(fill("<subfield ")),
+    "unclosed controlfields": fill("<controlfield "),
+    "ampersands": title(part(fill("&a")))
+  };
+  for (const [name, content] of Object.entries(shapes)) {
+    const answer = start + content + end;
+    assert.ok(Buffer.byteLength(answer) <= limit && Buffer.byteLength(answer) > limit - 9000, `${name}: ${Buffer.byteLength(answer)} bytes`);
+    const { find } = lookup(url => sources.national(url) ? new Response(answer) : undefined);
+    const begin = performance.now();
+    await find("9783000002007");
+    const took = performance.now() - begin;
+    assert.ok(took < 500, `${name}: ${Math.round(took)} ms`);
+  }
+});
+
 test("an edition only Open Library knows is taken from it, without description or subjects", async () => {
   const result = await lookup().find("9780141439518");
   assert.deepEqual(result.details, { title: "Pride and Prejudice", author: "Jane Austen", publisher: "Penguin Books", year: "2003", language: "English" });
@@ -154,7 +204,7 @@ test("malformed, refused and oversized answers count as a failed source", async 
     "no records despite a count": () => new Response("<searchRetrieveResponse><numberOfRecords>3</numberOfRecords></searchRetrieveResponse>"),
     "server error": () => new Response("", { status: 500 }),
     "not found": () => new Response("", { status: 404 }),
-    "too large": () => new Response(good.replace("<records>", `<records>${" ".repeat(2 * 1024 * 1024)}`))
+    "too large": () => new Response(good.replace("<records>", `<records>${" ".repeat(512 * 1024)}`))
   };
   for (const [name, answer] of Object.entries(bad)) {
     const result = await lookup(url => sources.national(url) ? answer() : undefined).find("9783551551672");

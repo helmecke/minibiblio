@@ -521,6 +521,8 @@ test("saving keeps, replaces or removes a cover and lists it without contents", 
     assert.deepEqual(stored(), [[bookId, "file", null, largest]]);
     save({ source: "dnb", isbn: "9783551551672" });
     assert.deepEqual(stored(), [[bookId, "dnb", "9783551551672", null]]);
+    save({ source: "dnb", isbn: "3-423-28238-X" });
+    assert.deepEqual(stored(), [[bookId, "dnb", "9783423282383", null]], "the cover address takes only the 13-digit form");
     save(null);
     assert.deepEqual(stored(), []);
     assert.deepEqual(listed(), [undefined, undefined]);

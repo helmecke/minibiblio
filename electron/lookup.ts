@@ -4,7 +4,8 @@ import { detailFields, normalizeIsbn, toIsbn13, type LookupCover, type LookupDet
 
 export type Fetch = (url: string, init: { signal: AbortSignal }) => Promise<Response>;
 export const DEADLINE = 15000;
-const DATA_LIMIT = 2 * 1024 * 1024;
+/** A record of the German National Library has a few kilobytes; 25 full ones, the most asked for, fit with room. */
+const DATA_LIMIT = 512 * 1024;
 const PICTURE_LIMIT = 5 * 1024 * 1024;
 
 const hosts = ["services.dnb.de", "portal.dnb.de", "openlibrary.org", "covers.openlibrary.org", "archive.org"];
@@ -58,8 +59,10 @@ export async function picture(fetch: Fetch, url: string, signal: AbortSignal): P
   return body;
 }
 
+/** Longer than any field the catalog keeps. Cut before anything else, so that no text costs more than this. */
+const FIELD_LIMIT = 1000;
 /** Text as the catalog stores it: without the non-sorting marks of library records, composed, single spaces. */
-const clean = (value: unknown): string => typeof value === "string" ? value.replace(/[\u0098\u009c]/g, "").normalize("NFC").replace(/\s+/g, " ").trim() : "";
+const clean = (value: unknown): string => typeof value === "string" ? value.slice(0, FIELD_LIMIT).replace(/[\u0098\u009c]/g, "").normalize("NFC").replace(/\s+/g, " ").trim() : "";
 const year = (value: unknown): string => /\d{4}/.exec(clean(value))?.[0] ?? "";
 /** "Last, First" becomes "First Last". */
 function personName(value: unknown): string {
@@ -82,15 +85,31 @@ const decode = (value: string) => value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,
 type Field = { tag: string; second: string; subfields: [code: string, value: string][] };
 type MarcRecord = { control: Map<string, string>; fields: Field[] };
 const attribute = (attributes: string, name: string) => new RegExp(`\\b${name}="([^"]*)"`).exec(attributes)?.[1] ?? "";
+/**
+ * The elements of one name, each as its attributes and content: every closing tag ends the one opened last before it.
+ * Each part of the text is read once, whatever the answer holds.
+ */
+function elements(xml: string, name: string): [attributes: string, content: string][] {
+  const opening = new RegExp(`<${name}(?=[\\s/>])`);
+  return xml.split(`</${name}>`).slice(0, -1).flatMap(part => {
+    const opened = part.split(opening);
+    if (opened.length < 2) return [];
+    const element = opened[opened.length - 1], end = element.indexOf(">");
+    return end < 0 ? [] : [[element.slice(0, end), element.slice(end + 1)] as [string, string]];
+  });
+}
+/** Elements that hold text only. */
+const texts = (xml: string, name: string) => elements(xml, name).filter(([, content]) => !content.includes("<"));
 /** The flat MARC XML of an answer of the German National Library. Throws on anything else. */
 function marcRecords(xml: string): MarcRecord[] {
   const count = /<numberOfRecords>(\d+)<\/numberOfRecords>/.exec(xml);
   if (!count || !xml.trimEnd().endsWith("</searchRetrieveResponse>")) throw new Error("The answer is malformed.");
-  const records = [...xml.matchAll(/<record\b[^>]*MARC21\/slim[^>]*>([\s\S]*?)<\/record>/g)].map(([, body]) => ({
-    control: new Map([...body.matchAll(/<controlfield\b([^>]*)>([^<]*)<\/controlfield>/g)].map(([, attributes, value]) => [attribute(attributes, "tag"), decode(value)])),
-    fields: [...body.matchAll(/<datafield\b([^>]*)>([\s\S]*?)<\/datafield>/g)].map(([, attributes, content]): Field => ({
+  // The record of the search result around each one has no such attribute.
+  const records = elements(xml, "record").filter(([attributes]) => attributes.includes("MARC21/slim")).map(([, body]) => ({
+    control: new Map(texts(body, "controlfield").map(([attributes, value]) => [attribute(attributes, "tag"), decode(value)])),
+    fields: elements(body, "datafield").map(([attributes, content]): Field => ({
       tag: attribute(attributes, "tag"), second: attribute(attributes, "ind2"),
-      subfields: [...content.matchAll(/<subfield\b([^>]*)>([^<]*)<\/subfield>/g)].map(([, sub, value]) => [attribute(sub, "code"), decode(value)])
+      subfields: texts(content, "subfield").map(([sub, value]) => [attribute(sub, "code"), decode(value)])
     }))
   }));
   if (Number(count[1]) > 0 && !records.length) throw new Error("The answer is malformed.");
@@ -100,9 +119,18 @@ function marcRecords(xml: string): MarcRecord[] {
 const fields = (record: MarcRecord, tag: string) => record.fields.filter(field => field.tag === tag);
 const values = (field: Field | undefined, code: string) => field?.subfields.filter(([name]) => name === code).map(([, value]) => value) ?? [];
 const value = (field: Field | undefined, code: string) => values(field, code)[0];
-/** The title with the number and name of a volume. Subtitles (245 $b) are left out. */
+/** Without the punctuation that leads on to the next part of a catalogue record. */
+function trimPunctuation(text: string): string {
+  let end = text.length;
+  while (end && "/:;=, ".includes(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+/**
+ * The title with the number and name of a volume. Subtitles (245 $b) are left out, and so is a statement of
+ * responsibility, which some records put behind " / " inside a part.
+ */
 function marcTitle(record: MarcRecord): string {
-  const parts = fields(record, "245")[0]?.subfields.filter(([code]) => code === "a" || code === "n" || code === "p").map(([, part]) => clean(part).replace(/\s*[/:;=,]+$/, "")).filter(Boolean) ?? [];
+  const parts = fields(record, "245")[0]?.subfields.filter(([code]) => code === "a" || code === "n" || code === "p").map(([, part]) => trimPunctuation(clean(part).split(" / ")[0])).filter(Boolean) ?? [];
   return parts.length > 1 ? parts.map(part => part.replace(/\.$/, "")).join(". ") : parts[0] ?? "";
 }
 function marcDetails(record: MarcRecord): LookupDetails {
