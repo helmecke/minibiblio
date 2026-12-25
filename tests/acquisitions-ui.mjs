@@ -712,6 +712,38 @@ async function yearClosing() {
   await ui.getByText("Keine Dateien angehängt.").waitFor();
 }
 
+/** Each section shows only itself: on screen, to assistive technology and to the Tab key. In both themes, at the default window size. */
+async function sectionsShown() {
+  const resize = (width, height) => app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [width, height]);
+  await resize(1440, 900);
+  const own = { "Budget": ["Budget", "Geldbuchungen"], "Rechnungen": ["Rechnungen"], "Gespendete Medien": ["Gespendete Medien"], "Jahresabschluss": ["Jahresabschluss", "Jahresübersicht"] };
+  const names = { "Budget": "budget", "Rechnungen": "invoices", "Gespendete Medien": "donations", "Jahresabschluss": "closing" };
+  await acquisitions();
+  for (const theme of ["light", "dark"]) {
+    for (const [name, headings] of Object.entries(own)) {
+      await section(name).click();
+      assert.deepEqual(await ui.locator("h2:visible").allTextContents(), headings, `on screen in ${name}`);
+      assert.deepEqual(await ui.getByRole("heading", { level: 2 }).allTextContents(), headings, `in the accessibility tree in ${name}`);
+      // Tab from the section buttons to the end of the tool and note which panels get focus.
+      await section("Jahresabschluss").focus();
+      const reached = new Set();
+      for (let i = 0; i < 200; i++) {
+        await page.keyboard.press("Tab");
+        const heading = await page.evaluate(() => document.activeElement?.closest(".parity") ? document.activeElement.closest("section")?.querySelector("h2")?.textContent ?? "" : null);
+        if (heading === null) break;
+        reached.add(heading);
+      }
+      assert.deepEqual([...reached].filter(heading => !headings.includes(heading)), [], `Tab order in ${name}`);
+      // Only the main area scrolls; a scrollbar of the page itself would be a second one.
+      assert.equal(await page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight), 0, `page scrollbar in ${name}`);
+      await page.evaluate(() => { document.activeElement?.blur(); document.querySelector("#main").scrollTop = 0; });
+      await shot(`section-${names[name]}-${theme}`);
+    }
+    await button(page, theme === "light" ? "Dunkles Design" : "Helles Design").click();
+  }
+  await resize(1400, 1000);
+}
+
 /** Module texts that are on screen without an error or confirmation. */
 const screenTexts = ["acquisitions", "budget", "balance", "kindOpening", "kindFunding", "kindDonation", "kindRefund", "invoiceTotal", "moneyEntries", "moneyKind", "date", "amount", "donor", "note", "actions", "notCounted",
   "invoices", "invoice", "newInvoice", "supplier", "invoiceDate", "shipping", "price", "total", "copies", "copy", "pickCopy", "newCopy", "removeCopy", "saveInvoice", "open", "close",
@@ -822,6 +854,7 @@ try {
   await retirement();
   await selectionByKeyboard();
   await summaries();
+  await sectionsShown();
   await yearClosing();
   await languages();
   console.log("Acquisitions UI passed");
