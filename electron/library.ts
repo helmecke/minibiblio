@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Book, Loan, Patron as Borrower } from "../src/api";
+import type { Origin } from "../src/acquisitions";
 import { addCalendarDays, defaultLoanPeriods, exceedsMaximum, extendedDueDate, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
 import type { Catalog, CsvPreview, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, Report, ReportRequest, Settings } from "../src/domain";
 import { previewCsv } from "./csv";
@@ -23,10 +24,15 @@ export class Library {
   listBooks(now = new Date()): Book[] {
     const rows = this.db.prepare(`SELECT c.*, COALESCE(d.color,'blue') AS color FROM parity_catalog_items c LEFT JOIN parity_display d ON d.catalog_item_id=c.id ORDER BY c.rowid`).all() as unknown as (CatalogRecord & { color: string })[];
     const history = this.db.prepare(`SELECT p.first_name || ' ' || p.last_name AS patron, l.checkout_date AS checkoutAt, l.due_date AS dueDate, l.return_date AS returnedAt, l.status FROM parity_loans l JOIN parity_patrons p ON p.id=l.patron_id WHERE l.catalog_item_id=? ORDER BY l.checkout_date DESC, l.rowid DESC`);
+    const origins = this.origins();
     return rows.map(book => {
       const loans = (history.all(book.id) as unknown as Required<Loan>[]).map(loan => ({ ...loan, status: loanStatusAt(loan.status, loan.dueDate, now) }));
-      return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron };
+      return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron, origin: origins.get(book.id) };
     });
+  }
+  private origins(): Map<string, Origin> {
+    const purchases = this.db.prepare("SELECT l.catalog_item_id AS itemId, i.supplier, i.invoice_date AS date, l.price_cents AS price FROM acq_invoice_items l JOIN acq_invoices i ON i.id=l.invoice_id").all() as unknown as { itemId: string; supplier: string; date: string; price: number }[];
+    return new Map(purchases.map(({ itemId, ...purchase }) => [itemId, { type: "purchase", ...purchase }]));
   }
   /** Checkout choices: only active patrons may borrow. */
   listBorrowers(): Borrower[] {

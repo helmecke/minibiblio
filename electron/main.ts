@@ -9,7 +9,7 @@ import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
 import { isLoanDays, LibraryError } from "../src/domain";
 import type { Catalog, Patron, Settings, ReportRequest } from "../src/domain";
-import type { MoneyInput } from "../src/acquisitions";
+import { MAX_COPIES, type InvoiceInput, type MoneyInput } from "../src/acquisitions";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "minibiblio", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.setName("MiniBiblio");
@@ -42,6 +42,16 @@ function stringFields(value: Record<string, unknown>, fields: string[], optional
 }
 function cents(value: unknown): asserts value is number {
   if (!Number.isSafeInteger(value)) throw new LibraryError("ERR_INPUT");
+}
+function list(value: unknown): asserts value is unknown[] {
+  if (!Array.isArray(value) || value.length > MAX_COPIES) throw new LibraryError("ERR_INPUT");
+}
+/** A form line names an existing copy or describes a new one. */
+function copyReference(line: Record<string, unknown>): void {
+  if ((line.itemId === undefined) === (line.copy === undefined)) throw new LibraryError("ERR_INPUT");
+  if (line.copy === undefined) { id(line.itemId); return; }
+  const fields = ["title", "author", "type", "isbn", "language"];
+  object(line.copy, fields); stringFields(line.copy, fields);
 }
 function bytes(value: unknown): asserts value is Uint8Array {
   if (!(value instanceof Uint8Array) || value.byteLength > MAX_CSV) throw new LibraryError("ERR_INPUT");
@@ -166,6 +176,13 @@ else {
       backups.restoreFrom(result.filePaths[0], Boolean(testDir && process.env.MINIBIBLIO_TEST_FAIL_RESTORE === "1")); return true;
     });
     register("acquisitions:overview", 0, () => acquisitions.overview());
+    register("acquisitions:saveInvoice", 1, invoice => {
+      object(invoice, ["id", "supplier", "date", "shipping", "note", "lines"]); stringFields(invoice, ["id", "supplier", "date", "note"], ["id"]); if (invoice.id !== undefined) id(invoice.id);
+      cents(invoice.shipping); list(invoice.lines);
+      for (const line of invoice.lines) { object(line, ["itemId", "copy", "price"]); copyReference(line); cents(line.price); }
+      return acquisitions.saveInvoice(invoice as unknown as InvoiceInput);
+    });
+    register("acquisitions:deleteInvoice", 1, value => { id(value); return acquisitions.deleteInvoice(value); });
     register("acquisitions:saveMoney", 1, entry => {
       object(entry, ["id", "kind", "date", "amount", "donor", "note"]); stringFields(entry, ["id", "kind", "date", "donor", "note"], ["id"]); if (entry.id !== undefined) id(entry.id);
       cents(entry.amount);

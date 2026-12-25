@@ -25,6 +25,8 @@ const api: DesktopLibraryApi = {
   },
   acquisitions: {
     overview: () => ipcRenderer.invoke("acquisitions:overview"),
+    saveInvoice: invoice => ipcRenderer.invoke("acquisitions:saveInvoice", invoice),
+    deleteInvoice: id => ipcRenderer.invoke("acquisitions:deleteInvoice", id),
     saveMoney: entry => ipcRenderer.invoke("acquisitions:saveMoney", entry),
     deleteMoney: id => ipcRenderer.invoke("acquisitions:deleteMoney", id)
   },

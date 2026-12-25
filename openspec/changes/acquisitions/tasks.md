@@ -30,7 +30,7 @@ Acceptance criteria and their proof. "Rules" is `tests/acquisition-rules.mjs` (h
 ## 3. Invoices
 
 - [x] 3.1 (AC1, AC3, AC9) Add invoice save and delete with new and existing copies, the invoice part of the balance, and refusal to delete a copy on an invoice. Verify with rules covering correcting an invoice that holds a retired copy (seeded), refusing to add a retired copy, the date range, totals with shipping, atomic rejection without consuming catalog IDs, origin exclusivity, removing a line, deleting an invoice and deletion protection.
-- [ ] 3.2 (AC1) Add the invoice list and form with the copy picker, and show origin on the catalog record. Verify with the UI run that one save creates a new copy and links an existing one, the record shows supplier, date and price, an untouched copy shows "not recorded", and an invoice can be corrected and deleted.
+- [x] 3.2 (AC1) Add the invoice list and form with the copy picker, and show origin on the catalog record. Verify with the UI run that one save creates a new copy and links an existing one, the record shows supplier, date and price, an untouched copy shows "not recorded", and an invoice can be corrected and deleted.
 
 ## 4. Donated media
 

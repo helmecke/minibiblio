@@ -10,6 +10,8 @@ export type MoneyKind = (typeof moneyKinds)[number];
 export type MoneyInput = { id?: string; kind: MoneyKind; date: string; amount: number; donor: string; note: string };
 export type MoneyEntry = MoneyInput & { id: string; counted: boolean };
 export type Totals = { funding: number; donation: number; refund: number; invoices: number };
+/** Where a copy came from. */
+export type Origin = { type: "purchase"; supplier: string; date: string; price: number } | { type: "donation"; date: string; donor: string };
 export type NewCopy = { title: string; author: string; type: CatalogType; isbn: string; language: string };
 /** A line names an existing copy or describes one to be added to the catalog. */
 export type LineInput = ({ itemId: string } | { copy: NewCopy }) & { price: number };

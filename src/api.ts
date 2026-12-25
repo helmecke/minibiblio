@@ -1,5 +1,5 @@
 import type { Catalog, CatalogStatus, CsvPreview, CsvResult, DuplicateHandling, ImportSummary, LoanStatus, Patron as PatronRecord, Report, ReportRequest, Settings } from "./domain";
-import type { MoneyInput, Overview } from "./acquisitions";
+import type { InvoiceInput, MoneyInput, Origin, Overview } from "./acquisitions";
 
 export type Patron = { id: string; name: string };
 export type Loan = { patron: string; checkoutAt: string; returnedAt: string | null; dueDate?: string; status?: LoanStatus };
@@ -8,6 +8,8 @@ export type Book = {
   catalogId?: string;
   isbn: string; color: string; description: string; patron?: string;
   status?: CatalogStatus;
+  /** Desktop only; absent while no origin is recorded. */
+  origin?: Origin;
   history: Loan[];
 };
 export interface LibraryApi {
@@ -26,6 +28,8 @@ export interface DesktopLibraryApi extends LibraryApi {
 /** Acquisitions and retirement operations across the preload bridge. Save methods create when id is absent. */
 export interface AcquisitionsBridge {
   overview(): Promise<Overview>;
+  saveInvoice(invoice: InvoiceInput): Promise<string>;
+  deleteInvoice(id: string): Promise<void>;
   saveMoney(entry: MoneyInput): Promise<void>;
   deleteMoney(id: string): Promise<void>;
 }

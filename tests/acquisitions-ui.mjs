@@ -92,9 +92,80 @@ async function budget() {
   assert.equal(await balance(), "100,00 €");
 }
 
+const section = name => button(ui.getByRole("group", { name: "Bereiche der Erwerbung" }), name);
+const books = () => page.evaluate(() => window.library.listBooks());
+const book = async title => (await books()).find(entry => entry.title === title);
+async function showCatalog() { await sidebar().getByRole("button", { name: /Katalog/ }).click(); }
+/** The catalog record of one copy, from the list of all media. */
+async function openRecord(title) {
+  await showCatalog();
+  await button(page, `${title} ansehen`).click();
+  await page.locator(".detail-head").waitFor();
+}
+const origin = () => page.locator(".facts div", { hasText: "Herkunft" }).locator("strong").innerText().then(text => text.replaceAll("\u00a0", " "));
+async function pick(form, query, title) {
+  await field(form, "Vorhandenes Medium suchen").fill(query);
+  await button(form, `${title} hinzufügen`).click();
+}
+
+/** Invoices: one save creates a new copy and links an existing one; corrections and deletion. */
+async function invoices() {
+  await openRecord("Wildes Grün");
+  assert.equal(await origin(), "Nicht erfasst");
+  await acquisitions();
+  await section("Rechnungen").click();
+  const before = (await books()).length;
+  await button(panel("Rechnungen"), "Neue Rechnung").click();
+  const form = panel("Neue Rechnung");
+  await field(form, "Lieferant").fill("Fiktive Buchhandlung");
+  await field(form, "Rechnungsdatum").fill(`${thisYear}-02-01`);
+  await field(form, "Versandkosten (€)").fill("3,95");
+  await pick(form, "Wildes", "Wildes Grün");
+  await field(form.getByRole("group", { name: "Medium 1" }), "Preis inkl. MwSt. (€)").fill("7,50");
+  await button(form, "Neues Medium").click();
+  const added = form.getByRole("group", { name: "Medium 2" });
+  await field(added, "Titel").fill("Fiktive Neuerwerbung");
+  await field(added, "Preis inkl. MwSt. (€)").fill("12,99");
+  await button(form, "Rechnung speichern").click();
+  const saved = panel(`Rechnung: Fiktive Buchhandlung · ${thisYear}-02-01`);
+  await saved.getByText("24,44", { exact: false }).waitFor();
+  assert.equal((await books()).length, before + 1);
+  assert.equal((await book("Fiktive Neuerwerbung")).status, "available");
+  await openRecord("Wildes Grün");
+  assert.equal(await origin(), `Gekauft bei Fiktive Buchhandlung, Rechnung vom ${thisYear}-02-01, 7,50 €`);
+
+  await acquisitions();
+  await section("Rechnungen").click();
+  await button(ui, `Fiktive Buchhandlung ${thisYear}-02-01 ansehen`).click();
+  await button(saved, "Bearbeiten").click();
+  const correction = panel("Rechnung bearbeiten");
+  await field(correction, "Versandkosten (€)").fill("5");
+  await field(correction, "Vorhandenes Medium suchen").fill("Wildes");
+  await correction.getByText("Kein passendes Medium", { exact: false }).waitFor();
+  await field(correction, "Vorhandenes Medium suchen").fill("");
+  await button(correction, "Rechnung speichern").click();
+  await saved.getByText("25,49", { exact: false }).waitFor();
+  await shot("invoice-de");
+
+  await button(panel("Rechnungen"), "Neue Rechnung").click();
+  await field(form, "Lieferant").fill("Fiktiver Versand");
+  await button(form, "Neues Medium").click();
+  await field(form.getByRole("group", { name: "Medium 1" }), "Titel").fill("Kurz erworben");
+  await field(form.getByRole("group", { name: "Medium 1" }), "Preis inkl. MwSt. (€)").fill("150");
+  await button(form, "Rechnung speichern").click();
+  await ui.locator(".budget-warning").waitFor();
+  const doomed = panel(`Rechnung: Fiktiver Versand · ${await today()}`);
+  await button(doomed, "Löschen").click();
+  await doomed.waitFor({ state: "hidden" });
+  assert.equal(await ui.locator(".budget-warning").count(), 0);
+  assert.equal((await book("Kurz erworben")).origin, undefined);
+}
+const today = () => page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
+
 try {
   await connect();
   await budget();
+  await invoices();
   console.log("Acquisitions UI passed");
   console.log("Disposable profile:", dir);
   console.log("Screenshots:", screenshots);
