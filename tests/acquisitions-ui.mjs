@@ -454,6 +454,85 @@ async function files() {
   await rm(other, { recursive: true });
 }
 
+/** The text of a PDF with its line breaks and spacing flattened. Raw bytes would hide it. */
+async function pdfText(path) {
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = getDocument({ data: new Uint8Array(await readFile(path)), useSystemFonts: true });
+  const document = await task.promise;
+  const parts = [];
+  for (let number = 1; number <= document.numPages; number++) {
+    const content = await (await document.getPage(number)).getTextContent();
+    parts.push(content.items.map(entry => entry.str + (entry.hasEOL ? " " : "")).join(""));
+  }
+  await task.destroy();
+  return parts.join(" ").replace(/\s+/g, " ");
+}
+/** Draws the first page with pdf.js in the app's Chromium, to have a picture of the generated file. */
+async function pdfPicture(path, name) {
+  const { chromium } = await import("playwright");
+  const { pathToFileURL } = await import("node:url");
+  const browser = await chromium.launch({ channel: "msedge", args: ["--allow-file-access-from-files"] });
+  try {
+    const viewer = await browser.newPage({ viewport: { width: 900, height: 1270 } });
+    const lib = file => pathToFileURL(join(process.cwd(), "node_modules", "pdfjs-dist", "build", file)).href;
+    const harness = join(dir, "pdf-page.html");
+    await writeFile(harness, `<!doctype html><meta charset="utf-8"><body style="margin:0;background:#fff"><canvas></canvas><script type="module">
+      const pdfjs = await import(${JSON.stringify(lib("pdf.mjs"))});
+      pdfjs.GlobalWorkerOptions.workerSrc = ${JSON.stringify(lib("pdf.worker.mjs"))};
+      const data = Uint8Array.from(atob("${(await readFile(path)).toString("base64")}"), c => c.charCodeAt(0));
+      const page = await (await pdfjs.getDocument({ data }).promise).getPage(1);
+      const viewport = page.getViewport({ scale: 1.5 });
+      const canvas = document.querySelector("canvas");
+      canvas.width = viewport.width; canvas.height = viewport.height;
+      await page.render({ canvas, viewport }).promise;
+      document.title = "ready";
+    </script>`);
+    await viewer.goto(pathToFileURL(harness).href);
+    await viewer.waitForFunction(() => document.title === "ready");
+    await viewer.locator("canvas").screenshot({ path: join(screenshots, `${name}.png`) });
+  } finally { await browser.close(); }
+}
+
+/** The generated PDF in both languages, without donors, notes or attachments. */
+async function summaries() {
+  await page.evaluate(async year => {
+    const api = window.library.acquisitions;
+    await api.saveMoney({ kind: "donation", date: `${year}-02-04`, amount: 1234, donor: "GEHEIM-Geldspender", note: "GEHEIM-Geldnotiz" });
+    await api.addDonations({ date: `${year}-02-05`, donor: "GEHEIM-Medienspender", items: [{ copy: { title: "Gespendeter Atlas", author: "", type: "book", isbn: "", language: "German" } }] });
+    const [invoice] = (await api.overview()).invoices;
+    await api.saveInvoice({ id: invoice.id, supplier: invoice.supplier, date: invoice.date, shipping: invoice.shipping, note: "GEHEIM-Rechnungsnotiz", lines: invoice.lines.map(line => ({ itemId: line.itemId, price: line.price })) });
+    const lost = (await window.library.listBooks()).find(entry => entry.title === "Gespendeter Atlas");
+    await api.retire({ itemIds: [lost.id], date: `${year}-02-06`, reason: "given_away", note: "GEHEIM-Aussonderungsnotiz" });
+  }, thisYear);
+  await acquisitions();
+  await section("Jahresabschluss").click();
+  const summary = panel("Jahresübersicht");
+  const target = join(dir, "summary-de.pdf");
+  await chooseTarget(target);
+  await button(summary, "Als PDF speichern").click();
+  await ui.getByText("Gespeichert.").waitFor();
+  assert.equal(await app.evaluate(() => globalThis.suggested), `minibiblio-${thisYear}.pdf`);
+  const german = await pdfText(target);
+  const invoice = (await page.evaluate(() => window.library.acquisitions.overview())).invoices[0];
+  for (const expected of [`Erwerbungsübersicht ${thisYear}`, "Anfangsbestand", "Endbestand", "Fiktive Buchhandlung", "Wildes Grün", "7,50", "12,99", "25,49", "12,34", invoice.lines[0].catalogId, "Gespendeter Atlas", "Geschenktes Buch", "Veraltet", "Verschenkt", `${thisYear}-02-06`]) assert.ok(german.includes(expected), `German PDF: ${expected}\n${german}`);
+  for (const secret of ["GEHEIM", "Spenderin", "Fiktiver Spender", "Rechnung März", "fictional invoice"]) assert.ok(!german.includes(secret), secret);
+  await pdfPicture(target, "summary-pdf-page-de");
+
+  await button(page, "English").click();
+  const english = join(dir, "summary-en.pdf");
+  await chooseTarget(english);
+  await button(panel("Yearly summary"), "Save as PDF").click();
+  await ui.getByText("Saved.").waitFor();
+  const text = await pdfText(english);
+  for (const expected of [`Acquisitions summary ${thisYear}`, "Opening balance", "Closing balance", "€25.49", "€12.34", "Money donation", "Gespendeter Atlas", "Given away", "Outdated"]) assert.ok(text.includes(expected), `English PDF: ${expected}\n${text}`);
+  for (const secret of ["GEHEIM", "Spenderin", "Fiktiver Spender", "Rechnung März"]) assert.ok(!text.includes(secret), secret);
+  await chooseTarget(join(dir, "MiniBiblio.sqlite"));
+  await button(panel("Yearly summary"), "Save as PDF").click();
+  await ui.getByRole("alert").getByText("cannot overwrite the library", { exact: false }).waitFor();
+  await button(page, "Deutsch").click();
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
+}
+
 try {
   await connect();
   await budget();
@@ -462,6 +541,7 @@ try {
   await donations();
   await retirement();
   await selectionByKeyboard();
+  await summaries();
   console.log("Acquisitions UI passed");
   console.log("Disposable profile:", dir);
   console.log("Screenshots:", screenshots);

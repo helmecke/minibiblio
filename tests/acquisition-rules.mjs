@@ -547,7 +547,7 @@ test("the suggested name for saving holds no path or device name", () => {
   for (const [name, expected] of Object.entries(cases)) assert.equal(suggestedName(name), expected, JSON.stringify(name));
 });
 
-test("saving a file never replaces the library, by any path or a hard link", async () => {
+test("saving an attachment or a summary never replaces the library, by any path or a hard link", async () => {
   const { path, backups, close } = empty();
   try {
     const before = await readFile(path);

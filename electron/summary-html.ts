@@ -7,7 +7,7 @@ const escapes: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;"
 const escape = (value: string | number) => String(value).replace(/[&<>"']/g, character => escapes[character]);
 
 const style = `@page{size:A4;margin:16mm}body{font:10pt "Segoe UI",sans-serif;color:#000;margin:0}h1{font-size:17pt}h2{font-size:12pt;margin:18pt 0 6pt}h3{font-size:10pt;margin:10pt 0 3pt}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:2pt 6pt 2pt 0;border-bottom:0.5pt solid #bbb;overflow-wrap:anywhere}th{font-weight:600}thead{display:table-header-group}tr{break-inside:avoid}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:2pt 6pt 2pt 0;border-bottom:0.5pt solid #bbb;overflow-wrap:anywhere}th{font-weight:600;white-space:nowrap}thead{display:table-header-group}tr{break-inside:avoid}
 .number{text-align:right;white-space:nowrap}.date{white-space:nowrap;width:12%}.id{width:16%}.balance{width:auto;min-width:50%}.balance th,.balance td{padding-right:24pt}`;
 
 export function summaryHtml(summary: Summary, language: Language): string {

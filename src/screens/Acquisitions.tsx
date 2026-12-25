@@ -3,12 +3,13 @@ import type { Book, DesktopLibraryApi } from "../api";
 import { formatAmount, type Overview } from "../acquisitions";
 import { translate, type Language, type MessageKey } from "../i18n";
 import Budget from "./acquisitions/Budget";
+import Closing from "./acquisitions/Closing";
 import Donations from "./acquisitions/Donations";
 import Invoices from "./acquisitions/Invoices";
 import type { SectionProps } from "./acquisitions/section";
 import { Screen, useLoaded, useScreenStatus } from "./Screen";
 
-const sections = [["budget", Budget], ["invoices", Invoices], ["donations", Donations]] as const;
+const sections = [["budget", Budget], ["invoices", Invoices], ["donations", Donations], ["yearClosing", Closing]] as const;
 
 export default function Acquisitions({ library, language }: { library: DesktopLibraryApi; language: Language }) {
   const t = (key: MessageKey) => translate(language, key);

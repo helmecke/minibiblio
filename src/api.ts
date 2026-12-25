@@ -41,6 +41,8 @@ export interface AcquisitionsBridge {
   /** Asks where to save a copy; false when cancelled. */
   saveFile(fileId: string): Promise<boolean>;
   deleteFile(fileId: string): Promise<void>;
+  /** Asks where to save the year's PDF; false when cancelled. */
+  exportSummary(year: number, language: "de" | "en"): Promise<boolean>;
   retire(retirement: RetireInput): Promise<void>;
   undoRetirement(itemId: string): Promise<void>;
   saveMoney(entry: MoneyInput): Promise<void>;

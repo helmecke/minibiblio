@@ -34,6 +34,7 @@ const api: DesktopLibraryApi = {
     openFile: fileId => ipcRenderer.invoke("acquisitions:openFile", fileId),
     saveFile: fileId => ipcRenderer.invoke("acquisitions:saveFile", fileId),
     deleteFile: fileId => ipcRenderer.invoke("acquisitions:deleteFile", fileId),
+    exportSummary: (year, language) => ipcRenderer.invoke("acquisitions:exportSummary", year, language),
     retire: retirement => ipcRenderer.invoke("acquisitions:retire", retirement),
     undoRetirement: itemId => ipcRenderer.invoke("acquisitions:undoRetirement", itemId),
     saveMoney: entry => ipcRenderer.invoke("acquisitions:saveMoney", entry),

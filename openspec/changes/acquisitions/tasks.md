@@ -50,7 +50,7 @@ Acceptance criteria and their proof. "Rules" is `tests/acquisition-rules.mjs` (h
 ## 7. Yearly summary
 
 - [x] 7.1 (AC5) Add the summary data and its escaped German and English HTML with the lists as specified. Verify with rules that only the chosen year's records appear, every list field is present, the balances reconcile, the opening-year case and the earlier year (no balance, no totals, records listed) match the specs, markup in titles is escaped, and no donor name or note occurs.
-- [ ] 7.2 (AC5) Add PDF export through the hidden window, refusing the library file as target, and the `pdfjs-dist` development dependency. Verify with rules the refused target, and with the UI run that the extracted text of the generated PDF contains the expected records and totals in both languages and none of the seeded donor names or notes, and that attached files are not in it.
+- [x] 7.2 (AC5) Add PDF export through the hidden window, refusing the library file as target, and the `pdfjs-dist` development dependency. Verify with rules the refused target, and with the UI run that the extracted text of the generated PDF contains the expected records and totals in both languages and none of the seeded donor names or notes, and that attached files are not in it.
 
 ## 8. Year closing
 

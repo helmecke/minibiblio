@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { openLibrary } from "./database";
 import { clearFolder, suggestedName, writeForOpening } from "./files";
+import { summaryHtml } from "./summary-html";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
 import { isLoanDays, LibraryError } from "../src/domain";
@@ -29,6 +30,8 @@ if (testDir) {
 let database: ReturnType<typeof openLibrary> | undefined;
 let window: BrowserWindow | undefined;
 let selectedExport: { bytes: Buffer; hash: string } | undefined;
+/** The summary being printed, served from memory only while its hidden window loads it. */
+let summaryPage: string | undefined;
 const MAX_EXPORT = 64 * 1024 * 1024;
 const MAX_CSV = 16 * 1024 * 1024;
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -41,7 +44,7 @@ function object(value: unknown, fields: string[]): asserts value is Record<strin
 function stringFields(value: Record<string, unknown>, fields: string[], optional: string[] = []): void {
   for (const field of fields) if (!(optional.includes(field) && value[field] === undefined) && (typeof value[field] !== "string" || (value[field] as string).length > 1000000)) throw new LibraryError("ERR_INPUT");
 }
-function cents(value: unknown): asserts value is number {
+function integer(value: unknown): asserts value is number {
   if (!Number.isSafeInteger(value)) throw new LibraryError("ERR_INPUT");
 }
 function list(value: unknown): asserts value is unknown[] {
@@ -82,12 +85,25 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   /** Copies written for opening. One folder per profile, so that each run clears only its own. */
   const openedFiles = () => join(app.getPath("temp"), `minibiblio-files-${hash(Buffer.from(app.getPath("userData"))).slice(0, 16)}`);
+  /** Prints in a window of its own that runs no script and has no bridge. */
+  async function printPdf(html: string): Promise<Buffer> {
+    summaryPage = html;
+    const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+    try {
+      await printer.loadURL("minibiblio://app/summary.html");
+      return await printer.webContents.printToPDF({ pageSize: "A4", preferCSSPageSize: true });
+    } finally { summaryPage = undefined; printer.destroy(); }
+  }
   app.on("second-instance", () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
   app.whenReady().then(async () => {
     const root = resolve(app.getAppPath(), "dist");
     protocol.handle("minibiblio", request => {
       const url = new URL(request.url);
       if (url.hostname !== "app") return new Response("Not found", { status: 404 });
+      if (url.pathname === "/summary.html") {
+        return summaryPage === undefined ? new Response("Not found", { status: 404 })
+          : new Response(summaryPage, { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+      }
       const target = resolve(root, "." + decodeURIComponent(url.pathname));
       if (target !== root && !target.startsWith(root + sep)) return new Response("Forbidden", { status: 403 });
       return net.fetch(pathToFileURL(target === root ? join(root, "index.html") : target).toString());
@@ -183,8 +199,8 @@ else {
     register("acquisitions:overview", 0, () => acquisitions.overview());
     register("acquisitions:saveInvoice", 1, invoice => {
       object(invoice, ["id", "supplier", "date", "shipping", "note", "lines"]); stringFields(invoice, ["id", "supplier", "date", "note"], ["id"]); if (invoice.id !== undefined) id(invoice.id);
-      cents(invoice.shipping); list(invoice.lines);
-      for (const line of invoice.lines) { object(line, ["itemId", "copy", "price"]); copyReference(line); cents(line.price); }
+      integer(invoice.shipping); list(invoice.lines);
+      for (const line of invoice.lines) { object(line, ["itemId", "copy", "price"]); copyReference(line); integer(line.price); }
       return acquisitions.saveInvoice(invoice as unknown as InvoiceInput);
     });
     register("acquisitions:deleteInvoice", 1, value => { id(value); return acquisitions.deleteInvoice(value); });
@@ -206,7 +222,7 @@ else {
     register("acquisitions:undoRetirement", 1, value => { id(value); return acquisitions.undoRetirement(value); });
     register("acquisitions:saveMoney", 1, entry => {
       object(entry, ["id", "kind", "date", "amount", "donor", "note"]); stringFields(entry, ["id", "kind", "date", "donor", "note"], ["id"]); if (entry.id !== undefined) id(entry.id);
-      cents(entry.amount);
+      integer(entry.amount);
       return acquisitions.saveMoney(entry as unknown as MoneyInput);
     });
     register("acquisitions:deleteMoney", 1, value => { id(value); return acquisitions.deleteMoney(value); });
@@ -231,6 +247,14 @@ else {
       backups.writeOutside(result.filePath, file.content); return true;
     });
     register("acquisitions:deleteFile", 1, value => { id(value); return acquisitions.deleteFile(value); });
+    register("acquisitions:exportSummary", 2, async (year, language) => {
+      integer(year);
+      if (language !== "de" && language !== "en") throw new LibraryError("ERR_INPUT");
+      const html = summaryHtml(acquisitions.summary(year), language);
+      const result = await dialog.showSaveDialog(window!, { defaultPath: `minibiblio-${year}.pdf`, filters: [{ name: "PDF", extensions: ["pdf"] }] });
+      if (result.canceled || !result.filePath) return false;
+      backups.writeOutside(result.filePath, await printPdf(html)); return true;
+    });
     register("legacy:choose", 0, async () => {
       selectedExport = undefined;
       const result = await dialog.showOpenDialog(window!, { properties: ["openFile"], filters: [{ name: "JSON", extensions: ["json"] }] });
