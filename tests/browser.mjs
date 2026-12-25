@@ -193,8 +193,20 @@ try {
   assert.equal(await page.locator("tbody tr").count(), 1);
   await page.reload();
   await page.locator("tbody tr").first().waitFor();
-  await page.getByRole("button", { name: "Ausgeliehen", exact: true }).click();
   const row = title => page.locator("tbody tr").filter({ hasText: title });
+  const colour = locator => locator.evaluate(element => getComputedStyle(element).color);
+  // All media and the item page mark it too, in a colour of its own.
+  const overdue = row("Zwischen den Zeilen").locator(".status"), lent = row("Eine Karte für morgen").locator(".status");
+  assert.equal((await overdue.innerText()).trim(), "Überfällig");
+  assert.equal((await lent.innerText()).trim(), "Ausgeliehen");
+  const lentColour = await colour(lent);
+  assert.notEqual(await colour(overdue), lentColour);
+  await page.getByRole("button", { name: "Zwischen den Zeilen ansehen", exact: true }).click();
+  const badge = page.locator(".detail-head .status");
+  assert.equal((await badge.innerText()).trim(), "Überfällig");
+  assert.notEqual(await colour(badge), lentColour);
+  await page.getByRole("button", { name: "Zurück zu Katalog" }).click();
+  await page.getByRole("button", { name: "Ausgeliehen", exact: true }).click();
   assert.equal((await row("Zwischen den Zeilen").locator(".status").innerText()).trim(), "Überfällig");
   assert.equal((await row("Eine Karte für morgen").locator(".status").innerText()).trim(), "Ausgeliehen");
   await page.getByRole("button", { name: "Zwischen den Zeilen ansehen", exact: true }).click();
