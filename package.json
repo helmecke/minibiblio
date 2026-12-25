@@ -27,7 +27,8 @@
     "package:win:unsigned": "npm run build && electron-builder --win nsis --x64 -c.win.signAndEditExecutable=false -c.win.forceCodeSigning=false",
     "package:win:signed": "node scripts/require-windows-signing.mjs && npm run build && electron-builder --win nsis --x64 -c.win.signAndEditExecutable=true -c.win.forceCodeSigning=true",
     "test:signing-mode": "node tests/signing-mode.mjs",
-    "test:review": "node tests/review-findings.mjs"
+    "test:review": "node tests/review-findings.mjs",
+    "test:review-ui": "node tests/review-ui.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

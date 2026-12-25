@@ -41,18 +41,22 @@ function App() {
   const appElement = useRef<HTMLDivElement>(null);
   const book = books.find((item) => item.id === selected);
   useEffect(() => { document.documentElement.lang = language; }, [language]);
+  useEffect(() => { setError(""); }, [view, tool, selected, catalogEditor]);
+  // The adapter must keep its identity across language changes: a new one reloads Parity and drops unsaved edits.
+  const languageRef = useRef(language);
+  languageRef.current = language;
   const parity = window.library?.parity;
   const parityApi: ParityApi | undefined = useMemo(() => parity ? {
     ...parity,
     previewCsv: async (file) => {
       const preview = await parity.previewCsv(new Uint8Array(await file.arrayBuffer()));
-      return { ...preview, rows: preview.rows.map(row => ({ ...row, errors: row.errors.map(value => csvMessage(value, language)), warnings: [...row.warnings.map(value => csvMessage(value, language)), ...(row.duplicate ? [language === "de" ? "Doppelte Katalognummer" : "Duplicate catalog ID"] : [])] })) };
+      return { ...preview, rows: preview.rows.map(row => ({ ...row, errors: row.errors.map(value => csvMessage(value, languageRef.current)), warnings: [...row.warnings.map(value => csvMessage(value, languageRef.current)), ...(row.duplicate ? [languageRef.current === "de" ? "Doppelte Katalognummer" : "Duplicate catalog ID"] : [])] })) };
     },
     importCsv: async (file, options) => {
       const result = await parity.importCsv(new Uint8Array(await file.arrayBuffer()), options);
-      return { ...result, errors: result.errors.map(row => ({ ...row, error: row.error.split("; ").map(value => csvMessage(value, language)).join("; ") })) };
+      return { ...result, errors: result.errors.map(row => ({ ...row, error: row.error.split("; ").map(value => csvMessage(value, languageRef.current)).join("; ") })) };
     }
-  } : undefined, [parity, language]);
+  } : undefined, [parity]);
   useEffect(() => {
     Promise.all([api.listBooks(), api.listPatrons()]).then(([items, people]) => {
       setBooks(items); setPatrons(people); setPatron(people[0]?.id ?? "");
@@ -60,7 +64,7 @@ function App() {
   }, []);
   const filtered = books.filter((item) => (view === "catalog" || item.patron) && `${item.title} ${item.author} ${item.id} ${item.catalogId ?? ""} ${item.isbn} ${item.patron ?? ""}`.toLocaleLowerCase("de").includes(query.toLocaleLowerCase("de").trim()));
   function navigate(next: View) {
-    setView(next); setTool(null); setCatalogEditor(null); setSelected(null); setQuery(""); setNotice("");
+    setView(next); setTool(null); setCatalogEditor(null); setSelected(null); setQuery(""); setNotice(""); setError("");
     if (next === "catalog" || next === "loans") {
       void Promise.all([api.listBooks(), api.listPatrons()]).then(([items, people]) => {
         setBooks(items); setPatrons(people);
@@ -68,7 +72,7 @@ function App() {
       }).catch(() => setError("Bibliothek konnte nicht geladen werden. Die Desktop-Verbindung ist möglicherweise nicht verfügbar."));
     }
   }
-  function closeDialog() { setAction(null); }
+  function closeDialog() { setAction(null); setError(""); }
   async function save() {
     if (!book || !action) return;
     setBusy(true); setError("");
@@ -80,13 +84,13 @@ function App() {
       setNotice(language === "de"
         ? (action === "checkout" ? `„${book.title}“ wurde an ${person} ausgeliehen.` : `„${book.title}“ wurde zurückgegeben.`)
         : (action === "checkout" ? `“${book.title}” was checked out to ${person}.` : `“${book.title}” was returned.`));
-      setLoanNotes("");
       closeDialog();
     } catch { setError("Die Aktion konnte nicht abgeschlossen werden. Bitte aktualisieren und erneut versuchen."); }
     finally { setBusy(false); }
   }
   async function beginAction() {
     if (!book) return;
+    setError(""); setLoanNotes("");
     if (!book.patron && window.library) {
       try {
         const settings = await window.library.parity.getSettings();
@@ -138,7 +142,7 @@ function App() {
       <main id="main">
         {error && <div className="notice" role="alert">{t(error)}</div>}
         {notice && <div className="notice" role="status"><Check size={17}/>{notice}<button aria-label={t("Meldung schließen")} onClick={() => setNotice("")}><X size={16}/></button></div>}
-        {view === "manage" ? (!tool ? <div className="management-overview">{(["reports", "csv", "settings", "migration"] as Tool[]).map(item => <button key={item} onClick={() => setTool(item)}>{({ reports: language === "de" ? "Berichte" : "Reports", csv: language === "de" ? "CSV-Import" : "CSV import", settings: language === "de" ? "Einstellungen" : "Settings", migration: "Migration" })[item]}</button>)}</div> : tool === "migration" ? (window.library ? <LegacyImport lang={language} api={window.library as LegacyImportApi} onImported={() => { void api.listBooks().then(setBooks); void api.listPatrons().then(setPatrons); }} /> : <p>{language === "de" ? "Migration ist nur im Desktop verfügbar." : "Migration is available in the desktop app."}</p>) : parityApi ? <Parity key={tool} api={parityApi} lang={language} view={tool}/> : <p>{language === "de" ? "Verwaltung ist nur im Desktop verfügbar." : "Management is available in the desktop app."}</p>) : view === "patrons" ? (parityApi ? <Parity api={parityApi} lang={language} view="patrons"/> : <p>{language === "de" ? "Personenverwaltung ist nur im Desktop verfügbar." : "Patron management is available in the desktop app."}</p>) : catalogEditor && parityApi ? <Parity api={parityApi} lang={language} view="catalog" catalogEditor={catalogEditor} onCatalogClose={() => setCatalogEditor(null)} onCatalogChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
+        {view === "manage" ? (!tool ? <div className="management-overview">{(["reports", "csv", "settings", "migration"] as Tool[]).map(item => <button key={item} onClick={() => setTool(item)}>{({ reports: language === "de" ? "Berichte" : "Reports", csv: language === "de" ? "CSV-Import" : "CSV import", settings: language === "de" ? "Einstellungen" : "Settings", migration: "Migration" })[item]}</button>)}</div> : tool === "migration" ? (window.library ? <LegacyImport lang={language} api={window.library as LegacyImportApi} onImported={() => { void api.listBooks().then(setBooks); void api.listPatrons().then(setPatrons); }} /> : <p>{language === "de" ? "Migration ist nur im Desktop verfügbar." : "Migration is available in the desktop app."}</p>) : parityApi ? <Parity key={tool} api={parityApi} lang={language} view={tool}/> : <p>{language === "de" ? "Verwaltung ist nur im Desktop verfügbar." : "Management is available in the desktop app."}</p>) : view === "patrons" ? (parityApi ? <Parity key="patrons" api={parityApi} lang={language} view="patrons"/> : <p>{language === "de" ? "Personenverwaltung ist nur im Desktop verfügbar." : "Patron management is available in the desktop app."}</p>) : catalogEditor && parityApi ? <Parity key="catalog-editor" api={parityApi} lang={language} view="catalog" catalogEditor={catalogEditor} onCatalogClose={() => setCatalogEditor(null)} onCatalogChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
           <button className="back" onClick={() => setSelected(null)}><ArrowLeft size={16}/> {t("Zurück zu")} {t(view === "catalog" ? "Katalog" : "Ausleihen")}</button>
           <div className="detail-head"><div><div className="eyebrow">{t("MEDIUM")} · {book.catalogId ?? book.id}</div><h1>{book.title}</h1><p className="subtitle">{t("von")} {book.author}</p></div><div>{view === "catalog" && parityApi && <><button className="secondary" onClick={() => setCatalogEditor(book.id)}>{language === "de" ? "Bearbeiten" : "Edit"}</button> <button className="secondary" onClick={() => void deleteCatalog(book.id)}>{language === "de" ? "Löschen" : "Delete"}</button> </>}{book.patron && <button className="secondary" disabled={busy} onClick={extend}>{t("Ausleihe verlängern")}</button>} <button ref={actionButton} className="primary" disabled={!book.patron && !!book.status && book.status !== "available"} onClick={beginAction}>{t(book.patron ? "Rückgabe erfassen" : "Medium ausleihen")} <ArrowRight size={16}/></button></div></div>
           <div className="detail-grid"><div className={`cover large ${book.color}`}><BookOpen size={28}/><strong>{book.title}</strong><span>{book.author}</span></div><div className="detail-body"><div className="panel"><div className="panel-title"><h2>{t("Über dieses Medium")}</h2><Status book={book} language={language}/></div><p>{book.description}</p><div className="facts"><div><span>{t("Autorin / Autor")}</span><strong>{book.author}</strong></div><div><span>{t("Kategorie")}</span><strong>{book.category}</strong></div><div><span>{t("Erscheinungsjahr")}</span><strong>{book.year}</strong></div><div><span>ISBN</span><strong>{book.isbn}</strong></div></div></div><div className="panel"><h2>{t("Ausleihe")}</h2><p>{book.patron ? <>{t("Aktuell ausgeliehen an")} <strong>{book.patron}</strong>.</> : book.status && book.status !== "available" ? t("Dieses Medium ist nicht verfügbar.") : t("Dieses Medium ist verfügbar und bereit zur Ausleihe.")}</p><h2>{t("Verlauf")}</h2>{book.history.length ? book.history.map((loan, index) => <p key={`${loan.checkoutAt}-${index}`}>{loan.patron} · {t(loan.status === "lost" ? "Verloren" : loan.status === "overdue" ? "Überfällig" : loan.returnedAt ? "Zurückgegeben" : "Ausgeliehen")} · {loan.checkoutAt.slice(0, 10)}{loan.dueDate && ` · ${t("Fällig")}: ${loan.dueDate.slice(0, 10)}`}{loan.returnedAt && ` – ${loan.returnedAt.slice(0, 10)}`}</p>) : <p>{t("Noch keine Ausleihen.")}</p>}</div></div></div>
@@ -159,7 +163,7 @@ function App() {
       {action === "checkout" ? <><label className="field">{t("Person")}<select value={patron} onChange={(e) => setPatron(e.target.value)}>{patrons.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label className="field">{t("Leihfrist")}<select value={dueDays} onChange={event => setDueDays(Number(event.target.value))}>{periods.map(days => <option key={days} value={days}>{days} {t("Tage")}</option>)}</select></label></> : <p>{t("Ausgeliehen an")} <strong>{book.patron}</strong></p>}
       <label className="field">{t("Notizen")}<textarea value={loanNotes} maxLength={10000} onChange={event => setLoanNotes(event.target.value)}/></label>
       {error && <div role="alert">{t(error)}</div>}
-      {browserMode && <div className="dialog-note">{t("Nur Testdaten: Diese Aktion verändert keine echten Bibliotheksdaten.")}</div>}<div className="dialog-actions"><button className="secondary" onClick={closeDialog}>{t("Abbrechen")}</button><button className="primary" disabled={busy} onClick={save}>{t(action === "checkout" ? "Ausleihe bestätigen" : "Rückgabe bestätigen")}</button></div>
+      {browserMode && <div className="dialog-note">{t("Nur Testdaten: Diese Aktion verändert keine echten Bibliotheksdaten.")}</div>}<div className="dialog-actions"><button className="secondary" onClick={closeDialog}>{t("Abbrechen")}</button><button className="primary" disabled={busy || (action === "checkout" && !patrons.some(p => p.id === patron))} onClick={save}>{t(action === "checkout" ? "Ausleihe bestätigen" : "Rückgabe bestätigen")}</button></div>
     </Dialog.Popup>}
     </Dialog.Viewport>
     </Dialog.Portal>
