@@ -334,7 +334,12 @@ async function separators() {
   const line = title => page.locator("tbody tr", { hasText: title }).locator("small").innerText();
   assert.equal((await line("Fiktive Neuerwerbung")).trim(), "");
   assert.match(await line("Wildes Grün"), /^Johanna Feld · \d{4}$/);
+  // Without an author there is no "von" line on the record.
+  await openRecord("Wildes Grün");
+  assert.equal(await page.locator(".detail-head .subtitle").innerText(), "von Johanna Feld");
+  await showCatalog();
   await openRecord("Fiktive Neuerwerbung");
+  assert.equal(await page.locator(".detail-head .subtitle").count(), 0);
   await page.locator(".detail-head button.primary").click();
   assert.equal((await dialog().locator(".dialog-book small").innerText()).trim(), (await book("Fiktive Neuerwerbung")).catalogId);
   await page.keyboard.press("Escape");
