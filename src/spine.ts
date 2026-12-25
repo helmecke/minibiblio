@@ -4,7 +4,8 @@ const colors = ["rose", "blue", "green", "sand", "purple", "orange"];
 export function spineColor(category: string): string {
   const key = category.trim().normalize().toLocaleLowerCase("de");
   if (!key) return "neutral";
-  let hash = 0;
-  for (const character of key) hash = (hash * 31 + character.codePointAt(0)!) >>> 0;
+  // FNV-1a spreads the usual categories better than a simple multiply-and-add.
+  let hash = 2166136261;
+  for (const character of key) hash = Math.imul(hash ^ character.codePointAt(0)!, 16777619) >>> 0;
   return colors[hash % colors.length];
 }

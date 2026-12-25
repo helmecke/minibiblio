@@ -39,7 +39,7 @@
 .parity-panel > .parity-form:first-child { margin-top: 0; }
 /* The patron form opens between the search and the list. */
 .parity-toolbar + .parity-form { margin: 0 0 32px; }
-.parity .reading + h2, .parity .reading + .parity-table { margin-top: 24px; }
+.parity .reading + h2, .parity .reading + .parity-table, .parity .parity-table + .reading { margin-top: 24px; }
 /* Forms stop at a reading width; tables beside them keep the whole panel. */
 .parity-panel form { max-width: 46rem; }
 .parity fieldset { border: 1px solid var(--border); border-radius: var(--radius); margin: 18px 0 0; padding: 14px; min-width: 0; }
