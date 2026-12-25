@@ -23,13 +23,13 @@ See `proposal.md` for motivation. The relevant current state:
 - A rewrite in Tailwind utilities or a component library, or splitting `main.tsx` beyond what a task needs.
 - Changes to the database, IPC, preload, or domain rules.
 - Restyling the yearly summary PDF (`electron/summary-html.ts`): it is a printed document with its own CSP, not a screen.
-- A sticky list header, a theme that follows the operating system, or unsaved-change warnings.
+- A sticky list header, a theme that follows the operating system, or unsaved-change warnings for ways of leaving a form other than Ctrl+F.
 
 ## Decisions
 
 ### One theme stylesheet with semantic tokens
 
-A new `src/theme.css` defines all colours, the two font families, radii, and the floating shadow on `.app` and `.app[data-theme="dark"]`, including `color-scheme` so that native selects, date inputs, and scrollbars follow. Dialogs portal into `.app`, so they inherit. `style.css`, `tailwind.css`, and `parity.css` keep only layout and component rules that reference the tokens; the `--p-*` set and the dark overrides for `.parity` are removed. No colour literal may remain outside `theme.css`. Merging all stylesheets into one file was rejected: it enlarges the diff without changing the result.
+A new `src/theme.css` defines all colours, the two font families, radii, and the floating shadow on `.app` and `.app[data-theme="dark"]`, including `color-scheme` so that native selects, date inputs, and scrollbars follow. Dialogs drawn by the application portal into `.app`, so they inherit; native confirm and file dialogs belong to the operating system and are not themed. `style.css`, `tailwind.css`, and `parity.css` keep only layout and component rules that reference the tokens; the `--p-*` set and the dark overrides for `.parity` are removed. No colour value or shadow may remain outside `theme.css` (see the check below). Merging all stylesheets into one file was rejected: it enlarges the diff without changing the result.
 
 Initial values (our own; all text pairs are at least 5.6:1, control borders at least 3:1):
 
@@ -50,9 +50,15 @@ Initial values (our own; all text pairs are at least 5.6:1, control borders at l
 | on loan | `#77500d` on `#f7eeda` | `#e3bd74` on `#322917` |
 | overdue | `#9c2b20` on `#fae7e4` | `#f3a197` on `#3b221e` |
 
-Corners are 3 to 4 px; panels and lists are separated by 1 px rules; only dialogs and the skip link have a shadow. The media list panel stays flush with square corners. The focus indicator is a 3 px accent outline. The six spine colours and the dialog backdrop are tokens too.
+Corners are 3 to 4 px; panels and lists are separated by 1 px rules; only dialogs and the skip link have a shadow. The media list panel stays flush with square corners. The focus indicator is a 3 px accent outline. The six spine colours, the text on covers while they still exist, the dialog backdrop, and the floating shadow are tokens too.
 
-`tests/theme-contrast.mjs` reads the tokens from `theme.css`, computes the WCAG ratios for every used text pair (4.5:1) and for focus and control borders (3:1), and runs in `npm test`. An accessibility library was rejected as a dependency for a dozen colour pairs.
+`tests/theme-contrast.mjs` runs in `npm test` and does two things. It reads the tokens from `theme.css` and computes the WCAG ratios for every used text pair (4.5:1) and for focus and control borders (3:1). And it fails on any colour written outside `theme.css` in `src/**/*.{css,ts,tsx}`:
+
+- hex values and `rgb`, `hsl`, `hwb`, `lab`, `lch`, `oklab`, `oklch`, and `color()` functions;
+- in colour, background, border, outline, fill, stroke, accent-colour, caret, and shadow declarations (stylesheets and style props), any word left after removing `var()`, lengths, line styles, and `none`, `transparent`, `currentColor`, `inherit`, and `inset`, which catches named colours such as `color:white`;
+- Tailwind colour utilities (`text-white`, `bg-black`, `border-red-500`, `bg-[#…]`) and `shadow` or `shadow-*` utilities that do not take a token.
+
+Token pairs cannot show which tokens a rule combines: white on the dark accent is 1.99:1. So `tests/workspace-ui.mjs` also reads the computed text and background colours of the primary button and the active sidebar entry in both themes and requires 4.5:1. The same script asserts the paper look from computed styles: page, panel, text, and accent equal the tokens above, titles resolve to Source Serif 4 and text to Public Sans, rules are 1 px, and corners at most 4 px. An accessibility library was rejected as a dependency for a dozen colour pairs.
 
 ### Fonts from npm packages, never inlined
 
@@ -66,23 +72,42 @@ Serif applies to screen, section, and dialog titles and to media titles in the l
 
 ### Reading width lives on the content, not on `#main`
 
-`#main` keeps zero padding and margin, so lists stay flush and the existing shell tests stay valid. The item page (about 52rem) and forms (about 46rem: catalog editor, patron form, settings, migration, CSV file and options, report options, acquisitions forms) get a left-aligned maximum width with their own inner padding. Tables (media, patrons, CSV preview, report results, acquisitions records) are not constrained, even when a narrow form sits above or below them.
+`#main` keeps zero padding and margin, so lists stay flush and the existing shell tests stay valid. The item page (about 52rem) and forms (about 46rem: catalog editor, patron form, settings, migration, CSV file and options, report options, acquisitions forms) get a left-aligned maximum width with their own inner padding. The inner padding sits on the panels (`.parity-panel`, `.panel`), not on `.parity-content`, which `tests/review-ui.mjs` requires to stay at 0px. Tables (media, patrons, CSV preview, report results, acquisitions records) are not constrained, even when a narrow form sits above or below them, so the limit applies to the form element inside a panel rather than to the panel.
 
 ### Compact list and item page
 
 The list rows use a spine about 6 by 32 px instead of the 37 by 48 px cover, with about 50 px row height. The top bar, list header, selection bar, table header, and footer are tightened so that eight rows fit into a 1366 by 688 content area, the realistic maximized window on a 1366 by 768 screen. The footer stays, slimmer. `wrapTitle` and its existing test are unchanged.
 
-The item page drops the cover column: spine, serif title, author, status badge, and actions form the head; details, description, and retirement data follow as label and value rows (`.facts`), then the loan section with history. The status badge moves from the "About this item" panel into the head, so tests that read it there change their selector.
+The item page drops the cover column: spine, serif title, author, status badge, and actions form the head; details, description, and retirement data follow as label and value rows (`.facts`), then the loan section with history. At 1366 by 688 the head is fully visible without scrolling; the spine has a `.spine` class that the test uses. The status badge moves from the "About this item" panel into the head, so tests that read it there change their selector.
 
-### Overdue styling reuses the existing decision
+### Overdue is decided in one place
 
-`Status` gets an `overdue` class in addition to the label it already chooses. Item history and the patron report wrap the status word in a span with the overdue colour. Where the label appears is unchanged: the view of all media and the item head still say "On loan".
+`Status` decides "overdue" itself from the copy's loan history (not retired and a loan with the derived status `overdue`), instead of receiving it only from the on-loan view, and gets an `overdue` class. The media lists and the item head therefore agree. Switching to any media view, including all media, reloads the list so that the marks are current. Item history and the patron report wrap the status word in a span with the overdue colour. No loan rule or stored data changes. The catalog editor's status field is the copy's stored status, not a loan state, and is unchanged.
 
 ### Back, start focus, and Ctrl+F stay in the renderer
 
 - Store `#main.scrollTop` when a record is opened from the list and restore it in a layout effect when the list renders again, including after delete or retirement. Set the item page to the top. Sidebar navigation discards the stored value. Keeping the list mounted but hidden was rejected because list and item page share one scroll container.
 - Focus the search field once at application start, not on every mount of the list.
-- A window `keydown` listener handles Ctrl+F (also Meta+F; never with Alt, because AltGr reports Ctrl+Alt on Windows; not with Shift) and calls `preventDefault`. Outside Catalog it does the same as selecting Catalog in the sidebar, then focuses search. Inside Catalog it closes an item page or editor, keeps view and filters, and focuses and selects the search text. While a checkout, return, or retirement dialog is open it does nothing. An Electron global shortcut or menu accelerator was rejected: it needs IPC and would not work in browser mode.
+- A window `keydown` listener handles Ctrl+F (also Meta+F; never with Alt, because AltGr reports Ctrl+Alt on Windows; not with Shift) and calls `preventDefault`. Outside Catalog it does the same as selecting Catalog in the sidebar, then focuses search. Inside Catalog it closes an item page or editor, keeps view and filters, and focuses and selects the search text. While a checkout, return, retirement, or discard dialog is open it does nothing. An Electron global shortcut or menu accelerator was rejected: it needs IPC and would not work in browser mode.
+
+### Unsaved input is compared per draft, not per field
+
+Every form already holds its input as one draft object. A small hook, `useUnsaved(draft, baseline)`, compares the two as a whole (serialized) and registers the result with the app while the form is mounted; the shortcut asks only if any registration is dirty. New fields are covered without further code, and so are changes made by buttons, such as adding or removing a copy line. Typing a value back to the original counts as unchanged.
+
+| Form | Draft | Baseline |
+| --- | --- | --- |
+| Catalog editor | `edit` | the loaded or blank item |
+| Patron form | `edit` | the patron passed to `open` |
+| Settings | `settings` and the periods text | the last loaded, saved, or restored values |
+| CSV import | file chosen, duplicate handling, language | nothing chosen and the defaults; clean again after an import |
+| Money, invoice, and donation forms | `draft`, including copy lines | the value when the form opened; hidden sections count |
+| Legacy migration | preview loaded and consent | nothing chosen |
+
+Search and picker texts, report options, and the summary year are not input that would be saved, so they do not count. Listening for DOM `input` events was rejected: it misses button changes and cannot tell when input is back to its original value.
+
+The question is a dialog drawn by the application ("Keep editing", which has initial focus and is what Escape does, or "Discard"), and keeping returns focus to the field that had it. `window.confirm` was rejected: it cannot be themed, and on Windows Electron can leave inputs without keyboard focus after it closes.
+
+The question belongs to the shortcut only. Sidebar entries, Cancel, and Close behave as before.
 
 ### Preferences live in the renderer profile
 
@@ -90,7 +115,7 @@ Read `language` and `theme` from `localStorage` in the state initializers, ignor
 
 ## Risks / Trade-offs
 
-- [Ctrl+F or a direct sidebar entry leaves a form and drops unsaved input] → Same behaviour as selecting a sidebar entry today; a warning would be a separate change.
+- [A new form is added without `useUnsaved` and Ctrl+F drops its input] → The hook is the documented way to hold a draft; the shortcut test covers every existing form.
 - [A dark-theme user sees a brief white window before the renderer loads] → Accepted; no change to the main process.
 - [Window scaling above 100 % leaves less height than the eight-row budget] → The criterion is stated for 100 % scaling; the list still scrolls.
 - [Persisted language breaks tests that relaunch one profile and expect German] → The persistence task updates them, among them `tests/crash-recovery.mjs`.

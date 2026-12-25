@@ -12,10 +12,10 @@ The interface looks unfinished and is slower for everyday work than it needs to 
 - Lists use the full width; item pages and forms have a limited reading width.
 - An item opens as a compact full page: coloured spine, serif title, status, actions, label and value rows, and loan history. Cover blocks are replaced by small coloured spines; there are no cover images.
 - Back restores search, filters, and scroll position.
-- The application starts in Catalog with the search field focused, and Ctrl+F opens catalog search from any screen (the key is an assumption).
+- The application starts in Catalog with the search field focused, and Ctrl+F opens catalog search from any screen (the key is an assumption), asking first if an open form holds changed input.
 - Language and light or dark theme survive a restart.
 - At 1366 by 768 the catalog shows at least eight media; long titles still wrap in full.
-- Overdue loans differ from other loans by text and colour.
+- Overdue loans are marked by text and colour wherever a loan state is shown, now also in the all-media list and on the item page.
 
 ## Capabilities
 
@@ -25,13 +25,13 @@ None.
 
 ### Modified Capabilities
 
-- `staff-navigation`: direct tool entries instead of the Management overview, start in Catalog search, a catalog search shortcut, and returning from a record to the unchanged list.
+- `staff-navigation`: direct tool entries instead of the Management overview, start in Catalog search, a catalog search shortcut that protects changed input, and returning from a record to the unchanged list.
 - `workspace-presentation`: one visual theme with bundled typefaces, readable contrast and visible focus, full-width lists with limited-width pages and forms, compact catalog rows, a compact item page, and remembered display preferences.
-- `circulation`: overdue loans are visually distinct.
+- `circulation`: overdue loans are marked by label and colour wherever a loan state is shown, in browser mode too.
 
 ## Impact
 
-- Renderer: `src/main.tsx`, the screen components, `src/style.css`, `src/tailwind.css`, `src/parity.css`, a new shared theme stylesheet, `src/i18n.ts`, `vite.config.ts`.
+- Renderer: `src/main.tsx`, the screen components, `src/style.css`, `src/tailwind.css`, `src/parity.css`, a new shared theme stylesheet, `src/i18n.ts`, `vite.config.ts`, a small unsaved-input module and discard dialog.
 - Two font packages as build-time dependencies, plus their licence texts in the built application.
 - UI tests that navigate through the overview or assert old colours, layout, start focus, or a language that resets; new UI and contrast checks.
 - `AGENTS.md` (Interface design), `DESKTOP.md`, `PARITY_REVIEW.md`.

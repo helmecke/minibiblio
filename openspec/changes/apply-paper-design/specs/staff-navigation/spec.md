@@ -52,10 +52,10 @@ The application SHALL start in the view for all media with the catalog search fi
 - **THEN** the typed text appears in the catalog search field and filters the list
 
 ### Requirement: A keyboard shortcut opens catalog search
-The application SHALL move to the catalog search field and select its text when a staff member presses Ctrl+F on any screen with no dialog open.
+The application SHALL move to the catalog search field and select its text when a staff member presses Ctrl+F on any screen with no dialog open. If an open form or editor holds changed input, the application SHALL first ask whether to discard it. Declining SHALL keep the screen, the input, and the focus.
 
 #### Scenario: Use the shortcut outside Catalog
-- **GIVEN** a staff member is in Patrons or an administrative tool
+- **GIVEN** a staff member is in Patrons or an administrative tool and has changed no input
 - **WHEN** they press Ctrl+F
 - **THEN** the view for all media opens with an empty, focused search field
 
@@ -70,8 +70,24 @@ The application SHALL move to the catalog search field and select its text when 
 - **THEN** the search field is visible and focused with its text selected
 - **AND** the media view and filters are unchanged
 
+#### Scenario: Decline to discard changed input
+- **GIVEN** the catalog editor, patron form, settings, CSV import, or an acquisitions form holds changed input and a field has focus
+- **WHEN** a staff member presses Ctrl+F and declines to discard
+- **THEN** the same screen is shown with the input unchanged
+- **AND** the same field has focus
+
+#### Scenario: Discard changed input
+- **GIVEN** an open form or editor holds changed input
+- **WHEN** a staff member presses Ctrl+F and confirms discarding
+- **THEN** the input is discarded and the catalog search field is focused
+
+#### Scenario: Use the shortcut with unchanged input
+- **GIVEN** a form or editor is open and its input is unchanged
+- **WHEN** a staff member presses Ctrl+F
+- **THEN** the catalog search field is focused without a question
+
 #### Scenario: Use the shortcut while a dialog is open
-- **WHEN** a staff member presses Ctrl+F while a checkout, return, or retirement dialog is open
+- **WHEN** a staff member presses Ctrl+F while a checkout, return, retirement, or discard dialog is open
 - **THEN** the dialog stays open and the screen does not change
 
 ### Requirement: Returning from a record restores the list
