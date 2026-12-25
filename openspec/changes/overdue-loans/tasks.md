@@ -9,7 +9,7 @@
 ## 2. Staff views
 
 - [x] 2.1 Show the overdue label in the view of media on loan and item history and use local due dates; verify in an isolated desktop profile in German and English that the view of all media and item status badge are unchanged and an imported overdue loan can be extended and returned.
-- [ ] 2.2 Show localized loan statuses and local due dates in the patron report; verify in the isolated desktop profile in both languages that an overdue loan is marked and counted as active.
+- [x] 2.2 Show localized loan statuses and local due dates in the patron report; verify in the isolated desktop profile in both languages that an overdue loan is marked and counted as active.
 
 ## 3. Browser mode
 
