@@ -282,12 +282,103 @@ async function retirement() {
   assert.deepEqual([after.status, after.origin, after.history, after.retirement], [before.status, before.origin, before.history, undefined]);
 }
 
+async function tabTo(target) {
+  for (let i = 0; i < 400; i++) {
+    if (await target.evaluate(element => element === document.activeElement)) return;
+    await page.keyboard.press("Tab");
+  }
+  throw new Error(`Not keyboard reachable: ${target}`);
+}
+async function press(target, key = "Enter") { await tabTo(target); await page.keyboard.press(key); }
+async function type(target, text) {
+  await tabTo(target);
+  await page.keyboard.press("Control+A");
+  await page.keyboard.press("Delete");
+  if (text) await page.keyboard.insertText(text);
+}
+
+/** Selecting across searches and retiring the selection, with the keyboard only. */
+async function selectionByKeyboard() {
+  await showCatalog();
+  await view("Alle Medien");
+  const bar = page.getByRole("group", { name: "Auswahl" });
+  const count = () => bar.getByRole("status").innerText();
+  const box = title => page.getByRole("checkbox", { name: new RegExp(`^${title} \\(.+\\) auswählen$`) });
+  const searchField = page.getByLabel("Medien suchen");
+  const onLoan = (await books()).find(entry => entry.patron);
+  assert.equal(await box(onLoan.title).isDisabled(), true);
+  assert.equal(await count(), "0 ausgewählt");
+  await page.locator("a.skip").focus();
+
+  await type(searchField, "Wildes Grün");
+  await press(box("Wildes Grün"), "Space");
+  assert.equal(await count(), "1 ausgewählt");
+  await type(searchField, "Geschenktes Buch");
+  await press(box("Geschenktes Buch"), "Space");
+  assert.equal(await count(), "2 ausgewählt · 1 davon nicht angezeigt");
+
+  // Filtering, opening a record and returning keep the selection.
+  const onlyAvailable = page.getByRole("checkbox", { name: "Nur verfügbare Medien" });
+  await press(onlyAvailable, "Space");
+  assert.equal(await count(), "2 ausgewählt · 1 davon nicht angezeigt");
+  await press(onlyAvailable, "Space");
+  await press(button(page, "Geschenktes Buch ansehen"));
+  await page.locator(".detail-head").waitFor();
+  await press(page.locator(".back"));
+  assert.equal(await count(), "2 ausgewählt · 1 davon nicht angezeigt");
+  assert.equal(await box("Geschenktes Buch").isChecked(), true);
+
+  // The dialog lists both; Escape and Cancel change nothing and focus returns.
+  const retire = button(bar, "Aussondern");
+  for (const cancel of ["Escape", "Abbrechen"]) {
+    await press(retire);
+    assert.equal(await dialog().locator(".retire-list li").count(), 2);
+    await dialog().getByText("Wildes Grün").waitFor();
+    await dialog().getByText("Geschenktes Buch").waitFor();
+    if (cancel === "Escape") await page.keyboard.press("Escape"); else await press(button(dialog(), "Abbrechen"));
+    await dialog().waitFor({ state: "hidden" });
+    assert.equal(await count(), "2 ausgewählt · 1 davon nicht angezeigt");
+    await page.waitForFunction(() => document.activeElement?.textContent === "Aussondern");
+  }
+  assert.ok((await books()).every(entry => !entry.retirement));
+
+  // Switching the media view or the workspace clears it.
+  await press(button(views(), "Ausgeliehen"));
+  await press(button(views(), "Alle Medien"));
+  assert.equal(await count(), "0 ausgewählt");
+  await press(box("Geschenktes Buch"), "Space");
+  await press(sidebar().getByRole("button", { name: /Personen/ }));
+  await press(sidebar().getByRole("button", { name: /Katalog/ }));
+  assert.equal(await count(), "0 ausgewählt");
+  await press(box("Geschenktes Buch"), "Space");
+  await press(button(bar, "Auswahl aufheben"));
+  assert.equal(await count(), "0 ausgewählt");
+
+  for (const title of ["Wildes Grün", "Geschenktes Buch"]) {
+    await type(searchField, title);
+    await press(box(title), "Space");
+  }
+  await type(searchField, "");
+  await shot("selection-de");
+  await press(retire);
+  await tabTo(dialog().locator("select"));
+  // Typing the first letters picks the reason without opening the list.
+  await page.keyboard.type("Veraltet");
+  await shot("retire-dialog-de");
+  await press(button(dialog(), "Aussonderung bestätigen"));
+  await dialog().waitFor({ state: "hidden" });
+  assert.equal(await count(), "0 ausgewählt");
+  const retiredCopies = (await books()).filter(entry => entry.retirement);
+  assert.deepEqual(retiredCopies.map(entry => [entry.title, entry.retirement.reason]).sort(), [["Geschenktes Buch", "outdated"], ["Wildes Grün", "outdated"]]);
+}
+
 try {
   await connect();
   await budget();
   await invoices();
   await donations();
   await retirement();
+  await selectionByKeyboard();
   console.log("Acquisitions UI passed");
   console.log("Disposable profile:", dir);
   console.log("Screenshots:", screenshots);
