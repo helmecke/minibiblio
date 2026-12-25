@@ -12,6 +12,9 @@ const directory = await mkdtemp(join(tmpdir(), "minibiblio-test-rules-"));
 const outfile = join(directory, "database.cjs");
 await build({ entryPoints: ["electron/database.ts"], outfile, platform: "node", format: "cjs", bundle: true });
 const { openLibrary } = createRequire(import.meta.url)(outfile);
+const domainFile = join(directory, "domain.cjs");
+await build({ entryPoints: ["src/domain.ts"], outfile: domainFile, platform: "node", format: "cjs", bundle: true });
+const { loanStatusAt, localDate } = createRequire(import.meta.url)(domainFile);
 
 let sequence = 0;
 const nextPath = () => join(directory, `library-${++sequence}.sqlite`);
@@ -33,6 +36,48 @@ function library() {
   opened.library.savePatron(person);
   return { path, ...opened, bookId: opened.library.listCatalog()[0].id, patronId: opened.library.listPatrons()[0].id };
 }
+
+/** Runs date checks west and east of UTC, whatever the machine is set to. */
+function inTimeZones(work) {
+  const original = process.env.TZ;
+  try {
+    for (const zone of ["America/New_York", "Europe/Berlin", "Pacific/Auckland"]) {
+      process.env.TZ = zone;
+      assert.notEqual(new Date(2026, 0, 1).getTimezoneOffset(), 0, `${zone} is in effect`);
+      work(zone);
+    }
+  } finally {
+    if (original === undefined) delete process.env.TZ; else process.env.TZ = original;
+  }
+}
+/** A moment given in local time. */
+const local = (year, month, day, hour = 12, minute = 0) => new Date(year, month - 1, day, hour, minute);
+// Ordinary days, a year change and the days around each daylight saving change of the tested zones.
+const dueDates = [[2026, 6, 15], [2026, 12, 31], [2026, 3, 7], [2026, 3, 8], [2026, 3, 28], [2026, 3, 29], [2026, 4, 4], [2026, 4, 5], [2026, 9, 26], [2026, 9, 27], [2026, 10, 24], [2026, 10, 25], [2026, 10, 31], [2026, 11, 1]];
+
+test("an open loan is overdue from local midnight after its due date", () => inTimeZones(zone => {
+  for (const [year, month, day] of dueDates) {
+    for (const hour of [0, 12, 23]) {
+      const due = local(year, month, day, hour, 30).toISOString();
+      const at = (offset, h, m, status = "active") => loanStatusAt(status, due, local(year, month, day + offset, h, m));
+      const label = `${zone} ${year}-${month}-${day} ${hour}:30`;
+      assert.equal(at(-1, 23, 59), "active", `${label}: due tomorrow`);
+      assert.equal(at(0, 0, 0), "active", `${label}: due today`);
+      assert.equal(at(0, 23, 59), "active", `${label}: just before midnight`);
+      assert.equal(at(1, 0, 0), "overdue", `${label}: just after midnight`);
+      assert.equal(at(1, 12, 0), "overdue", `${label}: due yesterday`);
+      assert.equal(at(1, 12, 0, "overdue"), "overdue", label);
+      assert.equal(at(0, 12, 0, "overdue"), "active", `${label}: stored overdue but not yet due`);
+      for (const status of ["returned", "lost"]) assert.equal(at(30, 12, 0, status), status, label);
+    }
+  }
+  assert.equal(loanStatusAt("active", undefined, new Date()), "active", "no due date");
+  assert.equal(loanStatusAt("overdue", undefined, new Date()), "active", "no due date");
+}));
+
+test("due dates are formatted as local calendar dates", () => inTimeZones(zone => {
+  for (const hour of [0, 23]) assert.equal(localDate(local(2026, 3, 29, hour, 30).toISOString()), "2026-03-29", zone);
+}));
 
 test("checkout lends an available item to an active patron only", () => {
   const { path, library: rules, close, bookId, patronId } = library();

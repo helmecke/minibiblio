@@ -10,6 +10,19 @@ export type LoanStatus = (typeof loanStatuses)[number];
 
 export const isOpenLoan = (status: unknown): boolean => status === "active" || status === "overdue";
 
+/** Calendar date (YYYY-MM-DD) of a moment in the computer's time zone. */
+export function localDate(value: string | Date): string {
+  const date = new Date(value), pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+/** A loan is late from local midnight after its due date. */
+const isPastDue = (dueDate: string | undefined, now: Date): boolean => Boolean(dueDate) && localDate(now) > localDate(dueDate!);
+/** The status to show: for open loans the due date alone decides, whatever is stored. Never store the result. */
+export function loanStatusAt(status: LoanStatus, dueDate: string | undefined, now: Date): LoanStatus {
+  if (!isOpenLoan(status)) return status;
+  return isPastDue(dueDate, now) ? "overdue" : "active";
+}
+
 const numberToken = /\{number(?::(0?)([1-9]\d?)d)?\}/g;
 /** A format needs a {number} token and may use {year}; no other braces. */
 export function isCatalogIdFormat(format: string): boolean {
