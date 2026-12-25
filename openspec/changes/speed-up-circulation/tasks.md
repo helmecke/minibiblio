@@ -1,6 +1,6 @@
 # Tasks
 
-Start only after `apply-paper-design` is merged and archived; rebase this branch on `main` first and check the MODIFIED requirements here against the archived specs.
+`apply-paper-design` is merged and archived, `main` is merged into this branch, and the MODIFIED requirements here are checked against the canonical specs.
 
 Every task ends with `npm run build` and `npm test` passing and is committed on its own. UI scripts need a current build and use disposable profiles. A test is changed only where a spec delta changes the behaviour it asserts; state which one in the commit.
 

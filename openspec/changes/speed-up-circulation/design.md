@@ -8,9 +8,9 @@ See `proposal.md` for motivation and dependency. The relevant current state:
 - `electron/main.ts` checks IPC arguments and passes only error codes to the renderer. `src/browser-api.ts` is the in-memory counterpart without notes.
 - `listBooks` gives each medium its history with borrower names, but no patron id. Names are not unique. A patron report with loans exists, without item ids.
 - `src/main.tsx` holds navigation, the media list with its on-loan view, the item page, and the checkout and return dialog. The borrower `select` is preset to the first person. There is one `notice` string, cleared on navigation and shown inside the scrolling `#main`.
-- `src/screens/Patrons.tsx` is a list plus an edit form below it. It is desktop only.
+- `src/screens/Patrons.tsx` shows the edit form above the list, between the search toolbar and the table. It is desktop only and keeps its query and form in its own state.
 
-`apply-paper-design` changes these files first: one screen value for navigation, scroll restoring, Ctrl+F, `useUnsaved` with a discard dialog, theme tokens, the compact item page, and `Status` deciding overdue from the loan history. Re-read them before starting and build on what is there. New screens take colours from its theme tokens only.
+`apply-paper-design` is built and this change builds on it: one `screen` value in `src/main.tsx` for navigation; `listScroll`, which restores the scroll position of the Catalog list only, while every other screen starts at its top; Ctrl+F; `useUnsaved(draft, baseline)` with a discard dialog; the tokens in `src/theme.css`; the compact item page, rendered inline in `src/main.tsx`; `Status` deciding overdue from the loan history; and a coloured spine by category (`src/spine.ts`) before each title in the media list and on the item page. New screens take colours from those tokens only.
 
 ## Goals / Non-Goals
 
@@ -76,11 +76,11 @@ The item page keeps them as today. Current loans on the person page get them bec
 
 ### Loans is built from the data already loaded
 
-The Loans screen uses `listBooks`: media with an open loan, their due date and borrower. It works in browser mode unchanged. Search reuses `searchMedia` for matching, and the result is sorted afterwards by local due date (`localDate`), then title. So exact number or ISBN hits do not jump the order, stored time zone offsets do not affect it, and overdue loans come first without a separate grouping. Opening Loans reloads, as the on-loan view does, so the overdue state is current. The Catalog view switch is hidden in browser mode, where only "all" would remain.
+The Loans screen uses `listBooks`: media with an open loan, their due date and borrower. Its rows name the medium like the media list, with the spine of its category. It works in browser mode unchanged. Search reuses `searchMedia` for matching, and the result is sorted afterwards by local due date (`localDate`), then title. So exact number or ISBN hits do not jump the order, stored time zone offsets do not affect it, and overdue loans come first without a separate grouping. Opening Loans reloads, as the on-loan view does, so the overdue state is current. The Catalog view switch is hidden in browser mode, where only "all" would remain.
 
 ### The person page is a page, the edit form stays a form
 
-Selecting a name in Patrons opens the person page; the row's Edit and Delete and the Add button stay. Edit on the page opens the existing form, and Save or Cancel returns to the page. Alternative: merge form and loans into one page. Rejected: an always-editable form invites accidental changes and makes every visit "form input". The page is rendered by Patrons; a medium opened from a current or past loan shows the item page, and Back returns to the same person with the list state kept. Delete on the page returns to Patrons.
+Selecting a name in Patrons opens the person page; the row's Edit and Delete and the Add button stay. Edit on the page opens the existing form, and Save or Cancel returns to the page. Alternative: merge form and loans into one page. Rejected: an always-editable form invites accidental changes and makes every visit "form input". The page is rendered by Patrons; a medium opened from a current or past loan shows the item page, and Back returns to the same person with the list state kept. The item page replaces Patrons on screen, so the selected person, the list's query, and its scroll position are held by the app, not by Patrons. Delete on the page returns to Patrons.
 
 The page needs loans by patron id: add `listPatronLoans(patronId)`, sharing the query of the patron report and adding the item id.
 
