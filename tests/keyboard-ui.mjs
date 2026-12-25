@@ -24,11 +24,8 @@ try {
   }
   await page.keyboard.press("Tab");
   assert.equal(await page.locator(".skip").evaluate(el => el === document.activeElement), true);
-  await tabTo("nav[aria-label='Hauptnavigation'] button:has-text('Verwaltung')");
+  await tabTo("nav[aria-label='Hauptnavigation'] button:has-text('Einstellungen')");
   assert.ok(await page.locator(":focus").evaluate(el => parseFloat(getComputedStyle(el).outlineWidth)) >= 2.5);
-  await page.keyboard.press("Enter");
-  await page.locator(".management-overview").waitFor();
-  await tabTo(".management-overview button:nth-child(4)");
   await page.keyboard.press("Enter");
   await page.getByLabel("Katalognummernformat").waitFor();
   await tabTo(".parity-form label:first-child input");
@@ -62,9 +59,7 @@ try {
   await tabTo(".parity-form .parity-actions button:last-child");
   await page.keyboard.press("Enter");
   await page.getByText("Öz", { exact: true }).waitFor();
-  await tabTo("nav[aria-label='Hauptnavigation'] button:has-text('Verwaltung')");
-  await page.keyboard.press("Enter");
-  await tabTo(".management-overview button:nth-child(1)");
+  await tabTo("nav[aria-label='Hauptnavigation'] button:has-text('Berichte')");
   await page.keyboard.press("Enter");
   await tabTo(".parity-grid label:first-child select");
   await page.keyboard.press("End");

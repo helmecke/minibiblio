@@ -14,7 +14,7 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 
 ## 2. Navigation
 
-- [ ] 2.1 Put the five tools under the Management group in the sidebar, remove the overview page and its breadcrumb button, and give each entry its own icon; update every test that uses `.management-overview`, the sidebar label list, or the "Verwaltung" or "Management" button, and replace the overview assertions in `tests/staff-management.mjs` with direct entries, active marking, and both languages. Verify no `management-overview` remains in `src/` or `tests/`, and run `npm run test:browser`, `npm run test:desktop`, `npm run test:acquisitions-ui`, `npm run test:branding`, and the `staff-*`, `parity`, `review`, `validation`, `overdue`, `keyboard`, `backup`, and `crash-recovery` UI scripts. (AC5)
+- [x] 2.1 Put the five tools under the Management group in the sidebar, remove the overview page and its breadcrumb button, and give each entry its own icon; update every test that uses `.management-overview`, the sidebar label list, or the "Verwaltung" or "Management" button, and replace the overview assertions in `tests/staff-management.mjs` with direct entries, active marking, and both languages. Verify no `management-overview` remains in `src/` or `tests/`, and run `npm run test:browser`, `npm run test:desktop`, `npm run test:acquisitions-ui`, `npm run test:branding`, and the `staff-*`, `parity`, `review`, `validation`, `overdue`, `keyboard`, `backup`, and `crash-recovery` UI scripts. (AC5)
 
 ## 3. Layout
 

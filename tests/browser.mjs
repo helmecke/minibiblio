@@ -16,19 +16,19 @@ try {
   await page.locator("tbody tr").first().waitFor();
   for (const { language, labels, group, all, loan, search, available, placeholder } of [
     {
-      language: "de", labels: ["Katalog", "Personen", "Verwaltung"],
+      language: "de", labels: ["Katalog", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"],
       group: "Medienansicht", all: "Alle Medien", loan: "Ausgeliehen",
       search: "Medien suchen", available: "Nur verfügbare Medien", placeholder: "Titel, Autor, Nr., ISBN, Person"
     },
     {
-      language: "en", labels: ["Catalog", "Patrons", "Management"],
+      language: "en", labels: ["Catalog", "Patrons", "Acquisitions", "Reports", "CSV import", "Settings", "Migration"],
       group: "Media view", all: "All media", loan: "On loan",
       search: "Search items", available: "Only available media", placeholder: "Title, author, item no., ISBN, borrower"
     }
   ]) {
     if (language === "en") await page.getByRole("button", { name: "English", exact: true }).click();
     const navigation = page.locator(".sidebar nav");
-    assert.deepEqual((await navigation.locator("button").allTextContents()).map(text => text.replace("›", "").trim()), labels);
+    assert.deepEqual((await navigation.locator("button").allTextContents()).map(text => text.trim()), labels);
     await navigation.getByRole("button", { name: labels[0] }).click();
     const views = page.getByRole("group", { name: group, exact: true });
     await views.getByRole("button", { name: loan, exact: true }).click();
@@ -46,11 +46,9 @@ try {
   await page.getByRole("button", { name: "Deutsch", exact: true }).click();
   await page.locator(".sidebar nav").getByRole("button", { name: "Personen" }).click();
   await page.getByText("Personenverwaltung ist nur im Desktop verfügbar.").waitFor();
-  await page.locator(".sidebar nav").getByRole("button", { name: "Verwaltung" }).click();
-  for (const label of ["Berichte", "Erwerbung", "CSV-Import", "Einstellungen", "Migration"]) {
-    await page.getByRole("button", { name: label, exact: true }).click();
+  for (const label of ["Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"]) {
+    await page.locator(".sidebar nav").getByRole("button", { name: label, exact: true }).click();
     await page.getByText(/nur im Desktop verfügbar/).waitFor();
-    await page.locator(".topbar").getByRole("button", { name: "Verwaltung" }).click();
   }
   await page.locator(".sidebar nav").getByRole("button", { name: "Katalog" }).click();
   assert.equal(await page.getByRole("button", { name: "Hinzufügen", exact: true }).count(), 0);

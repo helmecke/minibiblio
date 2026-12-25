@@ -36,9 +36,9 @@ try {
   const row = title => page.locator("tbody tr").filter({ hasText: title });
   const status = title => row(title).locator(".status").innerText().then(text => text.trim());
   const openItem = title => row(title).locator(".book-link").click();
-  for (const { language, all, onLoan, overdue, loaned, due, management, reports, show, active, back } of [
-    { language: "de", all: "Alle Medien", onLoan: "Ausgeliehen", overdue: "Überfällig", loaned: "Ausgeliehen", due: "Fällig", management: "Verwaltung", reports: "Berichte", show: "Anzeigen", active: "Aktive Ausleihen", back: "Zurück zu" },
-    { language: "en", all: "All media", onLoan: "On loan", overdue: "Overdue", loaned: "On loan", due: "Due", management: "Management", reports: "Reports", show: "Show", active: "Active loans", back: "Back to" }
+  for (const { language, all, onLoan, overdue, loaned, due, reports, show, active, back } of [
+    { language: "de", all: "Alle Medien", onLoan: "Ausgeliehen", overdue: "Überfällig", loaned: "Ausgeliehen", due: "Fällig", reports: "Berichte", show: "Anzeigen", active: "Aktive Ausleihen", back: "Zurück zu" },
+    { language: "en", all: "All media", onLoan: "On loan", overdue: "Overdue", loaned: "On loan", due: "Due", reports: "Reports", show: "Show", active: "Active loans", back: "Back to" }
   ]) {
     const navigation = page.locator(".sidebar nav");
     await navigation.getByRole("button", { name: language === "de" ? "Katalog" : "Catalog" }).click();
@@ -52,8 +52,7 @@ try {
     await page.getByText(`${due}: 2026-01-15`).waitFor();
     await page.getByRole("button", { name: new RegExp(back) }).click();
 
-    await navigation.getByRole("button", { name: management }).click();
-    await page.getByRole("button", { name: reports, exact: true }).click();
+    await navigation.getByRole("button", { name: reports, exact: true }).click();
     await page.locator(".parity-grid select").nth(1).selectOption("p1");
     await page.getByRole("button", { name: show, exact: true }).click();
     const loan = page.locator(".parity-table tbody tr").filter({ hasText: "Zwischen den Zeilen" });

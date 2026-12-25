@@ -49,8 +49,7 @@ function setDialog(app, path) {
 async function settings(page) {
   await page.getByLabel("Medien suchen").waitFor();
   await page.getByRole("button", { name: "English", exact: true }).click();
-  await page.getByRole("button", { name: /Management/ }).click();
-  await page.locator(".management-overview").getByRole("button", { name: "Settings", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Settings" }).click();
 }
 
 // Restore transaction: kill the app after the replacement rows are written but before COMMIT.

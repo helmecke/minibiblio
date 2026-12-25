@@ -52,9 +52,8 @@ try {
   ({ app, page } = await open());
   assert.equal(await app.evaluate(({ app }) => app.getPath("userData")), directory);
   await page.getByRole("button", { name: "English", exact: true }).click();
-  await page.getByRole("button", { name: /Management/ }).click();
   const ui = page.locator(".parity");
-  await page.locator(".management-overview").getByRole("button", { name: "Settings", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Settings" }).click();
   await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, selected);
   page.once("dialog", dialog => dialog.accept());
   await ui.getByRole("button", { name: "Restore backup" }).click();

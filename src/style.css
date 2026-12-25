@@ -26,7 +26,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 24px 0 0; }
 .nav { color: var(--text); font-weight: 500; margin-bottom: 2px; }
 .nav:hover, .theme:hover { background: var(--hover); }
 .nav.active { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
-.nav span { margin-left: auto; font-size: 18px; line-height: 1; }
+nav .side-label { margin-top: 18px; }
 .side-bottom { margin-top: auto; padding-top: 12px; }
 .prototype-box { display: flex; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 10px; margin-bottom: 6px; }
 .prototype-box strong { font-size: 12px; }
@@ -39,7 +39,6 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 24px 0 0; }
 .topbar > div { display: flex; align-items: center; gap: 8px; }
 .breadcrumb, .topbar svg, .top-right { color: var(--muted); }
 .topbar strong { font-weight: 600; }
-.topbar button.breadcrumb { border: 0; background: none; cursor: pointer; font: inherit; padding: 0; }
 .demo-dot, .status span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; }
 .top-right { gap: 8px !important; }
 main { flex: 1; }
@@ -132,16 +131,15 @@ td input[type="checkbox"] { width: 16px; height: 16px; }
 .field textarea { resize: vertical; margin-bottom: 18px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
-.management-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
-.management-overview button { min-height: 100px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
 .parity { min-height: 0; }
 
 @media (max-width: 700px) {
   .sidebar { width: 65px; padding: 16px 8px 8px; }
   .brand { padding: 0 6px 24px; }
-  .brand > div:last-child, .side-label, .nav span, .prototype-box, .theme { font-size: 0; }
+  .brand > div:last-child, .side-label, .theme { font-size: 0; }
+  nav .side-label { border-top: 1px solid var(--border); margin: 8px 0; padding: 0; }
   .nav { font-size: 0; justify-content: center; }
-  .nav span, .prototype-box { display: none; }
+  .prototype-box { display: none; }
   .theme { justify-content: center; }
   .brand-icon { flex-shrink: 0; }
   .topbar { padding: 0 18px; }
