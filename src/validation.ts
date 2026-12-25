@@ -6,7 +6,8 @@ const errorKeys: Record<Exclude<ErrorCode, "ERR_REQUEST">, MessageKey> = {
   ERR_INPUT: "errorInput", ERR_HISTORY: "errorHistory", ERR_FORMAT: "errorFormat", ERR_CSV: "errorCsv",
   ERR_DUPLICATE: "errorDuplicate", ERR_NOT_FOUND: "errorNotFound", ERR_UNAVAILABLE: "errorUnavailable",
   ERR_PATRON: "errorPatron", ERR_NO_LOAN: "errorNoLoan", ERR_ON_LOAN: "errorOnLoan", ERR_BORROWED: "errorBorrowed",
-  ERR_PERIOD: "errorPeriod", ERR_BACKUP_TARGET: "errorBackupTarget", ERR_BACKUP_INVALID: "errorBackupInvalid"
+  ERR_PERIOD: "errorPeriod", ERR_BACKUP_TARGET: "errorBackupTarget", ERR_BACKUP_INVALID: "errorBackupInvalid",
+  ERR_DATE: "errorDate", ERR_OPENING: "errorOpening"
 };
 /** IPC keeps only the message text, so the code is read back out of it. Unknown errors use the fallback. */
 export function errorMessage(error: unknown, fallback: MessageKey): MessageKey {

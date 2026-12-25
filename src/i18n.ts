@@ -231,7 +231,9 @@ const messages = {
   errorBorrowed: ["Nur eine Ausleihe kann ein Medium als ausgeliehen markieren.", "Only a checkout can mark an item as borrowed."],
   errorPeriod: ["Die Leihfrist ist ungültig. Erlaubt sind 1 bis 365 Tage.", "The loan period is invalid. Use 1 to 365 days."],
   errorBackupTarget: ["Die Sicherung darf die Bibliothek nicht überschreiben. Wähle eine andere Datei.", "A backup cannot overwrite the library. Choose a different file."],
-  errorBackupInvalid: ["Diese Datei ist keine passende oder eine beschädigte Sicherung.", "This file is not a compatible backup, or it is damaged."]
+  errorBackupInvalid: ["Diese Datei ist keine passende oder eine beschädigte Sicherung.", "This file is not a compatible backup, or it is damaged."],
+  errorDate: ["Das Datum muss zwischen dem 01.01.1900 und heute liegen.", "The date must be from 1900-01-01 up to today."],
+  errorOpening: ["Es gibt bereits einen Anfangsbestand. Bitte ändere den vorhandenen Eintrag.", "There is already an opening balance. Change the existing entry."]
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MessageKey = keyof typeof messages;

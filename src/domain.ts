@@ -80,7 +80,7 @@ export type ImportSummary = { revision: string; counts: Record<LegacyTable, numb
 export const errorCodes = [
   "ERR_REQUEST", "ERR_INPUT", "ERR_HISTORY", "ERR_FORMAT", "ERR_CSV", "ERR_DUPLICATE", "ERR_NOT_FOUND",
   "ERR_UNAVAILABLE", "ERR_PATRON", "ERR_NO_LOAN", "ERR_ON_LOAN", "ERR_BORROWED", "ERR_PERIOD",
-  "ERR_BACKUP_TARGET", "ERR_BACKUP_INVALID"
+  "ERR_BACKUP_TARGET", "ERR_BACKUP_INVALID", "ERR_DATE", "ERR_OPENING"
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 export class LibraryError extends Error {

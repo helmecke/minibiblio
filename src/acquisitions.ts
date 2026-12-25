@@ -1,0 +1,50 @@
+/** Money, date and balance rules of the acquisitions records, shared by the main process and the renderer. */
+import { localDate } from "./domain";
+import type { Language } from "./i18n";
+
+/** 10,000,000.00 euro, the largest amount of one entry. */
+export const MAX_CENTS = 1_000_000_000;
+export const moneyKinds = ["opening", "funding", "donation", "refund"] as const;
+export type MoneyKind = (typeof moneyKinds)[number];
+
+export type MoneyInput = { id?: string; kind: MoneyKind; date: string; amount: number; donor: string; note: string };
+export type MoneyEntry = MoneyInput & { id: string; counted: boolean };
+export type Totals = { funding: number; donation: number; refund: number; invoices: number };
+export type Overview = { balance: number; totals: Totals; money: MoneyEntry[] };
+
+/** Cents from staff input: comma or point, at most two decimals. Never through floating point. */
+export function parseAmount(input: string): number | null {
+  const match = /^(-?)(\d{1,8})(?:[.,](\d{1,2}))?$/.exec(input.trim());
+  if (!match) return null;
+  const cents = Number(match[2]) * 100 + Number((match[3] ?? "").padEnd(2, "0"));
+  if (cents > MAX_CENTS) return null;
+  return match[1] && cents ? -cents : cents;
+}
+/** The amount as staff would type it, to prefill a field. */
+export function amountText(cents: number, language: Language): string {
+  const digits = String(Math.abs(cents)).padStart(3, "0");
+  return `${cents < 0 ? "-" : ""}${digits.slice(0, -2)}${language === "de" ? "," : "."}${digits.slice(-2)}`;
+}
+export function formatAmount(cents: number, language: Language): string {
+  return new Intl.NumberFormat(language === "de" ? "de-DE" : "en-GB", { style: "currency", currency: "EUR" }).format(cents / 100);
+}
+
+export const FIRST_RECORD_DATE = "1900-01-01";
+/** A calendar day from 1900 to today, both included. */
+export function isRecordDate(date: unknown, now: Date): date is string {
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date && date >= FIRST_RECORD_DATE && date <= localDate(now);
+}
+
+/** Money and invoices dated before the opening balance are kept but not counted. */
+export const isCounted = (date: string, openingDate: string | undefined): boolean => openingDate === undefined || date >= openingDate;
+
+/** The running balance over all money entries, the opening balance included, and invoices. */
+export function budget(money: { kind: MoneyKind; date: string; amount: number }[], invoices: { date: string; total: number }[]): { balance: number; totals: Totals } {
+  const opening = money.find(entry => entry.kind === "opening");
+  const totals: Totals = { funding: 0, donation: 0, refund: 0, invoices: 0 };
+  for (const entry of money) if (entry.kind !== "opening" && isCounted(entry.date, opening?.date)) totals[entry.kind] += entry.amount;
+  for (const invoice of invoices) if (isCounted(invoice.date, opening?.date)) totals.invoices += invoice.total;
+  return { balance: (opening?.amount ?? 0) + totals.funding + totals.donation + totals.refund - totals.invoices, totals };
+}

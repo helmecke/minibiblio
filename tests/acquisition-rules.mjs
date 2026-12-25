@@ -16,6 +16,7 @@ async function bundle(entry) {
 }
 const { openLibrary } = await bundle("electron/database.ts");
 const { validateLegacy } = await bundle("electron/legacy.ts");
+const { amountText, formatAmount, parseAmount } = await bundle("src/acquisitions.ts");
 
 let sequence = 0;
 const nextPath = () => join(directory, `library-${++sequence}.sqlite`);
@@ -201,4 +202,81 @@ test("a legacy export with a retired status is refused", () => {
   const { summary, document } = validateLegacy(legacyExport("retired"));
   assert.deepEqual(summary.errors.map(issue => issue.code), ["unknownTypeStatus"]);
   assert.equal(document, undefined);
+});
+
+/** The moment all date rules are checked against: 15 June 2026, local time. */
+const today = new Date(2026, 5, 15, 12);
+function empty() {
+  const path = nextPath();
+  return { path, ...openLibrary(path) };
+}
+const money = (kind, date, amount, extra = {}) => ({ kind, date, amount, donor: "", note: "", ...extra });
+
+test("amounts are read digit by digit with a comma or a point", () => {
+  const cases = { "12,99": 1299, "12.99": 1299, "7,5": 750, "0": 0, " 3 ": 300, "0,10": 10, "0.20": 20, "-5,00": -500, "-0": 0, "10000000,00": 1000000000, "-10000000": -1000000000, "1.000,00": null, "1,234": null, "10000000,01": null, "100000000": null, "": null, "abc": null, "1,": null, ",5": null, "1e3": null, "+1": null, "--1": null };
+  for (const [input, cents] of Object.entries(cases)) assert.equal(parseAmount(input), cents, JSON.stringify(input));
+  assert.equal(amountText(5, "de"), "0,05");
+  assert.equal(amountText(-123456, "en"), "-1234.56");
+  assert.equal(formatAmount(-500, "de"), "-5,00\u00a0€");
+  assert.equal(formatAmount(123456, "en"), "€1,234.56");
+});
+
+test("the balance is exact to the cent and only warns by being negative", () => {
+  const { acquisitions, close } = empty();
+  try {
+    assert.equal(acquisitions.overview().balance, 0);
+    acquisitions.saveMoney(money("funding", "2026-02-01", parseAmount("0,10")), today);
+    acquisitions.saveMoney(money("funding", "2026-02-02", parseAmount("0,20")), today);
+    assert.equal(acquisitions.overview().balance, 30);
+    assert.equal(acquisitions.overview().totals.funding, 30);
+    acquisitions.saveMoney(money("donation", "2026-02-03", 5000, { donor: "Fictional Donor" }), today);
+    acquisitions.saveMoney(money("refund", "2026-02-04", 70, { donor: "ignored", note: "Damaged item" }), today);
+    acquisitions.saveMoney(money("opening", "2026-01-01", -10000), today);
+    const overview = acquisitions.overview();
+    assert.equal(overview.balance, -4900);
+    assert.deepEqual(overview.totals, { funding: 30, donation: 5000, refund: 70, invoices: 0 });
+    assert.deepEqual(overview.money.map(entry => [entry.kind, entry.donor]), [["refund", ""], ["donation", "Fictional Donor"], ["funding", ""], ["funding", ""], ["opening", ""]]);
+  } finally { close(); }
+});
+
+test("there is one opening balance, and records before its date are not counted", () => {
+  const { acquisitions, close } = empty();
+  try {
+    acquisitions.saveMoney(money("opening", "2026-03-01", 10000), today);
+    assert.throws(() => acquisitions.saveMoney(money("opening", "2026-04-01", 1), today), code("ERR_OPENING"));
+    for (const date of ["2026-02-28", "2026-03-01", "2026-03-02"]) acquisitions.saveMoney(money("funding", date, 100), today);
+    assert.deepEqual(acquisitions.overview().money.map(entry => [entry.date, entry.counted]), [["2026-03-02", true], ["2026-03-01", true], ["2026-03-01", true], ["2026-02-28", false]]);
+    assert.equal(acquisitions.overview().balance, 10200);
+    const opening = acquisitions.overview().money.find(entry => entry.kind === "opening");
+    acquisitions.saveMoney({ ...opening, amount: 0 }, today);
+    assert.equal(acquisitions.overview().balance, 200);
+    const funding = acquisitions.overview().money.find(entry => entry.date === "2026-03-02");
+    assert.throws(() => acquisitions.saveMoney({ ...funding, kind: "opening" }, today), code("ERR_OPENING"));
+    acquisitions.saveMoney({ ...funding, amount: 250 }, today);
+    assert.equal(acquisitions.overview().balance, 350);
+    acquisitions.deleteMoney(funding.id);
+    acquisitions.deleteMoney(opening.id);
+    assert.equal(acquisitions.overview().balance, 200);
+    assert.throws(() => acquisitions.deleteMoney(funding.id), code("ERR_NOT_FOUND"));
+    assert.throws(() => acquisitions.saveMoney(funding, today), code("ERR_NOT_FOUND"));
+  } finally { close(); }
+});
+
+test("money entries need a known kind and a positive amount within the limit", () => {
+  const { acquisitions, close } = empty();
+  try {
+    for (const entry of [money("funding", "2026-01-01", 0), money("refund", "2026-01-01", -1), money("donation", "2026-01-01", 1.5), money("funding", "2026-01-01", 1000000001), money("opening", "2026-01-01", -1000000001), money("sale", "2026-01-01", 1)]) {
+      assert.throws(() => acquisitions.saveMoney(entry, today), code("ERR_INPUT"), JSON.stringify(entry));
+    }
+    assert.deepEqual(acquisitions.overview().money, []);
+  } finally { close(); }
+});
+
+test("record dates run from 1900-01-01 to today", () => {
+  const { acquisitions, close } = empty();
+  try {
+    for (const date of ["1899-12-31", "2026-06-16", "2026-02-30", "2026-6-1", ""]) assert.throws(() => acquisitions.saveMoney(money("funding", date, 1), today), code("ERR_DATE"), date);
+    for (const date of ["1900-01-01", "2026-06-15"]) acquisitions.saveMoney(money("funding", date, 1), today);
+    assert.equal(acquisitions.overview().money.length, 2);
+  } finally { close(); }
 });
