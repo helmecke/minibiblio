@@ -49,12 +49,13 @@ try {
   });
   await nav(/Katalog/);
   await page.getByRole("alert").waitFor();
-  await views.getByRole("button", { name: "Ausgeliehen" }).click();
-  await page.getByRole("alert").waitFor({ state: "hidden" });
+  // Switching to the on-loan view reloads, so loading has to work again before the switch.
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler("library:listBooks");
     ipcMain.handle("library:listBooks", globalThis.listBooks);
   });
+  await views.getByRole("button", { name: "Ausgeliehen" }).click();
+  await page.getByRole("alert").waitFor({ state: "hidden" });
 
   // A new item loads nothing, so no late load can wipe what is being typed.
   await app.evaluate(({ ipcMain }) => {

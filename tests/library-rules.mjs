@@ -12,6 +12,9 @@ const directory = await mkdtemp(join(tmpdir(), "minibiblio-test-rules-"));
 const outfile = join(directory, "database.cjs");
 await build({ entryPoints: ["electron/database.ts"], outfile, platform: "node", format: "cjs", bundle: true });
 const { openLibrary } = createRequire(import.meta.url)(outfile);
+const domainFile = join(directory, "domain.cjs");
+await build({ entryPoints: ["src/domain.ts"], outfile: domainFile, platform: "node", format: "cjs", bundle: true });
+const { extendedDueDate, loanStatusAt, localDate } = createRequire(import.meta.url)(domainFile);
 
 let sequence = 0;
 const nextPath = () => join(directory, `library-${++sequence}.sqlite`);
@@ -20,7 +23,11 @@ const sql = (path, work) => {
   try { return work(db); } finally { db.close(); }
 };
 const loans = path => sql(path, db => db.prepare("SELECT * FROM parity_loans ORDER BY rowid").all());
-const days = (from, to) => (Date.parse(to) - Date.parse(from)) / 86400000;
+/** Calendar days between the local dates of two moments. */
+const days = (from, to) => {
+  const utc = value => { const date = new Date(value); return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()); };
+  return (utc(to) - utc(from)) / 86400000;
+};
 const item = { title: "Fictional item", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: "English", location: "", type: "book", status: "available" };
 const person = { first_name: "Fictional", last_name: "Patron", email: "", phone: "", address: "", birthdate: "", status: "active" };
 const code = expected => ({ name: "LibraryError", code: expected });
@@ -33,6 +40,158 @@ function library() {
   opened.library.savePatron(person);
   return { path, ...opened, bookId: opened.library.listCatalog()[0].id, patronId: opened.library.listPatrons()[0].id };
 }
+
+/** Runs date checks west and east of UTC, whatever the machine is set to. */
+function inTimeZones(work, zones = ["America/New_York", "Europe/Berlin", "Pacific/Auckland"]) {
+  const original = process.env.TZ;
+  try {
+    for (const zone of zones) {
+      process.env.TZ = zone;
+      assert.notEqual(new Date(2026, 0, 1).getTimezoneOffset(), 0, `${zone} is in effect`);
+      work(zone);
+    }
+  } finally {
+    if (original === undefined) delete process.env.TZ; else process.env.TZ = original;
+  }
+}
+/** A moment given in local time. */
+const local = (year, month, day, hour = 12, minute = 0) => new Date(year, month - 1, day, hour, minute);
+// Ordinary days, a year change and the days around each daylight saving change of the tested zones.
+const dueDates = [[2026, 6, 15], [2026, 12, 31], [2026, 3, 7], [2026, 3, 8], [2026, 3, 28], [2026, 3, 29], [2026, 4, 4], [2026, 4, 5], [2026, 9, 26], [2026, 9, 27], [2026, 10, 24], [2026, 10, 25], [2026, 10, 31], [2026, 11, 1]];
+
+test("an open loan is overdue from local midnight after its due date", () => inTimeZones(zone => {
+  for (const [year, month, day] of dueDates) {
+    for (const hour of [0, 12, 23]) {
+      const due = local(year, month, day, hour, 30).toISOString();
+      const at = (offset, h, m, status = "active") => loanStatusAt(status, due, local(year, month, day + offset, h, m));
+      const label = `${zone} ${year}-${month}-${day} ${hour}:30`;
+      assert.equal(at(-1, 23, 59), "active", `${label}: due tomorrow`);
+      assert.equal(at(0, 0, 0), "active", `${label}: due today`);
+      assert.equal(at(0, 23, 59), "active", `${label}: just before midnight`);
+      assert.equal(at(1, 0, 0), "overdue", `${label}: just after midnight`);
+      assert.equal(at(1, 12, 0), "overdue", `${label}: due yesterday`);
+      assert.equal(at(1, 12, 0, "overdue"), "overdue", label);
+      assert.equal(at(0, 12, 0, "overdue"), "active", `${label}: stored overdue but not yet due`);
+      for (const status of ["returned", "lost"]) assert.equal(at(30, 12, 0, status), status, label);
+    }
+  }
+  assert.equal(loanStatusAt("active", undefined, new Date()), "active", "no due date");
+  assert.equal(loanStatusAt("overdue", undefined, new Date()), "active", "no due date");
+}));
+
+test("due dates are formatted as local calendar dates", () => inTimeZones(zone => {
+  for (const hour of [0, 23]) assert.equal(localDate(local(2026, 3, 29, hour, 30).toISOString()), "2026-03-29", zone);
+}));
+
+test("extension counts from today for late loans and from the due date otherwise", () => inTimeZones(zone => {
+  for (const [year, month, day] of dueDates) {
+    for (const period of [3, 7, 28]) {
+      const now = local(year, month, day, 23, 30);
+      const label = `${zone} ${year}-${month}-${day} +${period}`;
+      // Late by less and by more than the period.
+      for (const late of [1, period + 10]) {
+        const next = extendedDueDate(local(year, month, day - late).toISOString(), period, now);
+        assert.equal(localDate(next), localDate(local(year, month, day + period)), `${label}: ${late} days late`);
+        assert.equal(loanStatusAt("active", next, now), "active", label);
+      }
+      // Due today (even earlier in the day) and not yet due.
+      for (const ahead of [0, 5]) {
+        const due = local(year, month, day + ahead, 0, 15).toISOString();
+        assert.equal(localDate(extendedDueDate(due, period, now)), localDate(local(year, month, day + ahead + period)), `${label}: due in ${ahead}`);
+      }
+    }
+  }
+}));
+
+// Start times within an hour of local midnight, across the spring and autumn changes: [start, days, expected date].
+const clockChanges = {
+  "Europe/Berlin": [[[2026, 3, 27, 23, 30], 7, "2026-04-03"], [[2026, 10, 24, 0, 30], 7, "2026-10-31"], [[2026, 10, 25, 0, 30], 1, "2026-10-26"]],
+  "America/New_York": [[[2026, 3, 6, 23, 30], 7, "2026-03-13"], [[2026, 10, 31, 0, 30], 7, "2026-11-07"], [[2026, 11, 1, 0, 30], 1, "2026-11-02"]]
+};
+/** Compares all cases of both zones at once, so a failure lists every wrong date. */
+function assertDueDates(dueDateFor) {
+  const actual = [], expected = [];
+  for (const [zone, cases] of Object.entries(clockChanges)) {
+    inTimeZones(() => {
+      for (const [start, period, date] of cases) {
+        const label = `${zone} ${start.join("-")} +${period}`;
+        actual.push(`${label}: ${localDate(dueDateFor(local(...start), period))}`);
+        expected.push(`${label}: ${date}`);
+      }
+    }, [zone]);
+  }
+  assert.deepEqual(actual, expected);
+}
+
+test("extension adds local calendar days across daylight saving changes", () => {
+  assertDueDates((due, period) => extendedDueDate(due.toISOString(), period, new Date(due.getTime() - 86400000 * 3)));
+});
+
+test("checkout adds local calendar days across daylight saving changes", t => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  assertDueDates((start, period) => {
+    t.mock.timers.setTime(start.getTime());
+    const { path, library: rules, close, bookId, patronId } = library();
+    try {
+      rules.checkout(bookId, patronId, { dueDays: period, notes: "" });
+      return loans(path)[0].due_date;
+    } finally { close(); }
+  });
+});
+
+test("a year before 1000 is formatted with four digits and counts as past", () => {
+  assert.equal(localDate("0206-06-15T12:00:00.000Z"), "0206-06-15");
+  assert.equal(loanStatusAt("active", "0206-06-15T12:00:00.000Z", new Date()), "overdue");
+});
+
+test("extending a loan applies the configured period to the desktop library", () => {
+  for (const period of [3, 21]) {
+    const { path, library: rules, close, bookId, patronId } = library();
+    try {
+      rules.saveSettings({ ...rules.getSettings(), extension_period: period });
+      rules.checkout(bookId, patronId, { dueDays: 7, notes: "" });
+      const due = () => loans(path)[0].due_date;
+      const original = new Date(due());
+      const dayAfter = offset => new Date(original.getFullYear(), original.getMonth(), original.getDate() + offset, 12);
+      // Due today: added to the due date.
+      rules.extendLoan(bookId, dayAfter(0));
+      assert.equal(days(original.toISOString(), due()), period);
+      // Late by more than the period: counted from today, and no longer overdue.
+      const late = dayAfter(period * 3);
+      assert.equal(rules.listBooks(late)[0].history[0].status, "overdue");
+      rules.extendLoan(bookId, late);
+      assert.equal(localDate(due()), localDate(dayAfter(period * 4)));
+      assert.equal(rules.listBooks(late)[0].history[0].status, "active");
+      assert.equal(loans(path)[0].status, "active");
+    } finally { close(); }
+  }
+});
+
+test("item history and patron report derive overdue for imported loans without changing them", () => inTimeZones(zone => {
+  const { path, library: rules, close } = library();
+  try {
+    const now = local(2026, 6, 15), past = local(2026, 6, 14, 23, 30).toISOString(), today = local(2026, 6, 15, 0, 30).toISOString();
+    const stamp = "2026-01-02T03:04:05.000Z", id = n => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const imported = [["active", past, "overdue"], ["active", today, "active"], ["overdue", past, "overdue"], ["overdue", today, "active"], ["returned", past, "returned"], ["lost", past, "lost"]];
+    const patronId = id(100);
+    rules.replaceLegacy({ data: {
+      catalog_items: imported.map(([status], n) => ({ id: id(n), catalog_id: `I-${n}`, type: "book", title: `Item ${n}`, author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "English", location: null, status: status === "active" || status === "overdue" ? "borrowed" : "available", created_at: stamp, updated_at: stamp })),
+      patrons: [{ id: patronId, membership_id: "M-1", first_name: "Fictional", last_name: "Patron", email: null, phone: null, address: null, birthdate: null, status: "active", created_at: stamp, updated_at: stamp }],
+      loans: imported.map(([status, due_date], n) => ({ id: id(200 + n), loan_id: `LN-${n}`, catalog_item_id: id(n), patron_id: patronId, checkout_date: stamp, due_date, return_date: status === "returned" ? stamp : null, status, notes: null, created_at: stamp, updated_at: stamp })),
+      app_settings: []
+    } });
+    const stored = loans(path);
+    const books = rules.listBooks(now);
+    const report = rules.getReport({ type: "patron", patronId }, now);
+    imported.forEach(([, , expected], n) => {
+      assert.equal(books.find(book => book.id === id(n)).history[0].status, expected, `${zone} history ${n}`);
+      assert.equal(report.loans.find(loan => loan.loan_id === `LN-${n}`).status, expected, `${zone} report ${n}`);
+    });
+    assert.equal(books.find(book => book.id === id(2)).patron, "Fictional Patron");
+    assert.equal(report.active_loans, 4);
+    assert.deepEqual(loans(path), stored);
+  } finally { close(); }
+}));
 
 test("checkout lends an available item to an active patron only", () => {
   const { path, library: rules, close, bookId, patronId } = library();

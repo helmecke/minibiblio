@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Book, Loan, Patron as Borrower } from "../src/api";
-import { defaultLoanPeriods, exceedsMaximum, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, MAX_LOAN_DAYS } from "../src/domain";
+import { addCalendarDays, defaultLoanPeriods, exceedsMaximum, extendedDueDate, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
 import type { Catalog, CsvPreview, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, Report, ReportRequest, Settings } from "../src/domain";
 import { previewCsv } from "./csv";
 import type { LegacyDocument } from "./legacy";
@@ -9,7 +9,6 @@ import { now, oneOf, Records, text } from "./records";
 import type { CatalogRecord, LoanRecord, PatronRecord } from "./records";
 
 type IdConfig = Pick<Settings, "format" | "last_number" | "last_year">;
-const addDays = (value: string, days: number) => new Date(Date.parse(value) + days * 86400000).toISOString();
 
 /** Circulation, catalog, patron, settings and report rules of one open library. Every change is atomic. */
 export class Library {
@@ -20,11 +19,12 @@ export class Library {
     this.records = new Records(db);
   }
 
-  listBooks(): Book[] {
+  /** Open loans carry the status derived for `now`; stored rows stay as they are. */
+  listBooks(now = new Date()): Book[] {
     const rows = this.db.prepare(`SELECT c.*, COALESCE(d.color,'blue') AS color FROM parity_catalog_items c LEFT JOIN parity_display d ON d.catalog_item_id=c.id ORDER BY c.rowid`).all() as unknown as (CatalogRecord & { color: string })[];
     const history = this.db.prepare(`SELECT p.first_name || ' ' || p.last_name AS patron, l.checkout_date AS checkoutAt, l.due_date AS dueDate, l.return_date AS returnedAt, l.status FROM parity_loans l JOIN parity_patrons p ON p.id=l.patron_id WHERE l.catalog_item_id=? ORDER BY l.checkout_date DESC, l.rowid DESC`);
     return rows.map(book => {
-      const loans = history.all(book.id) as unknown as Loan[];
+      const loans = (history.all(book.id) as unknown as Required<Loan>[]).map(loan => ({ ...loan, status: loanStatusAt(loan.status, loan.dueDate, now) }));
       return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron };
     });
   }
@@ -42,7 +42,7 @@ export class Library {
       if (!patron || patron.status !== "active") throw new LibraryError("ERR_PATRON", "Patron is not active or does not exist");
       if (this.records.openLoans(bookId).length) throw new LibraryError("ERR_UNAVAILABLE", "Item already has an open loan");
       const checkout_date = now();
-      this.records.addLoan({ id: randomUUID(), loan_id: `L-${randomUUID().slice(0, 8).toUpperCase()}`, catalog_item_id: bookId, patron_id: patronId, checkout_date, due_date: addDays(checkout_date, options?.dueDays ?? this.loanPeriods().default_period), return_date: null, status: "active", notes: options?.notes || null, created_at: checkout_date, updated_at: checkout_date });
+      this.records.addLoan({ id: randomUUID(), loan_id: `L-${randomUUID().slice(0, 8).toUpperCase()}`, catalog_item_id: bookId, patron_id: patronId, checkout_date, due_date: addCalendarDays(checkout_date, options?.dueDays ?? this.loanPeriods().default_period), return_date: null, status: "active", notes: options?.notes || null, created_at: checkout_date, updated_at: checkout_date });
       this.records.updateCatalogItem(bookId, { status: "borrowed" });
     });
   }
@@ -55,10 +55,10 @@ export class Library {
       this.records.updateCatalogItem(bookId, { status: "available" });
     });
   }
-  extendLoan(bookId: string): void {
+  extendLoan(bookId: string, now = new Date()): void {
     this.records.transaction(() => {
       const loan = this.openLoan(bookId);
-      this.records.updateLoan(loan.id, { due_date: addDays(loan.due_date, this.loanPeriods().extension_period) });
+      this.records.updateLoan(loan.id, { due_date: extendedDueDate(loan.due_date, this.loanPeriods().extension_period, now) });
     });
   }
   private openLoan(bookId: string): LoanRecord {
@@ -181,15 +181,15 @@ export class Library {
     });
   }
 
-  getReport(request: ReportRequest): Report {
-    if (request.type === "patron") return this.patronHistory(request.patronId);
+  getReport(request: ReportRequest, now = new Date()): Report {
+    if (request.type === "patron") return this.patronHistory(request.patronId, now);
     if (request.type === "yearly" && Number.isInteger(request.year) && request.year >= 1 && request.year <= 9999) return this.yearlyStatistics(request.year);
     throw new LibraryError("ERR_INPUT", "Invalid report");
   }
-  private patronHistory(id: string): Report {
+  private patronHistory(id: string, now: Date): Report {
     const patron = this.records.patron(id); if (!patron) throw new LibraryError("ERR_NOT_FOUND", "Patron not found");
     const loans = this.db.prepare(`SELECT l.loan_id, c.catalog_id, c.title, c.author, l.checkout_date, l.due_date, l.return_date, l.status FROM parity_loans l JOIN parity_catalog_items c ON c.id=l.catalog_item_id WHERE l.patron_id=? ORDER BY l.checkout_date DESC`).all(id) as unknown as { loan_id: string; catalog_id: string; title: string; author: string | null; checkout_date: string; due_date: string; return_date: string | null; status: LoanStatus }[];
-    return { type: "patron", patron_name: `${patron.first_name} ${patron.last_name}`, total_loans: loans.length, active_loans: loans.filter(l => isOpenLoan(l.status)).length, loans };
+    return { type: "patron", patron_name: `${patron.first_name} ${patron.last_name}`, total_loans: loans.length, active_loans: loans.filter(l => isOpenLoan(l.status)).length, loans: loans.map(l => ({ ...l, status: loanStatusAt(l.status, l.due_date, now) })) };
   }
   private yearlyStatistics(year: number): Report {
     const prefix = String(year).padStart(4, "0");

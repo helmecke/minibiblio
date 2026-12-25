@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ParityApi } from "../api";
-import type { Patron, Report } from "../domain";
+import { localDate, type Patron, type Report } from "../domain";
 import { translate, type Language, type MessageKey } from "../i18n";
 import { loanStatusKeys } from "../validation";
 import { Screen, useLoaded, useScreenStatus } from "./Screen";
@@ -28,7 +28,7 @@ export default function Reports({ api, language }: { api: ParityApi; language: L
         <p>{t("totalLoans")}: {report.total_loans} · {t("activeLoans")}: {report.active_loans}</p>
         <div className="parity-table"><table>
           <thead><tr><th>{t("title")}</th><th>{t("checkedOutColumn")}</th><th>{t("due")}</th><th>{t("returned")}</th><th>{t("status")}</th></tr></thead>
-          <tbody>{report.loans.map(l => <tr key={l.loan_id}><td>{l.title} ({l.catalog_id})</td><td>{l.checkout_date.slice(0, 10)}</td><td>{l.due_date.slice(0, 10)}</td><td>{l.return_date?.slice(0, 10) ?? "—"}</td><td>{t(loanStatusKeys[l.status] ?? l.status as MessageKey)}</td></tr>)}</tbody>
+          <tbody>{report.loans.map(l => <tr key={l.loan_id}><td>{l.title} ({l.catalog_id})</td><td>{l.checkout_date.slice(0, 10)}</td><td>{localDate(l.due_date)}</td><td>{l.return_date?.slice(0, 10) ?? "—"}</td><td>{t(loanStatusKeys[l.status] ?? l.status as MessageKey)}</td></tr>)}</tbody>
         </table></div>
       </>}
       {report?.type === "yearly" && <>

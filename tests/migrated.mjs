@@ -105,7 +105,9 @@ try {
   await page.getByText("wurde an", { exact: false }).first().waitFor();
   const before = (await page.evaluate(() => window.library.listBooks())).find(x => x.id === item.id).history[0].dueDate;
   const activeBook = (await page.evaluate(() => window.library.listBooks())).find(x => x.id === item.id);
-  assert.equal(Date.parse(before) - Date.parse(activeBook.history[0].checkoutAt), 21 * 86400000);
+  // Loan periods are local calendar days, so compare dates rather than milliseconds.
+  const plusDays = (value, count) => { const date = new Date(value); date.setDate(date.getDate() + count); return date.toISOString(); };
+  assert.equal(before, plusDays(activeBook.history[0].checkoutAt, 21));
   const checkNotes = new DatabaseSync(join(directory, "MiniBiblio.sqlite"), { readOnly: true });
   assert.equal(checkNotes.prepare("SELECT notes FROM parity_loans WHERE catalog_item_id=? AND status='active'").get(item.id).notes, "Fiktion: Äpfel & Öl");
   checkNotes.close();
@@ -113,7 +115,7 @@ try {
   await page.getByText("Die Ausleihe wurde verlängert.").waitFor();
   const after = (await page.evaluate(() => window.library.listBooks())).find(x => x.id === item.id).history[0].dueDate;
   const days = (await page.evaluate(() => window.library.parity.getSettings())).extension_period;
-  assert.equal(Date.parse(after) - Date.parse(before), days * 86400000);
+  assert.equal(after, plusDays(before, days));
   console.log("Migrated fixture: extension updated the due date by the configured period");
   await app.close();
   ({ app, page } = await open());
