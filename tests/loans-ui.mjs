@@ -422,6 +422,37 @@ async function doubleClick(button, between) {
   await click(2);
   await page.waitForTimeout(300);
 }
+/** No list pushes its buttons out of view, and the window itself never scrolls. */
+async function nothingClipped(label) {
+  const overflow = await page.evaluate(() => ({
+    tables: [...document.querySelectorAll(".table-wrap")].map(wrap => wrap.scrollWidth - wrap.clientWidth),
+    page: [document.documentElement.scrollWidth - document.documentElement.clientWidth, document.documentElement.scrollHeight - document.documentElement.clientHeight]
+  }));
+  assert.ok(overflow.tables.every(extra => extra <= 0), `${label}: tables ${overflow.tables}`);
+  assert.deepEqual(overflow.page, [0, 0], `${label}: page`);
+}
+const longTitle = "Die außerordentlich ausführliche Geschichte der Donaudampfschifffahrtsgesellschaftskapitänswitwe";
+const longAuthor = "Prof. Dr. Konstantin Alexander Freiherr von Überlingen-Bodensee und Mitwirkende";
+const longName = ["Maximiliane-Friederike Theodora", "Freifrau von und zu Hohenlohe-Schillingsfürst-Waldenburg"];
+async function longContent() {
+  await open();
+  await returnFixtureLoans();
+  const person = await addPerson(...longName);
+  await bridge("checkout", await addMedium(longTitle, longAuthor), person);
+  await page.setViewportSize({ width: 1366, height: 688 });
+  await nav("Ausleihen");
+  await row("Die außerordentlich").waitFor();
+  await nothingClipped("Loans");
+  await nav("Personen");
+  await page.getByRole("button", { name: longName.join(" "), exact: true }).press("Enter");
+  await row("Die außerordentlich").waitFor();
+  await nothingClipped("person page");
+  const [field, heading] = await Promise.all([page.locator(".lending .search").boundingBox(), page.locator(".lending > h2").boundingBox()]);
+  assert.ok(Math.abs(field.x - heading.x - 24) < 2, "the lending search starts under its heading");
+  await close();
+  console.log("Loans UI: long titles and names keep every button in view");
+}
+
 const openCount = () => read(db => db.prepare("SELECT COUNT(*) AS n FROM parity_loans WHERE return_date IS NULL").get().n);
 
 async function loansList() {
@@ -874,4 +905,5 @@ try {
   await loansList();
   await personPage();
   await lendSeveral();
+  await longContent();
 } finally { await close(); }

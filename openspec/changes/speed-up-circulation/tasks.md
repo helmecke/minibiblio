@@ -29,7 +29,7 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 ## 4. Guidance and acceptance
 
 - [x] 4.1 Update the affected statements in `DESKTOP.md` and `PARITY_REVIEW.md` (Loans, return without confirmation, person page, borrower choice); verify each against the running application.
-- [ ] 4.2 Extend `tests/screenshots-ui.mjs` to Loans, the return notice, the person page, and the borrower suggestions; run it at 1366 by 688 in light and dark, look at every image for clipping and overflow, and fix what is found. (AC11, AC13)
+- [x] 4.2 Extend `tests/screenshots-ui.mjs` to Loans, the return notice, the person page, and the borrower suggestions; run it at 1366 by 688 in light and dark, look at every image for clipping and overflow, and fix what is found. (AC11, AC13)
 - [ ] 4.3 Run `npm run build`, `npm test`, `npm run test:browser`, `npm run test:behavior`, `node tests/profile-isolation.mjs`, `npm run test:installer-safety`, every Electron UI script, and `openspec validate speed-up-circulation --strict`; for `migrated`, `preview-backup-restore`, and `installed`, run them if their fictional inputs or disposable VM exist and otherwise report them as not run. Review `git diff main -- tests` and confirm each changed assertion traces to a spec delta. (AC16)
 
 ## Workflow follow-up
