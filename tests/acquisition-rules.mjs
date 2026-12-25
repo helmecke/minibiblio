@@ -636,10 +636,10 @@ test("the printed summary has every list field, escapes markup and names no dono
   const { acquisitions, numbers, close } = twoYears();
   try {
     const expected = {
-      de: { 2025: ["Erwerbungsübersicht 2025", "Anfangsbestand (2025-03-01)", "100,00 €", "Geldspende", "50,00 €", "Endbestand", "125,56 €", "2025-05-01 · Supplier &lt;script&gt;", numbers.First, "First", "12,99 €", "7,50 €", "Versandkosten", "3,95 €", "Gesamtbetrag", "24,44 €", "2025-02-01", "7,00 €", "Nicht im Kontostand", "&lt;b&gt;Markup&lt;/b&gt; &amp; &#39;quotes&#39;"],
-        2026: ["148,56 €", "Erstattung vom Lieferanten", "Feste Mittel", "2026-01-05", numbers.Second, "Second", "Donated next year", "2026-03-01", "Verkauft"] },
-      en: { 2025: ["Acquisitions summary 2025", "Opening balance (2025-03-01)", "€100.00", "Money donation", "Closing balance", "€125.56", "€24.44", "Not counted"],
-        2026: ["€148.56", "Supplier refund", "Sold", "Donated media", "Retired media"] }
+      de: { 2025: ["Erwerbungsübersicht 2025", "Anfangsbestand (01.03.2025)", "100,00 €", "Geldspende", "50,00 €", "Endbestand", "125,56 €", "01.05.2025 · Supplier &lt;script&gt;", numbers.First, "First", "12,99 €", "7,50 €", "Versandkosten", "3,95 €", "Gesamtbetrag", "24,44 €", "01.02.2025", "7,00 €", "Nicht im Kontostand", "&lt;b&gt;Markup&lt;/b&gt; &amp; &#39;quotes&#39;"],
+        2026: ["148,56 €", "Erstattung vom Lieferanten", "Feste Mittel", "05.01.2026", numbers.Second, "Second", "Donated next year", "01.03.2026", "Verkauft"] },
+      en: { 2025: ["Acquisitions summary 2025", "Opening balance (2025-03-01)", "2025-05-01 · Supplier &lt;script&gt;", "2025-02-01", "€100.00", "Money donation", "Closing balance", "€125.56", "€24.44", "Not counted"],
+        2026: ["€148.56", "Supplier refund", "2026-01-05", "2026-03-01", "Sold", "Donated media", "Retired media"] }
     };
     for (const [language, years] of Object.entries(expected)) {
       for (const [year, values] of Object.entries(years)) {
@@ -651,6 +651,7 @@ test("the printed summary has every list field, escapes markup and names no dono
       }
     }
     assert.ok(!text(summaryHtml(acquisitions.summary(2026), "de")).includes("Supplier"));
+    for (const year of [2025, 2026]) assert.doesNotMatch(text(summaryHtml(acquisitions.summary(year), "de")), /\d{4}-\d{2}-\d{2}/);
   } finally { close(); }
 });
 
@@ -758,8 +759,8 @@ test("every writer refuses a closed year, also as the old or new date, until it 
     for (const name of ["edit invoice", "add file", "edit donation", "edit money", "new invoice", "add donation", "add money", "remove file", "undo retirement", "move invoice out", "move invoice in", "move donation out", "move donation in", "move money out", "move money in", "retire", "delete invoice", "remove donation", "delete money"]) {
       assert.doesNotThrow(writers[name], name);
     }
-    assert.doesNotThrow(() => library.deleteCatalog(ids.fourth), "delete retired copy");
     assert.throws(writers["delete donated copy"], code("ERR_HISTORY"), "only the loan history protects it now");
+    assert.doesNotThrow(() => library.deleteCatalog(ids.fourth), "delete retired copy");
   } finally { close(); }
 });
 

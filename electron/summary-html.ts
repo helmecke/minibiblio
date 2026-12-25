@@ -12,6 +12,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:t
 
 export function summaryHtml(summary: Summary, language: Language): string {
   const t = (key: MessageKey) => escape(translate(language, key));
+  const day = (date: string) => escape(language === "de" ? date.split("-").reverse().join(".") : date);
   const money = (cents: number) => escape(formatAmount(cents, language));
   const notCounted = (counted: boolean) => counted ? "" : ` <em>(${t("notCounted")})</em>`;
   const row = (cells: string[]) => `<tr>${cells.join("")}</tr>`;
@@ -22,7 +23,7 @@ export function summaryHtml(summary: Summary, language: Language): string {
   const { balance } = summary;
   const figure = (label: string, cents: number) => row([`<th>${label}</th>`, cell(money(cents), "number")]);
   const balances = balance ? `<table class="balance">${[
-    figure(`${t("kindOpening")}${balance.openingDate ? ` (${escape(balance.openingDate)})` : ""}`, balance.opening),
+    figure(`${t("kindOpening")}${balance.openingDate ? ` (${day(balance.openingDate)})` : ""}`, balance.opening),
     figure(t("kindFunding"), balance.totals.funding),
     figure(t("kindDonation"), balance.totals.donation),
     figure(t("kindRefund"), balance.totals.refund),
@@ -30,17 +31,17 @@ export function summaryHtml(summary: Summary, language: Language): string {
     figure(t("closingBalance"), balance.closing)
   ].join("")}</table>` : `<p>${t("noBalance")}</p>`;
 
-  const invoices = section("invoices", summary.invoices, () => summary.invoices.map(invoice => `<h3>${escape(invoice.date)} · ${escape(invoice.supplier)}${notCounted(invoice.counted)}</h3><table>${head(["itemNumberColumn", "id"], ["title"], ["price", "number"])}<tbody>${
+  const invoices = section("invoices", summary.invoices, () => summary.invoices.map(invoice => `<h3>${day(invoice.date)} · ${escape(invoice.supplier)}${notCounted(invoice.counted)}</h3><table>${head(["itemNumberColumn", "id"], ["title"], ["price", "number"])}<tbody>${
     invoice.items.map(item => row([cell(escape(item.catalogId), "id"), cell(escape(item.title)), cell(money(item.price), "number")])).join("")
   }${row([cell(""), cell(t("shipping")), cell(money(invoice.shipping), "number")])}${row([cell(""), cell(`<strong>${t("total")}</strong>`), cell(`<strong>${money(invoice.total)}</strong>`, "number")])}</tbody></table>`).join(""));
   const entries = section("moneyEntries", summary.money, () => `<table>${head(["date", "date"], ["moneyKind"], ["amount", "number"])}<tbody>${
-    summary.money.map(entry => row([cell(escape(entry.date), "date"), cell(`${t(kindKeys[entry.kind])}${notCounted(entry.counted)}`), cell(money(entry.amount), "number")])).join("")
+    summary.money.map(entry => row([cell(day(entry.date), "date"), cell(`${t(kindKeys[entry.kind])}${notCounted(entry.counted)}`), cell(money(entry.amount), "number")])).join("")
   }</tbody></table>`);
   const donated = section("donations", summary.donated, () => `<table>${head(["date", "date"], ["itemNumberColumn", "id"], ["title"])}<tbody>${
-    summary.donated.map(entry => row([cell(escape(entry.date), "date"), cell(escape(entry.catalogId), "id"), cell(escape(entry.title))])).join("")
+    summary.donated.map(entry => row([cell(day(entry.date), "date"), cell(escape(entry.catalogId), "id"), cell(escape(entry.title))])).join("")
   }</tbody></table>`);
   const retired = section("retiredMedia", summary.retired, () => `<table>${head(["date", "date"], ["itemNumberColumn", "id"], ["title"], ["reason"])}<tbody>${
-    summary.retired.map(entry => row([cell(escape(entry.date), "date"), cell(escape(entry.catalogId), "id"), cell(escape(entry.title)), cell(t(reasonKeys[entry.reason]))])).join("")
+    summary.retired.map(entry => row([cell(day(entry.date), "date"), cell(escape(entry.catalogId), "id"), cell(escape(entry.title)), cell(t(reasonKeys[entry.reason]))])).join("")
   }</tbody></table>`);
 
   const title = escape(translate(language, "summaryTitle", { year: String(summary.year) }));
