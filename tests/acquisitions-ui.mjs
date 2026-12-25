@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 
 // Manual Electron run on an isolated profile with fictional data. Native dialogs are replaced.
@@ -470,7 +471,6 @@ async function pdfText(path) {
 /** Draws the first page with pdf.js in the app's Chromium, to have a picture of the generated file. */
 async function pdfPicture(path, name) {
   const { chromium } = await import("playwright");
-  const { pathToFileURL } = await import("node:url");
   const browser = await chromium.launch({ channel: "msedge", args: ["--allow-file-access-from-files"] });
   try {
     const viewer = await browser.newPage({ viewport: { width: 900, height: 1270 } });
@@ -652,6 +652,105 @@ async function yearClosing() {
   await ui.getByText("Keine Dateien angehängt.").waitFor();
 }
 
+/** Module texts that are on screen without an error or confirmation. */
+const screenTexts = ["acquisitions", "budget", "balance", "kindOpening", "kindFunding", "kindDonation", "kindRefund", "invoiceTotal", "moneyEntries", "moneyKind", "date", "amount", "donor", "note", "actions", "notCounted",
+  "invoices", "invoice", "newInvoice", "supplier", "invoiceDate", "shipping", "price", "total", "copies", "copy", "pickCopy", "newCopy", "removeCopy", "saveInvoice", "open", "close",
+  "files", "fileName", "fileSize", "attachFiles", "saveCopy", "donations", "newDonation", "donationDate",
+  "yearClosing", "closedThrough", "reopenYear", "nothingToClose", "yearlySummary", "savePdf", "locked", "lockedNotice", "errorOpeningLocked",
+  "origin", "originPurchase", "retired", "retiredMedia", "retire", "retireTitle", "retireDescription", "confirmRetire", "retiredOn", "reason", "reasonWornOut", "reasonOutdated", "lost", "reasonSold", "reasonGivenAway", "other",
+  "retirement", "itemRetired", "undoRetirement", "selection", "selectedCount", "clearSelection"];
+
+/** Every module screen in both languages, and the warning before a legacy import replaces the data. */
+async function languages() {
+  const bundle = join(dir, "i18n.mjs");
+  const { build } = await import("esbuild");
+  await build({ entryPoints: ["src/i18n.ts"], outfile: bundle, platform: "node", format: "esm", bundle: true });
+  const { translate } = await import(pathToFileURL(bundle).href);
+  const source = join(dir, "beleg.pdf");
+  const last = thisYear - 1;
+  await acquisitions();
+  await section("Jahresabschluss").click();
+  await button(panel("Jahresabschluss"), `Jahr ${last} abschließen`).click();
+  await panel("Jahresabschluss").getByText(`Abgeschlossen bis einschließlich ${last}.`).waitFor();
+  await section("Rechnungen").click();
+  await button(ui, `Fiktive Buchhandlung ${thisYear}-02-01 ansehen`).click();
+  await chooseFiles([source]);
+  await button(ui, "Dateien anhängen").click();
+  await button(ui, "beleg.pdf löschen").waitFor();
+
+  const pattern = text => new RegExp(text.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{\w+\}/g, ".+?"), "i");
+  for (const language of ["de", "en"]) {
+    const t = key => translate(language, key), other = language === "de" ? "en" : "de";
+    const seen = [];
+    const collect = async () => seen.push(await page.locator("body").textContent());
+    await openTool(t("management"), t("acquisitions"));
+    const part = key => button(ui.getByRole("group", { name: t("acquisitionSections") }), t(key)).click();
+    await part("budget");
+    await button(panel(t("moneyEntries")), t("add")).click();
+    await choose(panel(t("moneyEntries")), t("moneyKind"), t("kindDonation"));
+    await collect();
+    await part("invoices");
+    await button(ui, `Fiktive Buchhandlung ${thisYear}-02-01 ${t("view")}`).click();
+    await button(ui, `beleg.pdf ${t("openVerb")}`).waitFor();
+    await collect();
+    await button(ui, `Alte Buchhandlung ${last}-04-01 ${t("view")}`).click();
+    await collect();
+    await button(panel(t("invoices")), t("newInvoice")).click();
+    await button(panel(t("newInvoice")), t("newCopy")).click();
+    await collect();
+    await part("donations");
+    await button(panel(t("donations")), t("newDonation")).click();
+    await collect();
+    await part("yearClosing");
+    await collect();
+    await showCatalog();
+    await button(page, `Fiktive Neuerwerbung ${t("view")}`).click();
+    await page.locator(".detail-head").waitFor();
+    await collect();
+    await button(page.locator(".detail-head"), t("retire")).click();
+    await dialog().waitFor();
+    await collect();
+    await page.keyboard.press("Escape");
+    await dialog().waitFor({ state: "hidden" });
+    await showCatalog();
+    await collect();
+    await button(views(), t("retired")).click();
+    await collect();
+    await page.locator("tbody tr", { hasText: "Wildes Grün" }).locator(".book-link").click();
+    await collect();
+    await showCatalog();
+    await button(views(), t("allMedia")).click();
+    // Without the fictional data that happens to contain German module words.
+    const all = seen.join("\n").replaceAll("Fiktive Neuerwerbung", "").replaceAll("GEHEIM-Geldspender", "");
+    const missing = screenTexts.filter(key => !pattern(t(key)).test(all));
+    assert.deepEqual(missing, [], `texts missing in ${language}`);
+    // Longer texts of the other language must not slip through.
+    const foreign = screenTexts.map(key => translate(other, key)).filter(text => text.length >= 9 && !text.includes("{") && !screenTexts.some(key => t(key).toLowerCase().includes(text.toLowerCase())) && pattern(text).test(all));
+    assert.deepEqual(foreign, [], `untranslated in ${language}`);
+    await button(page, language === "de" ? "English" : "Deutsch").click();
+  }
+
+  const stamp = "2026-01-02T03:04:05Z";
+  const exported = join(dir, "legacy.json");
+  await writeFile(exported, JSON.stringify({
+    format: "minibiblio-legacy", version: 1, source: { engine: "postgresql", schema: "public", alembic_revision: "a55cdc127c38" },
+    counts: { catalog_items: 1, patrons: 0, loans: 0, app_settings: 0 },
+    data: { catalog_items: [{ id: "11111111-1111-4111-8111-111111111111", catalog_id: "1/26", type: "book", title: "Fiktiver Altbestand", author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "German", location: null, status: "available", created_at: stamp, updated_at: stamp }], patrons: [], loans: [], app_settings: [] }
+  }));
+  const before = (await books()).length;
+  await sidebar().getByRole("button", { name: /Verwaltung/ }).click();
+  await page.locator(".management-overview").getByRole("button", { name: translate("de", "migration"), exact: true }).click();
+  await chooseFiles([exported]);
+  await button(page, translate("de", "chooseExport")).click();
+  await page.getByText(translate("de", "replacementNotice")).waitFor();
+  for (const loss of ["Erwerbungsdaten", "Rechnungsdateien", "Aussonderungen", "abgeschlossenen Jahre"]) assert.ok(translate("de", "replacementNotice").includes(loss), loss);
+  await shot("legacy-warning-de");
+  await button(page, "English").click();
+  await page.getByText(translate("en", "replacementNotice")).waitFor();
+  await button(page, "Deutsch").click();
+  assert.equal((await books()).length, before);
+}
+
 try {
   await connect();
   await budget();
@@ -662,6 +761,7 @@ try {
   await selectionByKeyboard();
   await summaries();
   await yearClosing();
+  await languages();
   console.log("Acquisitions UI passed");
   console.log("Disposable profile:", dir);
   console.log("Screenshots:", screenshots);

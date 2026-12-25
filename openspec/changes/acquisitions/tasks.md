@@ -59,7 +59,7 @@ Acceptance criteria and their proof. "Rules" is `tests/acquisition-rules.mjs` (h
 
 ## 9. Integration
 
-- [ ] 9.1 (AC8, AC10) Document the module, upgrade and rollback in `DESKTOP.md`, then verify that `npm run build`, `npm test`, `npm run test:desktop`, `npm run test:browser`, `npm run test:acquisitions-ui`, `node tests/parity-ui.mjs`, `node tests/backup-restore-ui.mjs`, `node tests/staff-management.mjs`, `node tests/keyboard-ui.mjs`, `node tests/catalog-title-wrap.mjs`, `node tests/profile-isolation.mjs` and `openspec validate acquisitions --strict` pass, extending the UI run to check the legacy import warning and every module text in German and English.
+- [x] 9.1 (AC8, AC10) Document the module, upgrade and rollback in `DESKTOP.md`, then verify that `npm run build`, `npm test`, `npm run test:desktop`, `npm run test:browser`, `npm run test:acquisitions-ui`, `node tests/parity-ui.mjs`, `node tests/backup-restore-ui.mjs`, `node tests/staff-management.mjs`, `node tests/keyboard-ui.mjs`, `node tests/catalog-title-wrap.mjs`, `node tests/profile-isolation.mjs` and `openspec validate acquisitions --strict` pass, extending the UI run to check the legacy import warning and every module text in German and English.
 
 ## Workflow follow-up
 

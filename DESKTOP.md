@@ -27,6 +27,39 @@ named local backup, then replaces catalog, patrons, loans and settings in one
 transaction. The selected export is previewed and validated in the main
 process before confirmation. This is not a complete recovery strategy.
 
+## Acquisitions
+
+The desktop application records invoices with their files, donated media, money
+entries with one dated opening balance, and retired copies. The Acquisitions
+tool under Management holds the budget, invoices, donated media, year closing
+and the yearly summary as PDF; copies are retired from the catalog. Browser mode
+has none of this. Closing a finished year locks its records and those of all
+earlier years and keeps the year's summary; only the latest closed year can be
+reopened. The summary names no donor and contains no notes or attached files.
+
+Money amounts are stored as integer cents. The rules live in
+`electron/acquisitions.ts`, the amount and balance calculation in
+`src/acquisitions.ts`. Check them with `npm run test:acquisitions` (headless,
+part of `npm test`) and `npm run test:acquisitions-ui` (Electron, isolated
+profile, manual).
+
+### Upgrade and rollback
+
+This version uses schema version 4, which only adds tables. At first start it
+copies the version 3 library to `MiniBiblio.sqlite.before-v4.bak` beside it and
+then upgrades. If that file already exists and no longer matches the library, a
+second copy named `.before-v4-<id>.bak` is written; no copy is overwritten.
+
+Earlier versions cannot open a version 4 library or restore a version 4 backup.
+To go back, quit the application, install the earlier version and put the
+`.before-v4.bak` copy in place of `MiniBiblio.sqlite`. Everything entered since
+the upgrade is lost. This version restores version 3 and 4 backups; a version 3
+backup leaves the acquisitions records empty. A legacy import removes all
+acquisitions records, invoice files, retirements and closed years, after its
+safety copy.
+
+### Attached files
+
 Files attached to invoices are stored inside the library. They make the
 library, every backup and every automatic safety copy larger by their size.
 Safety copies are never deleted automatically; the operator may remove old ones.
@@ -71,6 +104,7 @@ Open `http://127.0.0.1:5173/`. In a second terminal:
 npm run test:browser
 npm run test:desktop
 npm run test:initialization
+npm run test:acquisitions-ui
 npm run test:branding
 node tests/profile-isolation.mjs
 node tests/parity-ui.mjs
