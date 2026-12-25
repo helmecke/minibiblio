@@ -24,7 +24,7 @@ try {
   }
   await page.keyboard.press("Tab");
   assert.equal(await page.locator(".skip").evaluate(el => el === document.activeElement), true);
-  await tabTo("nav[aria-label='Hauptnavigation'] button:nth-child(4)");
+  await tabTo("nav[aria-label='Hauptnavigation'] button:has-text('Verwaltung')");
   assert.ok(await page.locator(":focus").evaluate(el => parseFloat(getComputedStyle(el).outlineWidth)) >= 2.5);
   await page.keyboard.press("Enter");
   await page.locator(".management-overview").waitFor();
@@ -42,7 +42,7 @@ try {
   assert.equal(await page.locator(".app").getAttribute("data-theme"), "dark");
   assert.equal(await page.locator(".parity").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(25, 25, 29)");
   assert.equal(await page.locator("main").count(), 1);
-  await tabTo("nav[aria-label='Hauptnavigation'] button:nth-child(1)");
+  await tabTo("nav[aria-label='Hauptnavigation'] button:has-text('Katalog')");
   await page.keyboard.press("Enter");
   await tabTo(".catalog-top > button");
   await page.keyboard.press("Enter");
@@ -51,7 +51,7 @@ try {
   await tabTo(".parity-form .parity-actions button:last-child");
   await page.keyboard.press("Enter");
   await page.getByText("Tastatur Äpfel", { exact: false }).first().waitFor();
-  await tabTo("nav[aria-label='Hauptnavigation'] button:nth-child(3)");
+  await tabTo("nav[aria-label='Hauptnavigation'] button:has-text('Personen')");
   await page.keyboard.press("Enter");
   await tabTo(".parity-toolbar > button");
   await page.keyboard.press("Enter");
@@ -62,7 +62,7 @@ try {
   await tabTo(".parity-form .parity-actions button:last-child");
   await page.keyboard.press("Enter");
   await page.getByText("Öz", { exact: true }).waitFor();
-  await tabTo("nav[aria-label='Hauptnavigation'] button:nth-child(4)");
+  await tabTo("nav[aria-label='Hauptnavigation'] button:has-text('Verwaltung')");
   await page.keyboard.press("Enter");
   await tabTo(".management-overview button:nth-child(1)");
   await page.keyboard.press("Enter");
@@ -72,8 +72,16 @@ try {
   await tabTo(".parity-actions button");
   await page.keyboard.press("Enter");
   await page.getByText("Monatliche Ausleihen", { exact: true }).waitFor();
-  await tabTo("nav[aria-label='Hauptnavigation'] button:first-child");
+  await tabTo("nav[aria-label='Hauptnavigation'] button:has-text('Katalog')");
   await page.keyboard.press("Enter");
+  await tabTo(".media-filters button:has-text('Ausgeliehen')");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.getByRole("button", { name: "Ausgeliehen", exact: true }).getAttribute("aria-pressed"), "true");
+  await tabTo(".media-filters button:has-text('Alle Medien')");
+  await page.keyboard.press("Enter");
+  await tabTo(".availability-filter input");
+  await page.keyboard.press("Space");
+  assert.equal(await page.getByRole("checkbox", { name: "Nur verfügbare Medien" }).isChecked(), true);
   await tabTo(".search input");
   await page.keyboard.insertText("Wildes Grün");
   await page.keyboard.press("Tab");

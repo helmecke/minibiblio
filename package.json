@@ -11,7 +11,7 @@
     "build": "tsc --noEmit && vite build && esbuild electron/main.ts electron/preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist-electron --out-extension:.js=.cjs",
     "desktop": "npm run build && electron .",
     "desktop:isolated": "npm run build && node scripts/desktop-isolated.mjs",
-    "test:browser": "node tests/browser.mjs",
+    "test:browser": "node --test tests/media-search.mjs && node tests/browser.mjs",
     "test:desktop": "npm run build && node tests/desktop.mjs",
     "test:behavior": "npm run build && playwright test --config playwright.behavior.config.mjs",
     "test:parity": "node tests/parity-ui.mjs",
@@ -32,12 +32,12 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
-    "lucide-react": "^0.468.0",
+    "lucide-react": "^1.90.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.11",
     "@types/react": "^19.0.0",
@@ -45,7 +45,7 @@
     "electron": "^45.6.1",
     "electron-builder": "^26.0.0",
     "esbuild": "^0.28.2",
-    "playwright": "^1.65.2",
+    "playwright": "^1.66.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.7.2",
     "vite": "^8.4.1"
