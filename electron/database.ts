@@ -13,5 +13,6 @@ export function openLibrary(path: string, testCheckpoint?: (checkpoint: string) 
     db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=DELETE;");
     migrate(db, path, existing, { testCheckpoint, seedFixtures });
   } catch (error) { db.close(); throw error; }
-  return { library: new Library(db), acquisitions: new Acquisitions(db), backups: new Backups(db, path, testCheckpoint), close: () => db.close() };
+  const library = new Library(db);
+  return { library, acquisitions: new Acquisitions(db, library), backups: new Backups(db, path, testCheckpoint), close: () => db.close() };
 }

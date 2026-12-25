@@ -80,11 +80,20 @@ export class Library {
       if (c.id) {
         if (c.status !== "borrowed" && this.records.openLoans(c.id).length) throw new LibraryError("ERR_ON_LOAN", "An item on loan must stay borrowed");
         this.records.updateCatalogItem(c.id, item);
-      } else this.records.addCatalogItem({ ...item, catalog_id: this.reserveCatalogId() });
+      } else this.addItem(item);
+    });
+  }
+  /** Adds a copy under the next free catalog ID and returns its record ID. */
+  addItem(item: Pick<CatalogRecord, "title"> & Partial<CatalogRecord>): string {
+    return this.records.transaction(() => {
+      const id = randomUUID();
+      this.records.addCatalogItem({ ...item, id, catalog_id: this.reserveCatalogId() });
+      return id;
     });
   }
   deleteCatalog(id: string): void {
     this.records.transaction(() => {
+      if (this.db.prepare("SELECT 1 FROM acq_invoice_items WHERE catalog_item_id=?").get(id)) throw new LibraryError("ERR_ACQUIRED", "Cannot delete catalog item on an invoice");
       if (this.records.hasLoans("catalog_item_id", id)) throw new LibraryError("ERR_HISTORY", "Cannot delete catalog item with loan history");
       this.records.removeCatalogItem(id);
     });

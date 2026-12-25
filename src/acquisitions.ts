@@ -1,5 +1,5 @@
 /** Money, date and balance rules of the acquisitions records, shared by the main process and the renderer. */
-import { localDate } from "./domain";
+import { localDate, type CatalogType } from "./domain";
 import type { Language } from "./i18n";
 
 /** 10,000,000.00 euro, the largest amount of one entry. */
@@ -10,7 +10,15 @@ export type MoneyKind = (typeof moneyKinds)[number];
 export type MoneyInput = { id?: string; kind: MoneyKind; date: string; amount: number; donor: string; note: string };
 export type MoneyEntry = MoneyInput & { id: string; counted: boolean };
 export type Totals = { funding: number; donation: number; refund: number; invoices: number };
-export type Overview = { balance: number; totals: Totals; money: MoneyEntry[] };
+export type NewCopy = { title: string; author: string; type: CatalogType; isbn: string; language: string };
+/** A line names an existing copy or describes one to be added to the catalog. */
+export type LineInput = ({ itemId: string } | { copy: NewCopy }) & { price: number };
+export type InvoiceInput = { id?: string; supplier: string; date: string; shipping: number; note: string; lines: LineInput[] };
+export type InvoiceLine = { itemId: string; catalogId: string; title: string; price: number };
+export type Invoice = { id: string; supplier: string; date: string; shipping: number; note: string; total: number; counted: boolean; lines: InvoiceLine[] };
+export type Overview = { balance: number; totals: Totals; money: MoneyEntry[]; invoices: Invoice[] };
+/** The most lines of one invoice or copies of one action. */
+export const MAX_COPIES = 500;
 
 /** Cents from staff input: comma or point, at most two decimals. Never through floating point. */
 export function parseAmount(input: string): number | null {

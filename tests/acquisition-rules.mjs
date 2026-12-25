@@ -280,3 +280,102 @@ test("record dates run from 1900-01-01 to today", () => {
     assert.equal(acquisitions.overview().money.length, 2);
   } finally { close(); }
 });
+
+/** Two copies without an origin, and a helper for invoices. */
+function shelf() {
+  const opened = empty();
+  opened.library.saveCatalog({ ...item, title: "First" });
+  opened.library.saveCatalog({ ...item, title: "Second" });
+  const id = title => opened.library.listCatalog().find(entry => entry.title === title).id;
+  return { ...opened, first: id("First"), second: id("Second") };
+}
+const copy = title => ({ title, author: "", type: "book", isbn: "", language: "German" });
+const invoice = (lines, extra = {}) => ({ supplier: "Fictional Books", date: "2026-03-01", shipping: 0, note: "", lines, ...extra });
+const invoiceRows = path => rows(path, ["acq_invoices", "acq_invoice_items", "parity_catalog_items", "parity_settings"]);
+const retire = (path, itemId, date = "2026-05-01") => sql(path, db => db.prepare("INSERT INTO acq_retirements VALUES (?, ?, 'outdated', '', ?)").run(itemId, date, "2026-05-01T00:00:00Z"));
+
+test("an invoice creates and links copies, and its total includes shipping", () => {
+  const { library, acquisitions, first, close } = shelf();
+  try {
+    const next = library.previewCatalogId().next_id;
+    const id = acquisitions.saveInvoice(invoice([{ copy: copy("New copy"), price: parseAmount("12,99") }, { itemId: first, price: parseAmount("7.50") }], { shipping: parseAmount("3,95") }), today);
+    const [saved] = acquisitions.overview().invoices;
+    assert.equal(saved.id, id);
+    assert.equal(saved.total, 2444);
+    assert.deepEqual(saved.lines.map(line => [line.title, line.price]), [["New copy", 1299], ["First", 750]]);
+    const added = library.listCatalog().find(entry => entry.title === "New copy");
+    assert.deepEqual([added.catalog_id, added.status, library.listCatalog().length], [next, "available", 3]);
+    assert.equal(acquisitions.overview().balance, -2444);
+  } finally { close(); }
+});
+
+test("the balance is exact and counts invoices from the opening date on", () => {
+  const { acquisitions, first, second, close } = shelf();
+  try {
+    acquisitions.saveMoney(money("opening", "2026-03-01", 10000), today);
+    acquisitions.saveMoney(money("funding", "2026-03-02", 10), today);
+    acquisitions.saveMoney(money("funding", "2026-03-03", 20), today);
+    acquisitions.saveInvoice(invoice([{ itemId: first, price: 10000 }], { shipping: 29 }), today);
+    acquisitions.saveInvoice(invoice([{ itemId: second, price: 500 }], { date: "2026-02-28" }), today);
+    const overview = acquisitions.overview();
+    assert.equal(overview.balance, 1);
+    assert.equal(overview.totals.invoices, 10029);
+    assert.deepEqual(overview.invoices.map(entry => [entry.date, entry.counted, entry.lines.length]), [["2026-03-01", true, 1], ["2026-02-28", false, 1]]);
+  } finally { close(); }
+});
+
+test("an invalid invoice is rejected completely, without consuming catalog numbers", () => {
+  const { path, acquisitions, first, close } = shelf();
+  try {
+    const before = invoiceRows(path);
+    const line = { copy: copy("Not created"), price: 100 };
+    const cases = [
+      [invoice([line], { supplier: "  " }), "ERR_INPUT"], [invoice([]), "ERR_INPUT"], [invoice([line], { date: "" }), "ERR_DATE"],
+      [invoice([line], { date: "1899-12-31" }), "ERR_DATE"], [invoice([line], { date: "2026-06-16" }), "ERR_DATE"],
+      [invoice([line], { shipping: -1 }), "ERR_INPUT"], [invoice([{ ...line, price: -1 }]), "ERR_INPUT"], [invoice([{ ...line, price: 1.5 }]), "ERR_INPUT"],
+      [invoice([line, { copy: copy(""), price: 1 }]), "ERR_INPUT"], [invoice([line, { itemId: "missing", price: 1 }]), "ERR_NOT_FOUND"],
+      [invoice([{ itemId: first, price: 1 }, { itemId: first, price: 2 }]), "ERR_INPUT"], [invoice([line], { id: "missing" }), "ERR_NOT_FOUND"]
+    ];
+    for (const [input, expected] of cases) assert.throws(() => acquisitions.saveInvoice(input, today), code(expected), JSON.stringify(input));
+    assert.deepEqual(invoiceRows(path), before);
+    for (const date of ["1900-01-01", "2026-06-15"]) acquisitions.saveInvoice(invoice([{ copy: copy(date), price: 0 }], { date }), today);
+  } finally { close(); }
+});
+
+test("a copy has one origin and a retired copy cannot be added", () => {
+  const { path, acquisitions, first, second, close } = shelf();
+  try {
+    acquisitions.saveInvoice(invoice([{ itemId: first, price: 1 }]), today);
+    assert.throws(() => acquisitions.saveInvoice(invoice([{ itemId: first, price: 1 }]), today), code("ERR_ORIGIN"));
+    sql(path, db => db.prepare("INSERT INTO acq_donations VALUES (?, '2026-01-01', '')").run(second));
+    assert.throws(() => acquisitions.saveInvoice(invoice([{ itemId: second, price: 1 }]), today), code("ERR_ORIGIN"));
+    sql(path, db => db.exec("DELETE FROM acq_donations"));
+    retire(path, second);
+    assert.throws(() => acquisitions.saveInvoice(invoice([{ itemId: second, price: 1 }]), today), code("ERR_RETIRED"));
+    assert.equal(acquisitions.overview().invoices.length, 1);
+  } finally { close(); }
+});
+
+test("an invoice holding a retired copy can be corrected, lines removed and the invoice deleted", () => {
+  const { path, library, acquisitions, first, second, close } = shelf();
+  try {
+    const id = acquisitions.saveInvoice(invoice([{ itemId: first, price: 100 }, { itemId: second, price: 200 }]), today);
+    retire(path, first);
+    acquisitions.saveInvoice(invoice([{ itemId: first, price: 100 }, { itemId: second, price: 200 }], { id, shipping: 50 }), today);
+    assert.equal(acquisitions.overview().invoices[0].total, 350);
+    assert.equal(sql(path, db => db.prepare("SELECT COUNT(*) AS n FROM acq_retirements").get().n), 1);
+    acquisitions.saveInvoice(invoice([{ itemId: first, price: 100 }], { id }), today);
+    assert.deepEqual(acquisitions.overview().invoices[0].lines.map(line => line.itemId), [first]);
+    assert.equal(acquisitions.overview().balance, -100);
+    library.deleteCatalog(second);
+    assert.throws(() => library.deleteCatalog(first), code("ERR_ACQUIRED"));
+    sql(path, db => db.prepare("INSERT INTO acq_files VALUES ('file', ?, 'a.pdf', 1, x'00', '2026-01-01')").run(id));
+    sql(path, db => db.exec("DELETE FROM acq_retirements"));
+    acquisitions.deleteInvoice(id);
+    assert.deepEqual(rows(path, ["acq_invoices", "acq_invoice_items", "acq_files"]), { acq_invoices: [], acq_invoice_items: [], acq_files: [] });
+    assert.equal(acquisitions.overview().balance, 0);
+    assert.deepEqual(library.listCatalog().map(entry => entry.id), [first]);
+    library.deleteCatalog(first);
+    assert.throws(() => acquisitions.deleteInvoice(id), code("ERR_NOT_FOUND"));
+  } finally { close(); }
+});

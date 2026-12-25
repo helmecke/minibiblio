@@ -253,6 +253,9 @@ const messages = {
   errorPeriod: ["Die Leihfrist ist ungültig. Erlaubt sind 1 bis 365 Tage.", "The loan period is invalid. Use 1 to 365 days."],
   errorBackupTarget: ["Die Sicherung darf die Bibliothek nicht überschreiben. Wähle eine andere Datei.", "A backup cannot overwrite the library. Choose a different file."],
   errorBackupInvalid: ["Diese Datei ist keine passende oder eine beschädigte Sicherung.", "This file is not a compatible backup, or it is damaged."],
+  errorOrigin: ["Ein Medium hat bereits eine Herkunft.", "A copy already has a recorded origin."],
+  errorRetired: ["Das Medium ist ausgesondert.", "The copy is retired."],
+  errorAcquired: ["Dieses Medium kann nicht gelöscht werden, weil es auf einer Rechnung steht oder in einem abgeschlossenen Jahr erfasst ist. Es kann stattdessen ausgesondert werden.", "This copy cannot be deleted because it is on an invoice or counted in a closed year. It can be retired instead."],
   errorDate: ["Das Datum muss zwischen dem 01.01.1900 und heute liegen.", "The date must be from 1900-01-01 up to today."],
   errorOpening: ["Es gibt bereits einen Anfangsbestand. Bitte ändere den vorhandenen Eintrag.", "There is already an opening balance. Change the existing entry."]
 } as const satisfies Record<string, readonly [string, string]>;
