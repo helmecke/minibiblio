@@ -49,7 +49,7 @@ const day = monthDay => [`${thisYear}-${monthDay}`, seedLimit].sort()[0];
 /** Budget: opening balance and money entries, the warning, both languages. */
 async function budget() {
   await acquisitions();
-  assert.deepEqual((await sidebar().locator("button").allTextContents()).map(text => text.trim()), ["Katalog", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"]);
+  assert.deepEqual((await sidebar().locator("button").allTextContents()).map(text => text.trim()), ["Katalog", "Ausleihen", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"]);
   assert.equal(await sidebar().getByRole("button", { name: "Erwerbung" }).getAttribute("aria-current"), "page");
   await addMoney("Anfangsbestand", `${day("01-01")}`, "-5,00");
   await ui.locator(".budget-warning", { hasText: "Der Kontostand ist negativ" }).waitFor();
@@ -260,14 +260,15 @@ async function retirement() {
   assert.equal((await book("Wildes Grün")).retirement, undefined);
   await retireFromRecord("Verschlissen", "Fiktive Notiz zum Zustand");
 
-  async function checkRetired({ all, loaned, retired, label, available, onlyAvailable, checkout, ready, back }) {
+  async function checkRetired({ all, loans, retired, label, available, onlyAvailable, checkout, ready, back }) {
+    await button(sidebar(), loans).click();
+    await page.getByLabel(/^(Ausleihen suchen|Search loans)$/).fill(before.catalogId);
+    assert.equal(await listed(), 0, `not in ${loans}`);
     await showCatalog();
-    for (const name of [all, loaned]) {
-      await view(name);
-      await search(before.catalogId);
-      assert.equal(await listed(), 0, `not in ${name}`);
-      await search("");
-    }
+    await view(all);
+    await search(before.catalogId);
+    assert.equal(await listed(), 0, `not in ${all}`);
+    await search("");
     await view(retired);
     await search(before.catalogId);
     assert.equal(await listed(), 1);
@@ -282,7 +283,7 @@ async function retirement() {
     assert.ok(!record.includes(ready) && !record.includes(available));
     assert.equal(await page.getByRole("button", { name: checkout }).count(), 0);
   }
-  await checkRetired({ all: "Alle Medien", loaned: "Ausgeliehen", retired: "Ausgesondert", label: "Ausgesondert", available: "Verfügbar\n", onlyAvailable: "Nur verfügbare Medien", checkout: /ausleihen/, ready: "bereit zur Ausleihe", back: "ansehen" });
+  await checkRetired({ all: "Alle Medien", loans: "Ausleihen", retired: "Ausgesondert", label: "Ausgesondert", available: "Verfügbar\n", onlyAvailable: "Nur verfügbare Medien", checkout: /ausleihen/, ready: "bereit zur Ausleihe", back: "ansehen" });
   await page.locator(".details").getByText("Fiktive Notiz zum Zustand").waitFor();
   await page.locator(".details").getByText("Verschlissen", { exact: true }).waitFor();
   await shot("retired-record-de");
@@ -296,7 +297,7 @@ async function retirement() {
   await shot("retired-view-de");
 
   await button(page, "English").click();
-  await checkRetired({ all: "All media", loaned: "On loan", retired: "Retired", label: "Retired", available: "Available\n", onlyAvailable: "Only available media", checkout: /Check out/, ready: "available for checkout", back: "view" });
+  await checkRetired({ all: "All media", loans: "Loans", retired: "Retired", label: "Retired", available: "Available\n", onlyAvailable: "Only available media", checkout: /Check out/, ready: "available for checkout", back: "view" });
   await page.locator(".details").getByText("Worn out", { exact: true }).waitFor();
   await button(page, "Deutsch").click();
 
@@ -390,8 +391,8 @@ async function selectionByKeyboard() {
   assert.ok((await books()).every(entry => !entry.retirement));
 
   // Switching the media view or the workspace clears it.
-  await press(button(views(), "Ausgeliehen"));
-  await press(button(views(), "Alle Medien"));
+  await press(sidebar().getByRole("button", { name: "Ausleihen", exact: true }));
+  await press(sidebar().getByRole("button", { name: /Katalog/ }));
   assert.equal(await count(), "0 ausgewählt");
   await press(box("Geschenktes Buch"), "Space");
   await press(sidebar().getByRole("button", { name: /Personen/ }));

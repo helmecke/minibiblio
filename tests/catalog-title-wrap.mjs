@@ -51,7 +51,7 @@ try {
   await page.getByRole("button", { name: "English", exact: true }).click();
   assert.ok(await page.getByRole("columnheader", { name: "ITEM NO." }).isVisible());
   await page.getByRole("button", { name: "Deutsch", exact: true }).click();
-  await page.getByRole("button", { name: "Ausgeliehen", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Ausleihen", exact: true }).click();
   assert.ok(await page.getByRole("columnheader", { name: "AUSGELIEHEN AN" }).isVisible());
   console.log(`Catalog title rendering and unchanged SQLite values passed. Isolated profile: ${directory}`);
 } finally {

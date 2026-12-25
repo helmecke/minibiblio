@@ -14,25 +14,22 @@ try {
   page.on("pageerror", e => console.error("Browser page error:", e));
   await page.goto(process.env.BROWSER_TEST_URL || "http://127.0.0.1:5173/");
   await page.locator("tbody tr").first().waitFor();
-  for (const { language, labels, group, all, loan, search, available, placeholder } of [
+  for (const { language, labels, group, search, available, placeholder } of [
     {
-      language: "de", labels: ["Katalog", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"],
-      group: "Medienansicht", all: "Alle Medien", loan: "Ausgeliehen",
-      search: "Medien suchen", available: "Nur verfügbare Medien", placeholder: "Titel, Autor, Nr., ISBN, Person"
+      language: "de", labels: ["Katalog", "Ausleihen", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"],
+      group: "Medienansicht", search: "Medien suchen", available: "Nur verfügbare Medien", placeholder: "Titel, Autor, Nr., ISBN, Person"
     },
     {
-      language: "en", labels: ["Catalog", "Patrons", "Acquisitions", "Reports", "CSV import", "Settings", "Migration"],
-      group: "Media view", all: "All media", loan: "On loan",
-      search: "Search items", available: "Only available media", placeholder: "Title, author, item no., ISBN, borrower"
+      language: "en", labels: ["Catalog", "Loans", "Patrons", "Acquisitions", "Reports", "CSV import", "Settings", "Migration"],
+      group: "Media view", search: "Search items", available: "Only available media", placeholder: "Title, author, item no., ISBN, borrower"
     }
   ]) {
     if (language === "en") await page.getByRole("button", { name: "English", exact: true }).click();
     const navigation = page.locator(".sidebar nav");
     assert.deepEqual((await navigation.locator("button").allTextContents()).map(text => text.trim()), labels);
     await navigation.getByRole("button", { name: labels[0] }).click();
-    const views = page.getByRole("group", { name: group, exact: true });
-    await views.getByRole("button", { name: loan, exact: true }).click();
-    assert.equal(await views.getByRole("button", { name: all, exact: true }).getAttribute("aria-pressed"), "false");
+    // Only the media list is left here, so there is nothing to switch.
+    assert.equal(await page.getByRole("group", { name: group, exact: true }).count(), 0);
     assert.equal(await page.getByRole("textbox", { name: search, exact: true }).getAttribute("placeholder"), placeholder);
     assert.equal(await page.getByRole("checkbox", { name: available, exact: true }).isChecked(), false);
     for (const label of labels) {
@@ -69,12 +66,11 @@ try {
   assert.equal(await statuses.count(), 54);
   assert.deepEqual([...new Set((await statuses.allTextContents()).map(text => text.trim()))], ["Verfügbar"]);
   assert.match(await page.locator(".catalog-top").innerText(), /54 Medien angezeigt/);
-  await page.getByRole("button", { name: "Ausgeliehen", exact: true }).click();
-  assert.equal(await availability.isChecked(), true);
-  assert.equal(await statuses.count(), 0);
-  await availability.uncheck();
+  const nav = name => page.locator(".sidebar nav").getByRole("button", { name, exact: true }).click();
+  await nav("Ausleihen");
   assert.equal(await statuses.count(), 2);
-  await page.getByRole("button", { name: "Alle Medien", exact: true }).click();
+  assert.equal(await availability.count(), 0);
+  await nav("Katalog");
   assert.equal(await page.getByText("Fiktive Testbibliothek", { exact: true }).count(), 0);
   assert.equal(await page.getByText("Fiktiver Beispielbestand", { exact: false }).count(), 1);
   const wordSearch = page.getByLabel("Medien suchen");
@@ -117,22 +113,20 @@ try {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.locator("#main").evaluate(el => { el.scrollTop = 0; });
   await page.locator(".sidebar").evaluate(el => { el.scrollTop = 0; });
-  for (const [view, heading, query, expected] of [
-    ["Alle Medien", "Medienübersicht", "Wildes Grün", "1 Medium angezeigt"],
-    ["Ausgeliehen", "Aktuelle Ausleihen", "Zwischen den Zeilen", "1 Medium angezeigt"]
+  for (const [entry, heading, label, query, expected, fictional] of [
+    ["Katalog", "Medienübersicht", "Medien suchen", "Wildes Grün", "1 Medium angezeigt", /Fiktiver Beispielbestand/],
+    ["Ausleihen", "Aktuelle Ausleihen", "Ausleihen suchen", "Zwischen den Zeilen", "1 Ausleihe angezeigt", /Fiktive Beispielausleihen/]
   ]) {
-    const control = page.getByRole("button", { name: view, exact: true });
-    await control.click();
-    assert.equal(await control.getAttribute("aria-pressed"), "true");
-    assert.equal(await page.locator(".sidebar nav").getByRole("button", { name: /Katalog/ }).getAttribute("aria-current"), "page");
+    await nav(entry);
+    assert.equal(await page.locator(".sidebar nav").getByRole("button", { name: entry, exact: true }).getAttribute("aria-current"), "page");
     assert.equal(await page.getByRole("heading", { name: heading }).count(), 1);
     assert.equal(await page.locator(".page-heading, .demo-banner, .table-footer, .search kbd").count(), 0);
     assert.equal(await page.locator(".catalog-panel").evaluate(el => getComputedStyle(el).borderRadius), "0px");
-    const search = page.getByLabel("Medien suchen");
+    const search = page.getByLabel(label);
     await search.fill(query);
     assert.equal(await page.locator("tbody tr").count(), 1);
     assert.match(await page.locator(".catalog-top").innerText(), new RegExp(expected));
-    assert.match(await page.locator(".catalog-top").innerText(), /Fiktiver Beispielbestand/);
+    assert.match(await page.locator(".catalog-top").innerText(), fictional);
     await search.fill("");
   }
   await page.getByRole("button", { name: /Katalog/ }).first().click();
@@ -170,17 +164,16 @@ try {
   await page.getByRole("button", { name: "Zurück zu Katalog" }).click();
   const search = page.getByLabel("Medien suchen");
   assert.equal(await search.inputValue(), "Grün");
-  const onLoan = page.getByRole("button", { name: "Ausgeliehen", exact: true });
-  await onLoan.click();
-  assert.equal(await search.inputValue(), "Grün");
+  await nav("Ausleihen");
+  const loanSearch = page.getByLabel("Ausleihen suchen");
+  await loanSearch.fill("Grün");
   assert.equal(await page.locator("tbody tr").count(), 1);
-  assert.match(await page.locator(".catalog-top").innerText(), /1 Medium angezeigt/);
+  assert.match(await page.locator(".catalog-top").innerText(), /1 Ausleihe angezeigt/);
   assert.match(await page.locator("tbody").innerText(), /Max Muster/);
-  const detail = page.getByRole("button", { name: "Wildes Grün ansehen", exact: true });
+  const detail = page.locator("tbody .book-link").filter({ hasText: "Wildes Grün" });
   await detail.click();
   await page.getByRole("button", { name: "Zurück zu Ausleihen" }).click();
-  assert.equal(await onLoan.getAttribute("aria-pressed"), "true");
-  assert.equal(await search.inputValue(), "Grün");
+  assert.equal(await loanSearch.inputValue(), "Grün");
   await detail.click();
   await page.getByRole("button", { name: "Ausleihe verlängern" }).click();
   await page.getByText("Die Ausleihe wurde verlängert.").waitFor();
@@ -205,12 +198,8 @@ try {
   await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();
   assert.match(await page.locator(".detail-head .status").innerText(), /Verfügbar/);
   await page.getByRole("button", { name: "Zurück zu Ausleihen" }).click();
-  assert.equal(await onLoan.getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator("tbody tr").count(), 0);
-  assert.match(await page.locator(".catalog-top").innerText(), /0 Medien angezeigt/);
-  await page.getByRole("button", { name: "Alle Medien", exact: true }).click();
-  assert.equal(await search.inputValue(), "Grün");
-  assert.equal(await page.locator("tbody tr").count(), 1);
+  assert.match(await page.locator(".catalog-top").innerText(), /0 Ausleihen angezeigt/);
   await page.reload();
   await page.locator("tbody tr").first().waitFor();
   const row = title => page.locator("tbody tr").filter({ hasText: title });
@@ -226,10 +215,10 @@ try {
   assert.equal((await badge.innerText()).trim(), "Überfällig");
   assert.notEqual(await colour(badge), lentColour);
   await page.getByRole("button", { name: "Zurück zu Katalog" }).click();
-  await page.getByRole("button", { name: "Ausgeliehen", exact: true }).click();
+  await nav("Ausleihen");
   assert.equal((await row("Zwischen den Zeilen").locator(".status").innerText()).trim(), "Überfällig");
   assert.equal((await row("Eine Karte für morgen").locator(".status").innerText()).trim(), "Ausgeliehen");
-  await page.getByRole("button", { name: "Zwischen den Zeilen ansehen", exact: true }).click();
+  await row("Zwischen den Zeilen").locator(".book-link").click();
   await page.getByText("Anna Beispiel · Überfällig ·", { exact: false }).waitFor();
   const inSevenDays = await page.evaluate(() => {
     const date = new Date();
@@ -242,6 +231,19 @@ try {
   await page.getByText("Anna Beispiel · Ausgeliehen ·", { exact: false }).waitFor();
   await page.getByRole("button", { name: "Zurück zu Ausleihen" }).click();
   assert.equal((await row("Zwischen den Zeilen").locator(".status").innerText()).trim(), "Ausgeliehen");
+  // Extending in the row: the overdue loan leaves the top for its new place.
+  await page.reload();
+  await page.locator("tbody tr").first().waitFor();
+  await nav("Ausleihen");
+  const titles = () => page.locator("tbody .book-link strong").allTextContents();
+  assert.deepEqual(await titles(), ["Zwischen den Zeilen", "Eine Karte für morgen"]);
+  const extend = page.getByRole("button", { name: "Verlängern: Zwischen den Zeilen" });
+  await extend.press("Enter");
+  await page.getByText("Die Ausleihe wurde verlängert.").waitFor();
+  await extend.and(page.locator(":focus")).waitFor();
+  assert.equal((await row("Zwischen den Zeilen").locator(".due").innerText()).trim(), inSevenDays);
+  assert.equal((await row("Zwischen den Zeilen").locator(".status").innerText()).trim(), "Ausgeliehen");
+  assert.deepEqual(await titles(), ["Zwischen den Zeilen", "Eine Karte für morgen"]);
   console.log("Browser: overdue label, extension from today and cleared label passed");
   console.log("Browser: shared views, search retention, counts, detail/back, keyboard focus, checkout, renewal, return and history passed");
 } finally { await browser.close(); }

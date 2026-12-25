@@ -69,9 +69,9 @@ try {
   await page.getByText("Monatliche Ausleihen", { exact: true }).waitFor();
   await tabTo("nav[aria-label='Hauptnavigation'] button:has-text('Katalog')");
   await page.keyboard.press("Enter");
-  await tabTo(".media-filters button:has-text('Ausgeliehen')");
+  await tabTo(".media-filters button:has-text('Ausgesondert')");
   await page.keyboard.press("Enter");
-  assert.equal(await page.getByRole("button", { name: "Ausgeliehen", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.equal(await page.getByRole("button", { name: "Ausgesondert", exact: true }).getAttribute("aria-pressed"), "true");
   await tabTo(".media-filters button:has-text('Alle Medien')");
   await page.keyboard.press("Enter");
   await tabTo(".availability-filter input");

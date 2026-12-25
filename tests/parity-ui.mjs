@@ -24,7 +24,7 @@ try {
     assert.equal(layout.margin, "0px");
   }
   await checkMainWidth();
-  await page.getByRole("button", { name: "Ausgeliehen", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Ausleihen", exact: true }).click();
   await checkMainWidth();
   await page.locator(".sidebar nav").getByRole("button", { name: "Migration" }).click();
   await page.getByRole("heading", { name: "Bibliothek importieren" }).waitFor();

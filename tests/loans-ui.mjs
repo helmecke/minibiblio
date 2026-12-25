@@ -381,8 +381,176 @@ async function returnOnItemPage() {
   console.log("Loans UI: immediate return, note, key guards, Undo and its refusal, restore and import passed");
 }
 
+/** Lends new media to the fixture persons and gives each loan a number and due date of the test's choice. */
+async function lendDated(entries) {
+  const people = (await bridge("parity.listPatrons")).value.map(person => person.id);
+  for (const [index, entry] of entries.entries()) {
+    await bridge("parity.saveCatalog", { title: entry.title, author: entry.author ?? "Test", isbn: "", publisher: "", year: "2024", description: "", genre: "Roman", language: "German", location: "", type: "book", status: "available" });
+    entry.id = (await bridge("listBooks")).value.find(book => book.title === entry.title).id;
+    await bridge("checkout", entry.id, people[index % people.length]);
+  }
+  await app.close();
+  const db = new DatabaseSync(join(directory, "MiniBiblio.sqlite"));
+  for (const entry of entries) {
+    db.prepare("UPDATE parity_loans SET due_date=? WHERE catalog_item_id=?").run(entry.due, entry.id);
+    if (entry.number) db.prepare("UPDATE parity_catalog_items SET catalog_id=? WHERE id=?").run(entry.number, entry.id);
+  }
+  db.close();
+  app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: directory } });
+  page = await app.firstWindow();
+  page.setDefaultTimeout(10000);
+  await page.locator("tbody tr").first().waitFor();
+}
+const dayFromNow = (days, hours = 12) => { const date = new Date(); date.setDate(date.getDate() + days); date.setHours(hours, 0, 0, 0); return date; };
+const localDay = value => { const date = new Date(value), pad = part => String(part).padStart(2, "0"); return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`; };
+/** The same moment written with another time zone offset. */
+const withOffset = (date, hours) => `${new Date(date.getTime() + hours * 3600000).toISOString().slice(0, 19)}${hours < 0 ? "-" : "+"}${String(Math.abs(hours)).padStart(2, "0")}:00`;
+/** Returns the loans the fixtures start with. */
+async function returnFixtureLoans() {
+  for (const book of (await bridge("listBooks")).value.filter(item => item.patron)) await bridge("returnBook", book.id);
+}
+const row = title => page.locator("tbody tr").filter({ has: page.locator(".book-link strong", { hasText: title }) });
+const titles = async () => (await page.locator("tbody .book-link strong").allTextContents()).map(text => text.replaceAll("\n", ""));
+/** A double click at a human pace: by the second click the list has moved up under the pointer. */
+async function doubleClick(button, between) {
+  const spot = await button.boundingBox();
+  const click = async clickCount => { await page.mouse.down({ clickCount }); await page.mouse.up({ clickCount }); };
+  await page.mouse.move(spot.x + spot.width / 2, spot.y + spot.height / 2);
+  await click(1);
+  await between();
+  await click(2);
+  await page.waitForTimeout(300);
+}
+const openCount = () => read(db => db.prepare("SELECT COUNT(*) AS n FROM parity_loans WHERE return_date IS NULL").get().n);
+
+async function loansList() {
+  await open();
+  await returnFixtureLoans();
+  await nav("Ausleihen");
+  await page.getByText("Zurzeit ist nichts ausgeliehen.").waitFor();
+  // Anton is due later in the day than Berta, so only the local date and the title can order them.
+  const entries = [
+    { title: "Nächste Woche", number: "X-1", due: dayFromNow(7).toISOString() },
+    { title: "Berta", due: withOffset(dayFromNow(5, 1), 10) },
+    { title: "Anton", due: withOffset(dayFromNow(5, 22), -10) },
+    { title: "Heute fällig", due: dayFromNow(0).toISOString() },
+    { title: "Lange überfällig", number: "X-12", due: new Date(2026, 0, 15, 12).toISOString() }
+  ];
+  await lendDated(entries);
+  await page.setViewportSize({ width: 1366, height: 688 });
+  const order = ["Lange überfällig", "Heute fällig", "Anton", "Berta", "Nächste Woche"];
+  const search = () => page.locator(".loans .search input");
+  const header = () => page.locator(".catalog-top").innerText();
+  const colour = locator => locator.evaluate(element => getComputedStyle(element).color);
+  for (const [language, loans, overdue, onLoan, counted, one, none] of [
+    ["de", "Ausleihen", "Überfällig", "Ausgeliehen", "5 Ausleihen angezeigt", "1 Ausleihe angezeigt", "Keine passenden Ausleihen gefunden."],
+    ["en", "Loans", "Overdue", "On loan", "5 loans shown", "1 loan shown", "No matching loans."]
+  ]) {
+    await nav(loans);
+    assert.deepEqual(await titles(), order, language);
+    assert.match(await header(), new RegExp(counted));
+    assert.equal((await row("Lange überfällig").locator(".status").innerText()).trim(), overdue);
+    assert.equal((await row("Heute fällig").locator(".status").innerText()).trim(), onLoan);
+    assert.equal(await row("Anton").locator(".due").innerText(), localDay(dayFromNow(5)));
+    assert.equal(await row("Berta").locator(".due").innerText(), localDay(dayFromNow(5)));
+    const people = (await bridge("listBooks")).value;
+    assert.equal(await row("Anton").locator(".borrower").innerText(), people.find(book => book.title === "Anton").patron);
+    for (const theme of ["light", "dark"]) {
+      if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+      assert.notEqual(await colour(row("Lange überfällig").locator(".status")), await colour(row("Heute fällig").locator(".status")), theme);
+    }
+    await page.locator("button.theme").first().click();
+    // The exact number of one and a part of another: still by due date, not the exact hit first.
+    await search().fill("X-1");
+    assert.deepEqual(await titles(), ["Lange überfällig", "Nächste Woche"]);
+    await search().fill("X-12");
+    assert.deepEqual(await titles(), ["Lange überfällig"]);
+    assert.match(await header(), new RegExp(one));
+    await search().fill(people.find(book => book.title === "Anton").patron);
+    assert.ok((await titles()).includes("Anton"), "found by borrower");
+    await search().fill("gibt es nicht");
+    await page.getByText(none).waitFor();
+    await search().fill("");
+    if (language === "de") await page.getByRole("button", { name: "English", exact: true }).click();
+  }
+  await page.getByRole("button", { name: "Deutsch", exact: true }).click();
+
+  // Extend: the new date, at its new place, with the focus still on that row's button.
+  await nav("Ausleihen");
+  const today = entries[3];
+  const extend = page.getByRole("button", { name: "Verlängern: Heute fällig" });
+  await extend.press("Enter");
+  await page.getByText("Die Ausleihe wurde verlängert.").waitFor();
+  await extend.and(page.locator(":focus")).waitFor();
+  const due = storedLoans(today.id).at(-1).due_date;
+  assert.equal(await row("Heute fällig").locator(".due").innerText(), localDay(due));
+  assert.deepEqual(await titles(), ["Lange überfällig", "Anton", "Berta", "Heute fällig", "Nächste Woche"].sort((a, b) => {
+    const days = { "Lange überfällig": "2026-01-15", Anton: localDay(dayFromNow(5)), Berta: localDay(dayFromNow(5)), "Heute fällig": localDay(due), "Nächste Woche": localDay(dayFromNow(7)) };
+    return days[a].localeCompare(days[b]) || a.localeCompare(b, "de");
+  }));
+
+  // A double click returns one loan, not the one that moves up.
+  const before = await titles();
+  await doubleClick(page.getByRole("button", { name: `Rückgabe: ${before[0]}` }), () => row(before[0]).waitFor({ state: "detached" }));
+  assert.equal(openCount(), 4);
+  assert.deepEqual(await titles(), before.slice(1));
+  await page.locator(".return-notice").getByRole("button", { name: "Rückgängig" }).click();
+  await row(before[0]).waitFor();
+  assert.deepEqual(await titles(), before, "Undo brings the row back to its place");
+  assert.equal(openCount(), 5);
+  await close();
+
+  // A long list: keyboard Return, Back, scroll position and the shortcut.
+  await open();
+  await returnFixtureLoans();
+  await lendDated(Array.from({ length: 18 }, (_, n) => ({ title: `Reihe ${String(n + 1).padStart(2, "0")}`, due: dayFromNow(n + 1).toISOString() })));
+  await page.setViewportSize({ width: 1366, height: 688 });
+  const main = page.locator("#main");
+  const position = () => main.evaluate(element => Math.round(element.scrollTop));
+  await page.getByLabel("Medien suchen").fill("Reihe 05");
+  await nav("Ausleihen");
+  await search().fill("Reihe");
+  await main.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  const low = await position();
+  assert.ok(low > 0, "the list is long enough to scroll");
+  const undo = page.locator(".return-notice").getByRole("button", { name: "Rückgängig" });
+  await page.getByRole("button", { name: "Rückgabe: Reihe 17" }).press("Enter");
+  await undo.and(page.locator(":focus")).waitFor();
+  const shown = await undo.boundingBox();
+  assert.ok(shown.y >= 0 && shown.y + shown.height <= 688, "Undo is in view");
+  assert.equal(await row("Reihe 17").count(), 0);
+  await page.waitForTimeout(600);
+  await press("Enter");
+  await row("Reihe 17").waitFor();
+
+  await main.evaluate(element => { element.scrollTop = 200; });
+  await page.locator("tbody .book-link").nth(6).evaluate(link => link.click());
+  await page.locator(".detail-head").waitFor();
+  assert.equal(await position(), 0, "the item page starts at its top");
+  assert.ok(await page.getByRole("button", { name: "Rückgabe erfassen" }).isVisible());
+  assert.ok(await page.getByRole("button", { name: "Ausleihe verlängern" }).isVisible());
+  assert.equal(await page.getByRole("button", { name: /^(Bearbeiten|Löschen|Aussondern|Aussonderung zurücknehmen)$/ }).count(), 0);
+  await page.getByRole("button", { name: "Zurück zu Ausleihen" }).click();
+  assert.equal(await search().inputValue(), "Reihe");
+  assert.equal(await position(), 200);
+
+  for (const from of ["list", "medium"]) {
+    await nav("Ausleihen");
+    await search().fill("Reihe 0");
+    if (from === "medium") await page.locator("tbody .book-link").first().click();
+    await press("Control+f");
+    const catalogSearch = page.getByLabel("Medien suchen");
+    await catalogSearch.and(page.locator(":focus")).waitFor();
+    assert.equal(await catalogSearch.inputValue(), "", `Ctrl+F from the Loans ${from}`);
+    assert.equal(await page.getByRole("button", { name: "Alle Medien", exact: true }).getAttribute("aria-pressed"), "true");
+  }
+  await close();
+  console.log("Loans UI: order, search, overdue mark, Extend, guarded Return, Undo, Back and Ctrl+F in Loans passed");
+}
+
 try {
   await bridgeCalls();
   await borrowerField();
   await returnOnItemPage();
+  await loansList();
 } finally { await close(); }

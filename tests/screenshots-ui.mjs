@@ -75,8 +75,9 @@ try {
     if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
     await nav("Katalog");
     await shot("01-media-all");
-    await view("Ausgeliehen");
-    await shot("02-media-on-loan");
+    await nav("Ausleihen");
+    await shot("02-loans");
+    await nav("Katalog");
     await view("Ausgesondert");
     await shot("03-media-retired");
 

@@ -22,20 +22,21 @@ try {
   assert.equal(await page.getByLabel("Notizen").inputValue(), "");
   await page.getByRole("button", { name: "Abbrechen" }).click();
 
-  // Both media views: a return note starts empty on every visit, and a language change keeps view and filter.
-  await nav(/Katalog/);
+  // A return note starts empty on every visit, and a language change keeps view and filter.
+  await nav("Ausleihen");
   const views = page.getByRole("group", { name: "Medienansicht" });
-  await views.getByRole("button", { name: "Ausgeliehen" }).click();
   await page.locator(".book-link").first().click();
   await page.getByLabel("Rückgabenotiz").fill("Fictional discarded return");
   await page.getByRole("button", { name: /Zurück zu/ }).click();
   await page.locator(".book-link").first().click();
   assert.equal(await page.getByLabel("Rückgabenotiz").inputValue(), "");
   await page.getByRole("button", { name: /Zurück zu/ }).click();
+  await nav(/Katalog/);
+  await views.getByRole("button", { name: "Ausgesondert" }).click();
   await page.getByLabel("Nur verfügbare Medien").check();
   await page.getByText("Keine passenden Medien gefunden.", { exact: false }).waitFor();
   await language("English");
-  assert.equal(await page.getByRole("button", { name: "On loan" }).getAttribute("aria-pressed"), "true");
+  assert.equal(await page.getByRole("button", { name: "Retired", exact: true }).getAttribute("aria-pressed"), "true");
   assert.equal(await page.getByLabel("Only available media").isChecked(), true);
   await language("Deutsch");
 
@@ -47,12 +48,12 @@ try {
   });
   await nav(/Katalog/);
   await page.getByRole("alert").waitFor();
-  // Switching to the on-loan view reloads, so loading has to work again before the switch.
+  // Switching to the retired view reloads, so loading has to work again before the switch.
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler("library:listBooks");
     ipcMain.handle("library:listBooks", globalThis.listBooks);
   });
-  await views.getByRole("button", { name: "Ausgeliehen" }).click();
+  await views.getByRole("button", { name: "Ausgesondert" }).click();
   await page.getByRole("alert").waitFor({ state: "hidden" });
 
   // A new item loads nothing, so no late load can wipe what is being typed.
