@@ -72,7 +72,7 @@ async function launch(testDir) {
   }
   const electron = {
     app, BrowserWindow, protocol: { registerSchemesAsPrivileged() {}, handle() {} },
-    session: { defaultSession: { setPermissionRequestHandler() {} }, fromPartition: () => ({ webRequest: { onBeforeRequest() {} }, setUserAgent() {} }) }, shell: {},
+    session: { defaultSession: { setPermissionRequestHandler() {} }, fromPartition: () => ({ webRequest: { onBeforeRequest() {}, onCompleted() {}, onErrorOccurred() {} }, setUserAgent() {} }) }, shell: {},
     ipcMain: { handle(key, handler) { handlers.set(key, handler); } }, net: {},
     dialog: { showErrorBox(...args) { failed(new Error(args.join(": "))); } }
   };
