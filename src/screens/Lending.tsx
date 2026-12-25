@@ -101,7 +101,11 @@ export default function Lending({ person, books, draft, onDraft, api, language, 
             <span className={`spine ${spineColor(book.category)}`} aria-hidden="true"/>
             <span className="medium"><strong>{book.title}</strong><small>{[book.author, book.catalogId ?? book.id].filter(Boolean).join(" · ")}</small></span>
             <Status book={book} language={language}/>
-            <button className="row-arrow" aria-label={translate(language, "removeRow", { title: book.title })} disabled={busy} onKeyDown={ignoreRepeat} onClick={() => { change({ items: draft.items.filter(id => id !== book.id) }); searchAgain(); }}><X size={16}/></button>
+            <button className="row-arrow" aria-label={translate(language, "removeRow", { title: book.title })} disabled={busy} onKeyDown={ignoreRepeat} onClick={event => {
+              // The second click of a double click meets the next medium, once the list has moved up.
+              if (event.detail > 1) return;
+              change({ items: draft.items.filter(id => id !== book.id) }); searchAgain();
+            }}><X size={16}/></button>
           </li>)}</ul>
           <div className="lending-terms">
             <label className="field">{t("loanPeriod")}<select value={draft.dueDays ?? periods?.default_period ?? ""} onChange={event => { const days = Number(event.target.value); change({ dueDays: days === periods?.default_period ? null : days }); }}>{periods?.available_periods.map(days => <option key={days} value={days}>{days} {t("days")}</option>)}</select></label>

@@ -74,7 +74,8 @@ function App() {
   const person = screen === "patrons" ? people.records.find(record => record.id === people.person) : undefined;
   const personName = person && `${person.first_name} ${person.last_name}`;
   // Registered here, so that it counts also while a medium opened from the person page is on screen.
-  useUnsaved(people.lending, noLending);
+  // Only what the page shows counts: nothing without collected media, or for who may not borrow.
+  useUnsaved(person?.status === "active" && people.lending.items.length ? people.lending : null, noLending);
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("theme") === "dark" ? "dark" : "light");
   const [checkingOut, setCheckingOut] = useState(false);

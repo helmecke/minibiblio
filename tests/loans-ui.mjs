@@ -826,6 +826,16 @@ async function lendSeveral() {
   assert.deepEqual(await collected(), ["Erstes Buch", "Drittes Buch"]);
   await add("zweites", "Zweites Buch");
 
+  // A double click removes one medium, not also the one that moves up under the pointer.
+  await doubleClick(page.getByRole("button", { name: "Entfernen: Erstes Buch", exact: true }),
+    () => page.getByRole("button", { name: "Entfernen: Erstes Buch", exact: true }).waitFor({ state: "detached" }));
+  assert.deepEqual(await collected(), ["Drittes Buch", "Zweites Buch"]);
+  await remove("Drittes Buch");
+  await remove("Zweites Buch");
+  await add("erstes", "Erstes Buch");
+  await add("drittes", "Drittes Buch");
+  await add("zweites", "Zweites Buch");
+
   // Unsaved: Ctrl+F asks, and a current loan opened and left keeps everything.
   await page.getByLabel("Leihfrist").selectOption("21");
   await page.getByLabel("Notizen").fill("Zusammen für Fiktion");
@@ -901,6 +911,22 @@ async function lendSeveral() {
   await page.locator(".lending").getByRole("alert").filter({ hasText: "Die Person ist nicht aktiv" }).waitFor();
   await page.getByText("Nur aktive Personen können ausleihen.").waitFor();
   assert.equal(niLoans().length, 4);
+  // The media are still collected, but not shown: nothing to ask about.
+  async function searchesAtOnce(label) {
+    await press("Control+f");
+    assert.equal(await page.getByRole("dialog").count(), 0, label);
+    await page.getByLabel("Medien suchen").and(page.locator(":focus")).waitFor();
+  }
+  await searchesAtOnce("a person who may not borrow");
+  // Nor for the period and note left after the last medium was removed.
+  await bridge("parity.savePatron", { ...record, status: "active" });
+  await nav("Personen");
+  await openPerson("Nina Nutzer");
+  await add("viertes", "Viertes Buch");
+  await page.getByLabel("Leihfrist").selectOption("21");
+  await page.getByLabel("Notizen").fill("Bleibt nicht sichtbar");
+  await remove("Viertes Buch");
+  await searchesAtOnce("no collected media");
   await close();
   console.log("Loans UI: several media lent together by keyboard, refusals, retry and unsaved input passed");
 }
