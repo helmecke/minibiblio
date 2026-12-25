@@ -18,7 +18,7 @@ import type { ParityApi } from "./api";
 import Acquisitions from "./screens/Acquisitions";
 import CatalogEditor from "./screens/CatalogEditor";
 import CsvImport from "./screens/CsvImport";
-import Patrons from "./screens/Patrons";
+import Patrons, { noPeople, type People } from "./screens/Patrons";
 import Reports from "./screens/Reports";
 import SettingsScreen from "./screens/SettingsScreen";
 import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
@@ -30,7 +30,7 @@ import { searchMedia } from "./media-search";
 import { spineColor } from "./spine";
 import BorrowerField from "./BorrowerField";
 import Status, { mediaStatus } from "./Status";
-import { ignoreRepeat } from "./LoanRow";
+import { ignoreRepeat, type LoanActions } from "./LoanRow";
 import Loans from "./screens/Loans";
 
 const unavailable = async (): Promise<never> => { throw new Error("Desktop bridge unavailable"); };
@@ -68,6 +68,10 @@ function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [loanQuery, setLoanQuery] = useState("");
+  const [people, setPeople] = useState<People>(noPeople);
+  const changePeople = (change: Partial<People>) => setPeople(current => ({ ...current, ...change }));
+  const person = screen === "patrons" ? people.records.find(record => record.id === people.person) : undefined;
+  const personName = person && `${person.first_name} ${person.last_name}`;
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("theme") === "dark" ? "dark" : "light");
   const [checkingOut, setCheckingOut] = useState(false);
@@ -99,7 +103,7 @@ function App() {
   useEffect(() => { searchInput.current?.focus(); }, []);
   const main = useRef<HTMLElement>(null);
   /** What `#main` shows; it scrolls all of them. */
-  const view = book ? "item" : catalogEditor ? "editor" : screen;
+  const view = book ? "item" : catalogEditor ? "editor" : person ? "person" : screen;
   /** Where a view was left for a record or the editor, to return there. Any other view starts at its top. */
   const scrolls = useRef(new Map<string, number>());
   useLayoutEffect(() => {
@@ -108,6 +112,7 @@ function App() {
   }, [view, selected, catalogEditor]);
   function leaveView() { scrolls.current.set(view, main.current!.scrollTop); }
   function openRecord(id: string) { leaveView(); setSelected(id); setNotice(""); }
+  function openPerson(id: string) { leaveView(); changePeople({ person: id, loans: null }); }
   /** The question before the search shortcut drops changed input. */
   const [discarding, setDiscarding] = useState(false);
   /** Where focus goes when that question closes. */
@@ -177,13 +182,13 @@ function App() {
   function navigate(next: Screen) {
     scrolls.current.clear();
     main.current!.scrollTop = 0;
-    setScreen(next); setCatalogEditor(null); setSelected(null); setSelection(new Set()); setQuery(""); setLoanQuery(""); setNotice(""); setError(null);
+    setScreen(next); setCatalogEditor(null); setSelected(null); setSelection(new Set()); setQuery(""); setLoanQuery(""); changePeople({ query: "", person: null, loans: null }); setNotice(""); setError(null);
     if (next === "catalog") {
       setMediaView("all");
       setOnlyAvailable(false);
     }
     // Loans may have become overdue since the last load.
-    if (next === "catalog" || next === "loans") {
+    if (next === "catalog" || next === "loans" || next === "patrons") {
       void Promise.all([api.listBooks(), api.listPatrons()]).then(([items, people]) => {
         setBooks(items); setPatrons(people);
       }).catch(() => setError("loadFailed"));
@@ -264,6 +269,11 @@ function App() {
     void api.listPatrons().then(setPatrons).catch(() => setError("loadFailed"));
     void reloadLoans();
   }
+  /** A saved or deleted person changes who may borrow, which names loans carry and what can be undone. */
+  function peopleChanged() {
+    void api.listPatrons().then(setPatrons).catch(() => setError("loadFailed"));
+    void reloadLoans();
+  }
   async function extend(id: string, trigger: HTMLElement) {
     setBusy(true); setError(null);
     try {
@@ -301,6 +311,8 @@ function App() {
       setError(errorMessage(e, "failed"));
     }
   }
+  /** Extend, Return and opening a medium work the same in every list of loans. */
+  const loanActions: LoanActions = { busy, onOpen: openRecord, onExtend: (item, trigger) => void extend(item.id, trigger), onReturn: item => void returnLoan(item, "") };
   function navEntry(entry: Screen) {
     const Icon = screenIcons[entry], active = screen === entry;
     return <button key={entry} className={active ? "nav active" : "nav"} aria-current={active ? "page" : undefined} onClick={() => navigate(entry)}><Icon size={18} aria-hidden="true"/> {t(screenLabels[entry])}</button>;
@@ -326,12 +338,12 @@ function App() {
       <div className="side-bottom">{browserMode && <div className="prototype-box"><span className="sparkle">✳</span><div><strong>{t("testLibrary")}</strong><p>{t("testDataOnly")}</p></div></div>}<button className="theme" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>{theme === "light" ? <Moon size={17}/> : <Sun size={17}/>} {t(theme === "light" ? "darkTheme" : "lightTheme")}</button><button className="theme" onClick={() => setLanguage(language === "de" ? "en" : "de")}><Languages size={17} aria-hidden="true"/> {t("otherLanguage")}</button></div>
     </aside>
     <div className="workspace">
-      <header className="topbar"><div><span className="breadcrumb">{t("library")}</span><ChevronRight size={14}/>{tools.includes(screen as Tool) && <><span className="breadcrumb">{t("management")}</span><ChevronRight size={14}/></>}<strong>{t(screenLabels[screen])}</strong>{book && <><ChevronRight size={14}/><span>{book.title}</span></>}</div>{browserMode && <div className="top-right"><span className="demo-dot"/> {t("browserMode")}</div>}</header>
+      <header className="topbar"><div><span className="breadcrumb">{t("library")}</span><ChevronRight size={14}/>{tools.includes(screen as Tool) && <><span className="breadcrumb">{t("management")}</span><ChevronRight size={14}/></>}<strong>{t(screenLabels[screen])}</strong>{(book?.title ?? personName) && <><ChevronRight size={14}/><span>{book?.title ?? personName}</span></>}</div>{browserMode && <div className="top-right"><span className="demo-dot"/> {t("browserMode")}</div>}</header>
       <main id="main" ref={main} tabIndex={-1}>
         {error && <div className="notice" role="alert">{t(error)}</div>}
         {notice && <div className="notice" role="status"><Check size={17}/>{notice}<button aria-label={t("dismiss")} onClick={() => setNotice("")}><X size={16}/></button></div>}
-        {screen === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={replaced} /> : <p className="unavailable">{t("migrationDesktopOnly")}</p>) : tools.includes(screen as Tool) ? (parityApi ? screen === "reports" ? <Reports api={parityApi} language={language}/> : screen === "acquisitions" ? <Acquisitions library={window.library!} language={language}/> : screen === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language} onRestored={replaced}/> : <p className="unavailable">{t("managementDesktopOnly")}</p>) : screen === "patrons" ? (parityApi ? <Patrons api={parityApi} language={language}/> : <p className="unavailable">{t("patronsDesktopOnly")}</p>) : screen === "loans" && !book ? <Loans books={books} query={loanQuery} onQuery={setLoanQuery} language={language} browserMode={browserMode} busy={busy} onOpen={openRecord} onExtend={(item, trigger) => void extend(item.id, trigger)} onReturn={item => void returnLoan(item, "")}/> : catalogEditor && parityApi ? <CatalogEditor key={catalogEditor} api={parityApi} language={language} itemId={catalogEditor} retired={books.some(item => item.id === catalogEditor && item.retirement)} onClose={() => setCatalogEditor(null)} onChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
-          <button ref={backButton} className="back" onClick={() => setSelected(null)}><ArrowLeft size={16}/> {t("backTo")} {t(screen === "loans" ? "loans" : "catalog")}</button>
+        {screen === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={replaced} /> : <p className="unavailable">{t("migrationDesktopOnly")}</p>) : tools.includes(screen as Tool) ? (parityApi ? screen === "reports" ? <Reports api={parityApi} language={language}/> : screen === "acquisitions" ? <Acquisitions library={window.library!} language={language}/> : screen === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language} onRestored={replaced}/> : <p className="unavailable">{t("managementDesktopOnly")}</p>) : screen === "patrons" && !book ? (parityApi ? <Patrons api={parityApi} language={language} people={people} onPeople={changePeople} books={books} revision={loanRevision} actions={loanActions} onOpenPerson={openPerson} onChanged={peopleChanged}/> : <p className="unavailable">{t("patronsDesktopOnly")}</p>) : screen === "loans" && !book ? <Loans books={books} query={loanQuery} onQuery={setLoanQuery} language={language} browserMode={browserMode} {...loanActions}/> : catalogEditor && parityApi ? <CatalogEditor key={catalogEditor} api={parityApi} language={language} itemId={catalogEditor} retired={books.some(item => item.id === catalogEditor && item.retirement)} onClose={() => setCatalogEditor(null)} onChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
+          <button ref={backButton} className="back" onClick={() => setSelected(null)}><ArrowLeft size={16}/> {t("backTo")} {personName ?? t(screen === "loans" ? "loans" : "catalog")}</button>
           <div className="detail-head">
             <span className={`spine ${spineColor(book.category)}`} aria-hidden="true"/>
             <div>

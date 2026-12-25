@@ -148,6 +148,16 @@ td.due { font-variant-numeric: tabular-nums; }
 .facts span { color: var(--muted); }
 .facts strong { font-weight: 500; overflow-wrap: anywhere; }
 .facts strong:empty::after { content: "—"; color: var(--muted); }
+/* A person page: details at reading width like an item page, loan tables as wide as the other lists. */
+.details.person-head { padding-bottom: 8px; }
+.person-head .back { margin: 16px 0 12px; }
+.person-head h1 { overflow-wrap: anywhere; margin-top: 4px; }
+.person-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 12px; }
+.person-actions .status { margin-right: 8px; }
+.person-head .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+.person-head .facts > div { grid-template-columns: 6.5rem minmax(0, 1fr); padding: 6px 0; }
+.person > .catalog-panel > h2 { padding: 12px 24px 8px; }
+.person > .catalog-panel > .none { margin: 0; padding: 0 24px 14px; color: var(--muted); font-size: 13px; }
 .history p { border-top: 1px solid var(--border); padding-top: 8px; margin: 8px 0 0; font-size: 13px; }
 
 .notice { display: flex; align-items: center; gap: 9px; padding: 10px 24px; background: var(--accent-bg); border-bottom: 1px solid var(--border); font-size: 13px; }
@@ -202,6 +212,7 @@ td.due { font-variant-numeric: tabular-nums; }
   .catalog-top > .primary, .search { justify-self: auto; }
   .search { width: 100%; }
   .facts > div { grid-template-columns: 1fr; gap: 2px; }
+  .person-head .facts { grid-template-columns: minmax(0, 1fr); }
   footer { padding: 8px 18px; }
   footer span:first-child { display: none; }
 }

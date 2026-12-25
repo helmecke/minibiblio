@@ -413,6 +413,7 @@ const row = title => page.locator("tbody tr").filter({ has: page.locator(".book-
 const titles = async () => (await page.locator("tbody .book-link strong").allTextContents()).map(text => text.replaceAll("\n", ""));
 /** A double click at a human pace: by the second click the list has moved up under the pointer. */
 async function doubleClick(button, between) {
+  await button.scrollIntoViewIfNeeded();
   const spot = await button.boundingBox();
   const click = async clickCount => { await page.mouse.down({ clickCount }); await page.mouse.up({ clickCount }); };
   await page.mouse.move(spot.x + spot.width / 2, spot.y + spot.height / 2);
@@ -548,9 +549,193 @@ async function loansList() {
   console.log("Loans UI: order, search, overdue mark, Extend, guarded Return, Undo, Back and Ctrl+F in Loans passed");
 }
 
+const addPerson = async (first_name, last_name, status = "active") => {
+  await bridge("parity.savePatron", { first_name, last_name, email: "", phone: "", address: "", birthdate: "", status });
+  return (await bridge("parity.listPatrons")).value.find(person => person.first_name === first_name && person.last_name === last_name).id;
+};
+const addMedium = async (title, author = "Test") => {
+  await bridge("parity.saveCatalog", { title, author, isbn: "", publisher: "", year: "2024", description: "", genre: "Roman", language: "German", location: "", type: "book", status: "available" });
+  return (await bridge("listBooks")).value.find(book => book.title === title).id;
+};
+/** Changes the database while the application is closed. */
+async function whileClosed(work) {
+  await app.close();
+  const db = new DatabaseSync(join(directory, "MiniBiblio.sqlite"));
+  work(db);
+  db.close();
+  app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: directory } });
+  page = await app.firstWindow();
+  page.setDefaultTimeout(10000);
+  await page.locator("tbody tr").first().waitFor();
+}
+/** The list of current or of past loans on a person page. */
+const personList = name => page.locator(".person > .catalog-panel").filter({ has: page.getByRole("heading", { name, exact: true }) });
+const listTitles = async name => (await personList(name).locator(".book-link strong").allTextContents()).map(text => text.replaceAll("\n", ""));
+
+async function personPage() {
+  await open();
+  await returnFixtureLoans();
+  for (let n = 1; n <= 20; n++) await addPerson("Liste", `Person ${String(n).padStart(2, "0")}`);
+  const pia = await addPerson("Pia", "Prüfer");
+  await addPerson("Pia", "Prüfer");
+  const namesake = (await bridge("parity.listPatrons")).value.find(entry => entry.last_name === "Prüfer" && entry.id !== pia).id;
+  await addPerson("Neu", "Ohne");
+  const ids = {};
+  for (const title of ["Altes Buch", "Verschwunden", "Zurückgebracht", "Überzogen", ...Array.from({ length: 12 }, (_, n) => `Laufend ${String(n + 1).padStart(2, "0")}`)]) ids[title] = await addMedium(title);
+  for (const title of Object.keys(ids)) await bridge("checkout", ids[title], pia);
+  for (const title of ["Altes Buch", "Zurückgebracht"]) await bridge("returnBook", ids[title]);
+  const today = localDay(new Date());
+  await bridge("parity.savePatron", { id: pia, first_name: "Pia", last_name: "Prüfer", email: "pia@example.invalid", phone: "0123", address: "Fiktiver Weg 1", birthdate: "2000-02-03", status: "active" });
+  await page.evaluate(([id, date]) => window.library.acquisitions.retire({ itemIds: [id], date, reason: "worn_out", note: "" }), [ids["Altes Buch"], today]);
+  await whileClosed(db => {
+    db.prepare("UPDATE parity_loans SET status='lost' WHERE catalog_item_id=?").run(ids.Verschwunden);
+    db.prepare("UPDATE parity_catalog_items SET status='lost' WHERE id=?").run(ids.Verschwunden);
+    db.prepare("UPDATE parity_loans SET due_date=? WHERE catalog_item_id=?").run(new Date(2026, 0, 15, 12).toISOString(), ids["Überzogen"]);
+    for (let n = 1; n <= 12; n++) db.prepare("UPDATE parity_loans SET due_date=? WHERE catalog_item_id=?").run(dayFromNow(n).toISOString(), ids[`Laufend ${String(n).padStart(2, "0")}`]);
+  });
+  await page.setViewportSize({ width: 1366, height: 688 });
+  const main = page.locator("#main");
+  const position = () => main.evaluate(element => Math.round(element.scrollTop));
+  const listSearch = page.locator(".parity label.search input");
+  /** By membership number, which alone tells equal names apart. */
+  const openPerson = async (name, id) => {
+    const number = id && (await bridge("parity.listPatrons")).value.find(entry => entry.id === id).membership_id;
+    await page.locator(".parity-table tbody tr").filter(number ? { hasText: number } : {}).getByRole("button", { name, exact: true }).press("Enter");
+    await page.getByRole("heading", { name, exact: true }).waitFor();
+  };
+  const backToPatrons = page.getByRole("button", { name: "Zurück zu Personen" });
+
+  // From a searched and scrolled list to a person and back.
+  await nav("Personen");
+  await listSearch.fill("Liste");
+  await main.evaluate(element => { element.scrollTop = 250; });
+  assert.equal(await position(), 250, "the list is long enough to scroll");
+  await page.getByRole("button", { name: "Liste Person 12", exact: true }).evaluate(button => button.click());
+  await page.getByRole("heading", { name: "Liste Person 12" }).waitFor();
+  assert.equal(await position(), 0);
+  await page.getByText("Keine aktuellen Ausleihen.").waitFor();
+  await page.getByText("Keine früheren Ausleihen.").waitFor();
+  await backToPatrons.click();
+  assert.equal(await listSearch.inputValue(), "Liste");
+  assert.equal(await position(), 250);
+
+  // Details, current loans by due date, past loans newest first; only this person's.
+  await listSearch.fill("Pia");
+  await openPerson("Pia Prüfer", pia);
+  const head = await page.locator(".person-head").innerText();
+  for (const text of ["pia@example.invalid", "0123", "Fiktiver Weg 1", "2000-02-03", "Aktiv"]) assert.ok(head.includes(text), text);
+  assert.ok(head.includes((await bridge("parity.listPatrons")).value.find(entry => entry.id === pia).membership_id));
+  const current = "Aktuelle Ausleihen", past = "Frühere Ausleihen";
+  await personList(past).locator("tbody tr").first().waitFor();
+  const running = Array.from({ length: 12 }, (_, n) => `Laufend ${String(n + 1).padStart(2, "0")}`);
+  assert.deepEqual(await listTitles(current), ["Überzogen", ...running]);
+  assert.deepEqual(await listTitles(past), ["Zurückgebracht", "Verschwunden", "Altes Buch"]);
+  assert.equal((await row("Überzogen").locator(".status").innerText()).trim(), "Überfällig");
+  assert.match(await row("Verschwunden").innerText(), /Verloren/);
+  assert.ok((await row("Zurückgebracht").innerText()).includes(today), "return date");
+  await backToPatrons.click();
+  await openPerson("Pia Prüfer", namesake);
+  await page.getByText("Keine aktuellen Ausleihen.").waitFor();
+  await backToPatrons.click();
+  await openPerson("Pia Prüfer", pia);
+  await personList(past).locator("tbody tr").first().waitFor();
+
+  const extend = page.getByRole("button", { name: "Verlängern: Überzogen" });
+  await extend.press("Enter");
+  await page.getByText("Die Ausleihe wurde verlängert.").waitFor();
+  await extend.and(page.locator(":focus")).waitFor();
+  const extended = localDay(storedLoans(ids["Überzogen"]).at(-1).due_date);
+  assert.equal(await row("Überzogen").locator(".due").innerText(), extended);
+  assert.equal((await row("Überzogen").locator(".status").innerText()).trim(), "Ausgeliehen");
+
+  // A double click returns one loan.
+  const before = await listTitles(current);
+  await doubleClick(page.getByRole("button", { name: `Rückgabe: ${before[0]}` }), () => personList(current).locator("tr", { hasText: before[0] }).waitFor({ state: "detached" }));
+  assert.deepEqual(await listTitles(current), before.slice(1));
+  await personList(past).locator("tr", { hasText: before[0] }).waitFor();
+  assert.equal(storedLoans(ids[before[1]]).at(-1).return_date, null);
+  const undo = page.locator(".return-notice").getByRole("button", { name: "Rückgängig" });
+  await undo.click();
+  await personList(current).locator("tr", { hasText: before[0] }).waitFor();
+  await personList(past).locator("tr", { hasText: before[0] }).waitFor({ state: "detached" });
+  assert.deepEqual(await listTitles(current), before);
+
+  // Keyboard Return far down the page.
+  await main.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await page.getByRole("button", { name: "Rückgabe: Laufend 12" }).press("Enter");
+  await undo.and(page.locator(":focus")).waitFor();
+  const shown = await undo.boundingBox();
+  assert.ok(shown.y >= 0 && shown.y + shown.height <= 688, "Undo is in view");
+  await page.waitForTimeout(600);
+  await press("Enter");
+  await personList(current).locator("tr", { hasText: "Laufend 12" }).waitFor();
+
+  // A past loan opens the medium, also a retired one, which cannot be taken back from here.
+  await main.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  const low = await position();
+  await personList(past).locator(".book-link", { hasText: "Altes Buch" }).click();
+  await page.getByRole("heading", { name: "Altes Buch" }).waitFor();
+  assert.ok(await page.getByRole("heading", { name: "Aussonderung" }).isVisible());
+  assert.equal(await page.getByRole("button", { name: /^(Bearbeiten|Löschen|Aussondern|Aussonderung zurücknehmen)$/ }).count(), 0);
+  await page.getByRole("button", { name: "Zurück zu Pia Prüfer" }).click();
+  await page.getByRole("heading", { name: "Pia Prüfer" }).waitFor();
+  assert.equal(await position(), low, "back at the same place");
+
+  // Editing returns to the page, saved or not.
+  await main.evaluate(element => { element.scrollTop = 0; });
+  const edit = page.locator(".person-head").getByRole("button", { name: "Bearbeiten" });
+  await edit.click();
+  await page.getByLabel("Telefon").fill("999");
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await page.getByRole("heading", { name: "Pia Prüfer" }).waitFor();
+  assert.ok((await page.locator(".person-head").innerText()).includes("0123"));
+  await edit.click();
+  await page.getByLabel("Telefon").fill("4567");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await page.getByText("Gespeichert.").waitFor();
+  assert.ok((await page.locator(".person-head").innerText()).includes("4567"));
+  await edit.click();
+  await page.getByLabel("Telefon").fill("unsaved");
+  await press("Control+f");
+  await page.getByRole("button", { name: "Weiter bearbeiten" }).press("Enter");
+  assert.equal(await page.getByLabel("Telefon").inputValue(), "unsaved");
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+
+  // Delete is refused with loan history, and otherwise leads back to the list.
+  const remove = page.locator(".person-head").getByRole("button", { name: "Löschen" });
+  page.once("dialog", dialog => void dialog.accept());
+  await remove.click();
+  await page.getByRole("alert").filter({ hasText: "Ausleihverlauf" }).waitFor();
+  await page.getByRole("heading", { name: "Pia Prüfer" }).waitFor();
+  await backToPatrons.click();
+  await listSearch.fill("Ohne");
+  await openPerson("Neu Ohne");
+  page.once("dialog", dialog => void dialog.accept());
+  await remove.click();
+  await listSearch.waitFor();
+  await page.getByText("Keine Einträge gefunden.").waitFor();
+
+  for (const from of ["page", "medium"]) {
+    await nav("Katalog");
+    await page.getByLabel("Medien suchen").fill("Laufend");
+    await nav("Personen");
+    await listSearch.fill("Pia");
+    await openPerson("Pia Prüfer", pia);
+    if (from === "medium") await personList(current).locator(".book-link").first().click();
+    await press("Control+f");
+    const catalogSearch = page.getByLabel("Medien suchen");
+    await catalogSearch.and(page.locator(":focus")).waitFor();
+    assert.equal(await catalogSearch.inputValue(), "", `Ctrl+F from the person ${from}`);
+    assert.equal(await page.getByRole("button", { name: "Alle Medien", exact: true }).getAttribute("aria-pressed"), "true");
+  }
+  await close();
+  console.log("Loans UI: person page with loans, Extend, Return, Undo, Edit, Delete, Back and Ctrl+F passed");
+}
+
 try {
   await bridgeCalls();
   await borrowerField();
   await returnOnItemPage();
   await loansList();
+  await personPage();
 } finally { await close(); }
