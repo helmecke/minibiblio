@@ -1,5 +1,5 @@
 import { _electron as electron } from "playwright";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -194,7 +194,195 @@ async function borrowerField() {
   console.log("Loans UI: borrower chosen by typing passed");
 }
 
+async function returnOnItemPage() {
+  await open();
+  const [wild, between, card] = ["MB-00127", "MB-00138", "MB-00105"];
+  // Checkout notes, so that Undo has something to restore.
+  await bridge("checkout", wild, "p1", { dueDays: 21, notes: "Out" });
+  await nav("Katalog");
+  const notice = page.locator(".return-notice"), undo = notice.getByRole("button", { name: /^(Rückgängig|Undo)$/ });
+  const returnButton = page.getByRole("button", { name: "Rückgabe erfassen" }), note = page.getByLabel("Rückgabenotiz");
+  const undoItem = page.getByRole("button", { name: "Rückgabe zurücknehmen" });
+  const undoHasFocus = () => undo.and(page.locator(":focus")).waitFor();
+  const status = itemId => storedLoans(itemId).at(-1).status;
+  const snapshot = () => [wild, between, card].map(storedLoans);
+  async function until(check, label) {
+    for (let tries = 0; !check(); tries++) {
+      assert.ok(tries < 100, label);
+      await page.waitForTimeout(50);
+    }
+  }
+
+  await openItem("Wildes Grün");
+  const open1 = storedLoans(wild).at(-1);
+  await note.fill("Fictional return note");
+  await press("Control+f");
+  await page.getByRole("button", { name: "Weiter bearbeiten" }).press("Enter");
+  assert.equal(await note.inputValue(), "Fictional return note", "Ctrl+F asked and kept the note");
+
+  // A held Enter returns once; its repeats, also after half a second, undo nothing.
+  await returnButton.focus();
+  await page.keyboard.down("Enter");
+  await undoHasFocus();
+  await page.waitForTimeout(700);
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.waitForTimeout(300);
+  assert.equal(status(wild), "returned");
+  assert.equal(storedLoans(wild).at(-1).notes, "Out\nReturn note: Fictional return note");
+  assert.ok(await notice.isVisible());
+  assert.match(await notice.innerText(), /„Wildes Grün“ wurde zurückgegeben\./);
+  assert.equal(await note.count(), 0);
+
+  // Enter after half a second is deliberate: due date and notes come back, focus goes to the title.
+  await press("Enter");
+  await notice.waitFor({ state: "hidden" });
+  const unstamped = ({ updated_at, ...row }) => row;
+  assert.deepEqual(unstamped(storedLoans(wild).at(-1)), unstamped(open1));
+  assert.equal(storedStatus(wild), "borrowed");
+  await page.locator(".detail-head h1:focus").waitFor();
+  assert.equal(await note.inputValue(), "");
+
+  // A second Enter or Space at once is part of the first press.
+  for (const key of ["Enter", "Space"]) {
+    // Enabled again: a key press does not wait for that by itself.
+    await page.locator(".detail-head .primary:enabled").press("Enter");
+    await undoHasFocus();
+    await press(key);
+    await page.waitForTimeout(300);
+    assert.equal(status(wild), "returned", `${key} at once`);
+    await page.waitForTimeout(300);
+    await press(key);
+    await notice.waitFor({ state: "hidden" });
+    assert.equal(status(wild), "active", `${key} later`);
+  }
+
+  // A double click returns, and does not go on to the checkout button that replaces Return.
+  // At a human pace: by the second click the return is done and the checkout button is in Return's place.
+  const spot = await returnButton.boundingBox();
+  const click = async clickCount => { await page.mouse.down({ clickCount }); await page.mouse.up({ clickCount }); };
+  await page.mouse.move(spot.x + spot.width / 2, spot.y + spot.height / 2);
+  await click(1);
+  await notice.waitFor();
+  await page.getByRole("button", { name: "Medium ausleihen" }).waitFor();
+  await click(2);
+  await page.waitForTimeout(300);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(status(wild), "returned");
+  // A pointer is not delayed.
+  await undo.click();
+  await notice.waitFor({ state: "hidden" });
+  assert.equal(status(wild), "active");
+
+  // Undo still works on another screen and in another language.
+  await returnButton.click();
+  await nav("Personen");
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  assert.match(await notice.innerText(), /“Wildes Grün” was returned\./);
+  await undo.click();
+  await notice.waitFor({ state: "hidden" });
+  assert.equal(status(wild), "active");
+  await page.getByRole("button", { name: "Deutsch", exact: true }).click();
+  await nav("Katalog");
+
+  // Return A, then B: the notice names B, A is undone on its page and B stays returned.
+  await openItem("Zwischen den Zeilen");
+  await returnButton.click();
+  await openItem("Eine Karte für morgen");
+  await returnButton.click();
+  await until(() => status(card) === "returned", "B returned");
+  assert.match(await notice.innerText(), /Eine Karte für morgen/);
+  await openItem("Zwischen den Zeilen");
+  await undoItem.click();
+  await undoItem.waitFor({ state: "hidden" });
+  assert.equal(status(between), "active");
+  assert.equal(status(card), "returned");
+  assert.ok(await notice.isVisible(), "the notice still offers B");
+
+  // Undone from the item page: the notice no longer offers it.
+  await returnButton.click();
+  await until(() => status(between) === "returned", "returned again");
+  await undoItem.click();
+  await notice.waitFor({ state: "hidden" });
+  assert.equal(status(between), "active");
+
+  // A dismissed notice leaves the return, and the item page still offers Undo.
+  await returnButton.click();
+  await notice.getByRole("button", { name: "Meldung schließen" }).click();
+  await notice.waitFor({ state: "hidden" });
+  assert.equal(status(between), "returned");
+  await undoItem.click();
+  await undoItem.waitFor({ state: "hidden" });
+  assert.equal(status(between), "active");
+
+  // A refused Undo names the medium and changes nothing.
+  await returnButton.click();
+  await undo.waitFor();
+  const person = (await bridge("parity.listPatrons")).value.find(entry => entry.id === "p1");
+  await bridge("parity.savePatron", { ...person, status: "inactive" });
+  const refused = snapshot();
+  await undo.click();
+  await page.getByRole("alert").filter({ hasText: "Die Rückgabe von „Zwischen den Zeilen“ kann nicht mehr rückgängig gemacht werden." }).waitFor();
+  assert.deepEqual(snapshot(), refused);
+  assert.equal(await undo.count(), 0);
+  await undoItem.waitFor({ state: "hidden" });
+  await bridge("parity.savePatron", { ...person, status: "active" });
+
+  // A declined or cancelled restore keeps notice and button, a completed one removes both.
+  await openItem("Wildes Grün");
+  await returnButton.click();
+  await undo.waitFor();
+  const backup = join(directory, "after-return.sqlite");
+  await chooseFile(backup);
+  await nav("Einstellungen");
+  await page.getByRole("button", { name: "Sicherung erstellen" }).click();
+  await page.getByText("Sicherung erstellt.").waitFor();
+  const restore = page.getByRole("button", { name: "Sicherung wiederherstellen" });
+  page.once("dialog", dialog => void dialog.dismiss());
+  await restore.click();
+  await chooseFile(null);
+  page.once("dialog", dialog => void dialog.accept());
+  await restore.click();
+  await page.waitForTimeout(300);
+  assert.ok(await undo.isVisible());
+  await openItem("Wildes Grün");
+  assert.ok(await undoItem.isVisible());
+  await chooseFile(backup);
+  await nav("Einstellungen");
+  page.once("dialog", dialog => void dialog.accept());
+  await restore.click();
+  await page.getByText("Sicherung wiederhergestellt.").waitFor();
+  assert.equal(await notice.count(), 0);
+  await openItem("Wildes Grün");
+  assert.equal(await undoItem.count(), 0);
+
+  // A legacy import removes the notice too.
+  await bridge("checkout", card, "p2");
+  await nav("Katalog");
+  await openItem("Eine Karte für morgen");
+  await returnButton.click();
+  await undo.waitFor();
+  const stamp = "2026-01-02T03:04:05Z", exportFile = join(directory, "fiction-export.json");
+  await writeFile(exportFile, JSON.stringify({
+    format: "minibiblio-legacy", version: 1, source: { engine: "postgresql", schema: "public", alembic_revision: "a55cdc127c38" },
+    counts: { catalog_items: 1, patrons: 0, loans: 0, app_settings: 0 },
+    data: { catalog_items: [{ id: "11111111-1111-4111-8111-111111111111", catalog_id: "1/26", type: "book", title: "Fiktives Altbuch", author: "Test", isbn: null, publisher: null, year: 2020, description: null, genre: null, language: "German", location: null, status: "available", created_at: stamp, updated_at: stamp }], patrons: [], loans: [], app_settings: [] }
+  }));
+  await chooseFile(exportFile);
+  await nav("Migration");
+  await page.getByRole("button", { name: "Exportdatei auswählen" }).click();
+  await page.getByLabel(/Ich habe die Vorschau geprüft/).check();
+  assert.ok(await undo.isVisible());
+  await page.getByRole("button", { name: "Import verbindlich durchführen" }).click();
+  await page.getByText("Die Bibliothek wurde importiert.", { exact: false }).waitFor();
+  await notice.waitFor({ state: "hidden" });
+  await close();
+  console.log("Loans UI: immediate return, note, key guards, Undo and its refusal, restore and import passed");
+}
+
 try {
   await bridgeCalls();
   await borrowerField();
+  await returnOnItemPage();
 } finally { await close(); }

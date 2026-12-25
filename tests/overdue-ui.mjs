@@ -122,7 +122,6 @@ try {
   assert.equal(localDay(stored("MB-00138").due_date), localDay(inDays(extension)));
   assert.equal(stored("MB-00138").status, "overdue", "the derived status is never stored");
   await page.getByRole("button", { name: /Return item/ }).click();
-  await page.getByRole("button", { name: "Confirm return" }).click();
   await page.getByText("· Returned ·").waitFor();
   assert.equal(stored("MB-00138").status, "returned");
   console.log(`Overdue UI: both languages, item history, patron report, reload, extension and return of an imported overdue loan passed. Disposable profile: ${directory}`);

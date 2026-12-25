@@ -97,9 +97,11 @@ try {
     await open("Zwischen den Zeilen");
     await shot("08-item-overdue");
     await button("Rückgabe erfassen");
-    await page.getByRole("dialog").waitFor();
-    await shot("09-dialog-return");
-    await closeDialog();
+    await page.locator(".return-notice").waitFor();
+    await shot("09-return-notice");
+    // Taken back, so that the other theme finds the loan as it was.
+    await page.locator(".return-notice").getByRole("button", { name: "Rückgängig" }).click();
+    await page.locator(".return-notice").waitFor({ state: "hidden" });
 
     await nav("Personen");
     await page.locator(".parity-table tbody tr").first().waitFor();

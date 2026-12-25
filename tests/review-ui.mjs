@@ -22,17 +22,15 @@ try {
   assert.equal(await page.getByLabel("Notizen").inputValue(), "");
   await page.getByRole("button", { name: "Abbrechen" }).click();
 
-  // Both media views: a return dialog starts empty too, and a language change keeps view and filter.
+  // Both media views: a return note starts empty on every visit, and a language change keeps view and filter.
   await nav(/Katalog/);
   const views = page.getByRole("group", { name: "Medienansicht" });
   await views.getByRole("button", { name: "Ausgeliehen" }).click();
   await page.locator(".book-link").first().click();
-  await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
-  await page.getByLabel("Notizen").fill("Fictional discarded return");
-  await page.getByRole("button", { name: "Abbrechen" }).click();
-  await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
-  assert.equal(await page.getByLabel("Notizen").inputValue(), "");
-  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await page.getByLabel("Rückgabenotiz").fill("Fictional discarded return");
+  await page.getByRole("button", { name: /Zurück zu/ }).click();
+  await page.locator(".book-link").first().click();
+  assert.equal(await page.getByLabel("Rückgabenotiz").inputValue(), "");
   await page.getByRole("button", { name: /Zurück zu/ }).click();
   await page.getByLabel("Nur verfügbare Medien").check();
   await page.getByText("Keine passenden Medien gefunden.", { exact: false }).waitFor();

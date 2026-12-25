@@ -127,7 +127,6 @@ try {
   await page.getByRole("status").getByText("Die Ausleihe wurde verlängert.").waitFor();
   assert.ok(Date.parse(await readDueDate()) > Date.parse(beforeRenewal));
   await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
-  await page.getByRole("button", { name: "Rückgabe bestätigen" }).click();
   await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();
   await page.getByRole("button", { name: "Zurück zu Ausleihen" }).click();
   assert.equal(await loans.getAttribute("aria-pressed"), "true");

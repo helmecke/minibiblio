@@ -184,8 +184,24 @@ try {
   await detail.click();
   await page.getByRole("button", { name: "Ausleihe verlängern" }).click();
   await page.getByText("Die Ausleihe wurde verlängert.").waitFor();
+  const history = page.locator(".history p").first();
+  const lentUntil = /Fällig: [\d-]+/.exec(await history.innerText())[0];
+  await page.getByLabel("Rückgabenotiz").fill("Fiktive Notiz");
+  await page.getByRole("button", { name: /Rückgabe erfassen/ }).press("Enter");
+  const undo = page.locator(".return-notice").getByRole("button", { name: "Rückgängig" });
+  await undo.and(page.locator(":focus")).waitFor();
+  await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();
+  assert.equal(await page.getByLabel("Rückgabenotiz").count(), 0);
+  await undo.click();
+  await page.getByText("Max Muster · Ausgeliehen", { exact: false }).waitFor();
+  assert.ok((await history.innerText()).includes(lentUntil), "Undo keeps the due date");
+  assert.equal(await page.locator(".return-notice").count(), 0);
+  assert.equal(await page.getByLabel("Rückgabenotiz").inputValue(), "");
+  // The item page offers the Undo too, without the notice.
   await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
-  await page.getByRole("button", { name: "Rückgabe bestätigen" }).click();
+  await page.locator(".return-notice").getByRole("button", { name: "Meldung schließen" }).click();
+  await page.getByRole("button", { name: "Rückgabe zurücknehmen" }).click();
+  await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
   await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();
   assert.match(await page.locator(".detail-head .status").innerText(), /Verfügbar/);
   await page.getByRole("button", { name: "Zurück zu Ausleihen" }).click();

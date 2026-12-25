@@ -125,7 +125,6 @@ try {
   await page.locator("tbody .book-link").first().click();
   await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
   await page.getByLabel("Notizen").fill("Zurück: Grüße");
-  await page.getByRole("button", { name: "Rückgabe bestätigen" }).click();
   await page.getByText("wurde zurückgegeben", { exact: false }).first().waitFor();
   await app.close();
   ({ app, page } = await open());

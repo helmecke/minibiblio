@@ -36,9 +36,8 @@ try {
   assert.equal(await page.getByRole("button", { name: "Löschen", exact: true }).count(), 0);
   await page.getByRole("button", { name: "Ausleihe verlängern" }).click();
   await page.getByText("Die Ausleihe wurde verlängert.").waitFor();
+  await page.getByLabel("Rückgabenotiz").fill("Fictional return note");
   await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
-  await page.getByLabel("Notizen").fill("Fictional return note");
-  await page.getByRole("button", { name: "Rückgabe bestätigen" }).click();
   await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();
   await app.close();
   app = undefined;

@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { Dialog } from "@base-ui/react/dialog";
-import { ArrowDownLeft, ArrowLeft, ArrowRight, BookOpen, ChartColumn, Check, ChevronRight, DatabaseBackup, FileSpreadsheet, Languages, Library, Moon, Receipt, Search, Settings, Sun, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, ChartColumn, Check, ChevronRight, DatabaseBackup, FileSpreadsheet, Languages, Library, Moon, Receipt, Search, Settings, Sun, Users, X } from "lucide-react";
 import "@fontsource-variable/public-sans";
 import "@fontsource-variable/source-serif-4";
 import "./theme.css";
@@ -24,7 +24,7 @@ import SettingsScreen from "./screens/SettingsScreen";
 import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
 import RetireDialog from "./RetireDialog";
 import DiscardDialog from "./DiscardDialog";
-import { hasUnsaved } from "./unsaved";
+import { hasUnsaved, useUnsaved } from "./unsaved";
 import { wrapTitle } from "./wrap-title";
 import { searchMedia } from "./media-search";
 import { spineColor } from "./spine";
@@ -40,6 +40,12 @@ type Tool = (typeof tools)[number];
 type Screen = "catalog" | "patrons" | Tool;
 const screenLabels: Record<Screen, MessageKey> = { catalog: "catalog", patrons: "patrons", acquisitions: "acquisitions", reports: "reports", csv: "csvImport", settings: "settings", migration: "migration" };
 const screenIcons: Record<Screen, typeof Library> = { catalog: Library, patrons: Users, acquisitions: Receipt, reports: ChartColumn, csv: FileSpreadsheet, settings: Settings, migration: DatabaseBackup };
+/** The return the notice is about. A refused Undo leaves only the message naming the medium. */
+type Returned = { id: string; title: string; refused?: boolean };
+/** A held key acts once: its repeats never reach the button that has taken the focus meanwhile. */
+function ignoreRepeat(event: React.KeyboardEvent) {
+  if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+}
 function App() {
   const [books, setBooks] = useState<Book[]>([]);
   const [patrons, setPatrons] = useState<Patron[]>([]);
@@ -64,13 +70,24 @@ function App() {
   const [query, setQuery] = useState("");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("theme") === "dark" ? "dark" : "light");
-  const [action, setAction] = useState<"checkout" | "return" | null>(null);
+  const [checkingOut, setCheckingOut] = useState(false);
   /** Chosen anew in every checkout dialog. */
   const [borrower, setBorrower] = useState<Patron | null>(null);
   const borrowerInput = useRef<HTMLInputElement>(null);
   const [dueDays, setDueDays] = useState(14);
   const [periods, setPeriods] = useState(() => defaultLoanPeriods().available_periods);
   const [loanNotes, setLoanNotes] = useState("");
+  /** Typed on the item page; saved with the return from there. */
+  const [returnNote, setReturnNote] = useState("");
+  useUnsaved(returnNote, "");
+  /** Apart from `notice`: it stays across screens until dismissed, replaced or used. */
+  const [returned, setReturned] = useState<Returned | null>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  /** When a return moved the focus to Undo. */
+  const undoFocused = useRef(0);
+  const itemTitle = useRef<HTMLHeadingElement>(null);
+  /** Raised after every change to loans, for screens that load their own data. */
+  const [loanRevision, setLoanRevision] = useState(0);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState<MessageKey | null>(null);
   const [busy, setBusy] = useState(false);
@@ -113,7 +130,7 @@ function App() {
       // AltGr reports Ctrl+Alt on Windows, so Alt never counts.
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
       event.preventDefault();
-      if (action || retiring || discarding) return;
+      if (checkingOut || retiring || discarding) return;
       if (!hasUnsaved()) return openSearch();
       discardFocus.current = document.activeElement as HTMLElement | null;
       setDiscarding(true);
@@ -128,7 +145,8 @@ function App() {
   }
   useEffect(() => { document.documentElement.lang = language; localStorage.setItem("language", language); }, [language]);
   useEffect(() => { localStorage.setItem("theme", theme); }, [theme]);
-  useEffect(() => { setError(null); }, [screen, mediaView, selected, catalogEditor]);
+  useEffect(() => { setError(null); setReturned(current => current?.refused ? null : current); }, [screen, mediaView, selected, catalogEditor]);
+  useEffect(() => { setReturnNote(""); }, [screen, selected]);
   // The adapter must keep its identity across language changes: a new one reloads the open screen and drops unsaved edits.
   const parity = window.library?.parity;
   const parityApi: ParityApi | undefined = useMemo(() => parity ? {
@@ -173,24 +191,27 @@ function App() {
     setMediaView(next);
     void api.listBooks().then(setBooks).catch(() => setError("loadFailed"));
   }
-  function closeDialog() { setAction(null); setError(null); }
-  async function save() {
-    if (!book || !action) return;
+  function closeDialog() { setCheckingOut(false); setError(null); }
+  async function loansChanged() {
+    const items = await api.listBooks();
+    setBooks(items);
+    setLoanRevision(revision => revision + 1);
+  }
+  async function lend() {
+    if (!book || !borrower) return;
     setBusy(true); setError(null);
     try {
-      if (action === "checkout") await api.checkout(book.id, borrower!.id, { dueDays, notes: loanNotes });
-      else await api.returnBook(book.id, loanNotes);
-      setBooks(await api.listBooks());
-      const person = borrower?.name;
-      setNotice(translate(language, action === "checkout" ? "checkedOut" : "returnedNotice", { title: book.title, person: String(person) }));
+      await api.checkout(book.id, borrower.id, { dueDays, notes: loanNotes });
+      await loansChanged();
+      setNotice(translate(language, "checkedOut", { title: book.title, person: borrower.name }));
       closeDialog();
     } catch (e) { setError(errorMessage(e, "loanFailed")); }
     finally { setBusy(false); }
   }
-  async function beginAction() {
+  async function beginCheckout() {
     if (!book) return;
     setError(null); setLoanNotes(""); setBorrower(null);
-    if (!book.patron && window.library) {
+    if (window.library) {
       try {
         const settings = await window.library.parity.getSettings();
         setPeriods(settings.available_periods); setDueDays(settings.default_period);
@@ -199,14 +220,52 @@ function App() {
         return;
       }
     }
-    setAction(book.patron ? "return" : "checkout");
+    setCheckingOut(true);
+  }
+  /** After a change that has happened: a failed reload must not read as a failed action. */
+  const reloadLoans = () => loansChanged().catch(() => setError("loadFailed"));
+  /** Returns at once and hands the focus to Undo. */
+  async function returnLoan(item: Book, note: string) {
+    setBusy(true); setError(null); setNotice("");
+    try {
+      const id = await api.returnBook(item.id, note);
+      setReturnNote("");
+      await reloadLoans();
+      // Undo takes the focus only once it is shown and enabled.
+      flushSync(() => { setReturned({ id, title: item.title }); setBusy(false); });
+      undoFocused.current = performance.now();
+      undoButton.current?.focus();
+    } catch (e) { setError(errorMessage(e, "loanFailed")); setBusy(false); }
+  }
+  async function undoReturn(id: string, title: string) {
+    setBusy(true); setError(null);
+    try {
+      await api.undoReturn(id);
+      await reloadLoans();
+      flushSync(() => { setReturned(current => current?.id === id ? null : current); setNotice(""); });
+      // Somewhere that changes nothing on the next key press.
+      (itemTitle.current ?? main.current!).focus({ preventScroll: true });
+    } catch (e) {
+      const message = errorMessage(e, "loanFailed");
+      if (message === "errorUndo") {
+        setReturned({ id, title, refused: true });
+        await reloadLoans();
+      } else setError(message);
+    }
+    finally { setBusy(false); }
+  }
+  /** A restore or import replaced the records, and with them every return that could be undone. */
+  function replaced() {
+    setReturned(null);
+    void api.listPatrons().then(setPatrons).catch(() => setError("loadFailed"));
+    void reloadLoans();
   }
   async function extend() {
     if (!book) return;
     setBusy(true); setError(null);
     try {
       await api.extendLoan(book.id);
-      setBooks(await api.listBooks());
+      await loansChanged();
       setNotice(t("extended"));
     } catch (e) { setError(errorMessage(e, "loanFailed")); }
     finally { setBusy(false); }
@@ -266,18 +325,23 @@ function App() {
       <main id="main" ref={main} tabIndex={-1}>
         {error && <div className="notice" role="alert">{t(error)}</div>}
         {notice && <div className="notice" role="status"><Check size={17}/>{notice}<button aria-label={t("dismiss")} onClick={() => setNotice("")}><X size={16}/></button></div>}
-        {screen === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={() => { void api.listBooks().then(setBooks); void api.listPatrons().then(setPatrons); }} /> : <p className="unavailable">{t("migrationDesktopOnly")}</p>) : screen !== "catalog" && screen !== "patrons" ? (parityApi ? screen === "reports" ? <Reports api={parityApi} language={language}/> : screen === "acquisitions" ? <Acquisitions library={window.library!} language={language}/> : screen === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language}/> : <p className="unavailable">{t("managementDesktopOnly")}</p>) : screen === "patrons" ? (parityApi ? <Patrons api={parityApi} language={language}/> : <p className="unavailable">{t("patronsDesktopOnly")}</p>) : catalogEditor && parityApi ? <CatalogEditor key={catalogEditor} api={parityApi} language={language} itemId={catalogEditor} retired={books.some(item => item.id === catalogEditor && item.retirement)} onClose={() => setCatalogEditor(null)} onChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
+        {screen === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={replaced} /> : <p className="unavailable">{t("migrationDesktopOnly")}</p>) : screen !== "catalog" && screen !== "patrons" ? (parityApi ? screen === "reports" ? <Reports api={parityApi} language={language}/> : screen === "acquisitions" ? <Acquisitions library={window.library!} language={language}/> : screen === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language} onRestored={replaced}/> : <p className="unavailable">{t("managementDesktopOnly")}</p>) : screen === "patrons" ? (parityApi ? <Patrons api={parityApi} language={language}/> : <p className="unavailable">{t("patronsDesktopOnly")}</p>) : catalogEditor && parityApi ? <CatalogEditor key={catalogEditor} api={parityApi} language={language} itemId={catalogEditor} retired={books.some(item => item.id === catalogEditor && item.retirement)} onClose={() => setCatalogEditor(null)} onChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
           <button ref={backButton} className="back" onClick={() => setSelected(null)}><ArrowLeft size={16}/> {t("backTo")} {t(onLoan ? "loans" : "catalog")}</button>
           <div className="detail-head">
             <span className={`spine ${spineColor(book.category)}`} aria-hidden="true"/>
             <div>
               <div className="eyebrow">{t("itemEyebrow")} · {book.catalogId ?? book.id}</div>
-              <h1>{book.title}</h1>
+              <h1 ref={itemTitle} tabIndex={-1}>{book.title}</h1>
               {book.author && <p className="subtitle">{t("by")} {book.author}</p>}
               <Status book={book} language={language}/>
               <div className="detail-actions">
-                {!book.retirement && <button ref={actionButton} className="primary" disabled={!book.patron && !!book.status && book.status !== "available"} onClick={beginAction}>{t(book.patron ? "returnItem" : "checkOutItem")} <ArrowRight size={16}/></button>}
+                {!book.retirement && <button ref={actionButton} className="primary" disabled={busy || (!book.patron && !!book.status && book.status !== "available")} onKeyDown={ignoreRepeat}
+                  // The second click of a double click meets the button of the next state.
+                  onClick={event => { if (event.detail > 1) return; if (book.patron) void returnLoan(book, returnNote); else void beginCheckout(); }}>{t(book.patron ? "returnItem" : "checkOutItem")} <ArrowRight size={16}/></button>}
                 {book.patron && <button className="secondary" disabled={busy} onClick={extend}>{t("extendLoan")}</button>}
+                {book.patron && <textarea className="return-note" rows={1} maxLength={10000} aria-label={t("returnNote")} placeholder={t("returnNotePlaceholder")} value={returnNote} onChange={event => setReturnNote(event.target.value)}/>}
+                {book.undoReturn && <button className="secondary" disabled={busy} onKeyDown={ignoreRepeat} onClick={() => void undoReturn(book.undoReturn!, book.title)}>{t("undoReturn")}</button>}
+                {book.patron && <span className="action-break"/>}
                 {!onLoan && parityApi && <>
                   <button className="secondary" onClick={() => setCatalogEditor(book.id)}>{t("edit")}</button>
                   {!book.retirement && <button className="secondary" disabled={!canRetire(book)} onClick={event => openRetire([book], event.currentTarget)}>{t("retire")}</button>}
@@ -346,21 +410,31 @@ function App() {
             <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t(onLoan ? "borrowerColumn" : "itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} disabled={!canRetire(item)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => openRecord(item.id)}><span className={`spine ${spineColor(item.category)}`} aria-hidden="true"/><span><strong style={onLoan ? undefined : { whiteSpace: "pre" }}>{onLoan ? item.title : wrapTitle(item.title)}</strong><small>{[item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{onLoan ? item.patron : item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => openRecord(item.id)}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("noMatchingItems")}</div>}</div>
           </div>
         </section>}
-      </main><footer>MiniBiblio <span>{t("footer")}</span></footer>
+      </main>
+      {returned && <div className="notice return-notice" role={returned.refused ? "alert" : "status"}>
+        {returned.refused ? translate(language, "errorUndo", { title: returned.title }) : <><Check size={17}/><span>{translate(language, "returnedNotice", { title: returned.title })}</span>
+          <button ref={undoButton} className="secondary" disabled={busy} onKeyDown={ignoreRepeat} onClick={event => {
+            // A second Enter or Space right after the return was meant for Return, not to reverse it. No detail: keyboard.
+            if (event.detail === 0 && performance.now() - undoFocused.current < 500) return;
+            void undoReturn(returned.id, returned.title);
+          }}>{t("undo")}</button></>}
+        <button className="dismiss" aria-label={t("dismiss")} onClick={() => { setReturned(null); main.current!.focus({ preventScroll: true }); }}><X size={16}/></button>
+      </div>}
+      <footer>MiniBiblio <span>{t("footer")}</span></footer>
     </div>
     {discarding && <DiscardDialog language={language} container={appElement} finalFocus={discardFocus} onKeep={() => setDiscarding(false)} onDiscard={discardAndSearch}/>}
     {retiring && window.library && <RetireDialog api={window.library.acquisitions} books={retiring} language={language} container={appElement} finalFocus={retireFocus} onClose={() => setRetiring(null)} onRetired={retired}/>}
-    <Dialog.Root open={!!action} onOpenChange={(open) => { if (!open) closeDialog(); }}>
+    <Dialog.Root open={checkingOut} onOpenChange={(open) => { if (!open) closeDialog(); }}>
     <Dialog.Portal container={appElement}>
     <Dialog.Backdrop className="fixed inset-0 z-10 bg-[var(--backdrop)]" />
     <Dialog.Viewport className="fixed inset-0 z-10 grid place-items-center overflow-y-auto p-5">
-    {book && <Dialog.Popup initialFocus={action === "checkout" ? borrowerInput : undefined} finalFocus={actionButton} className="dialog">
-      <div className="dialog-heading"><div className="dialog-icon">{action === "checkout" ? <Users size={20}/> : <ArrowDownLeft size={20}/>}</div><Dialog.Close aria-label={t("closeDialog")} className="close"><X size={18}/></Dialog.Close></div>
-      <Dialog.Title>{t(action === "checkout" ? "checkOutItem" : "returnItem")}</Dialog.Title><Dialog.Description>{t(action === "checkout" ? "chooseBorrower" : "confirmAvailable")}</Dialog.Description><div className="dialog-book"><BookOpen size={19}/><div><strong>{book.title}</strong><small>{[book.author, book.catalogId ?? book.id].filter(Boolean).join(" · ")}</small></div></div>
-      {action === "checkout" ? <><BorrowerField people={patrons} value={borrower} onChange={setBorrower} language={language} inputRef={borrowerInput} container={appElement}/><label className="field">{t("loanPeriod")}<select value={dueDays} onChange={event => setDueDays(Number(event.target.value))}>{periods.map(days => <option key={days} value={days}>{days} {t("days")}</option>)}</select></label></> : <p>{t("borrowedBy")} <strong>{book.patron}</strong></p>}
+    {book && <Dialog.Popup initialFocus={borrowerInput} finalFocus={actionButton} className="dialog">
+      <div className="dialog-heading"><div className="dialog-icon"><Users size={20}/></div><Dialog.Close aria-label={t("closeDialog")} className="close"><X size={18}/></Dialog.Close></div>
+      <Dialog.Title>{t("checkOutItem")}</Dialog.Title><Dialog.Description>{t("chooseBorrower")}</Dialog.Description><div className="dialog-book"><BookOpen size={19}/><div><strong>{book.title}</strong><small>{[book.author, book.catalogId ?? book.id].filter(Boolean).join(" · ")}</small></div></div>
+      <BorrowerField people={patrons} value={borrower} onChange={setBorrower} language={language} inputRef={borrowerInput} container={appElement}/><label className="field">{t("loanPeriod")}<select value={dueDays} onChange={event => setDueDays(Number(event.target.value))}>{periods.map(days => <option key={days} value={days}>{days} {t("days")}</option>)}</select></label>
       <label className="field">{t("notes")}<textarea value={loanNotes} maxLength={10000} onChange={event => setLoanNotes(event.target.value)}/></label>
       {error && <div role="alert">{t(error)}</div>}
-      {browserMode && <div className="dialog-note">{t("dialogTestData")}</div>}<div className="dialog-actions"><button className="secondary" onClick={closeDialog}>{t("cancel")}</button><button className="primary" disabled={busy || (action === "checkout" && !borrower)} onClick={save}>{t(action === "checkout" ? "confirmCheckout" : "confirmReturn")}</button></div>
+      {browserMode && <div className="dialog-note">{t("dialogTestData")}</div>}<div className="dialog-actions"><button className="secondary" onClick={closeDialog}>{t("cancel")}</button><button className="primary" disabled={busy || !borrower} onClick={lend}>{t("confirmCheckout")}</button></div>
     </Dialog.Popup>}
     </Dialog.Viewport>
     </Dialog.Portal>

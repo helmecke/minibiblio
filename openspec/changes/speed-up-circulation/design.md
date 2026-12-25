@@ -47,7 +47,7 @@ A medium whose receipt passes carries `undoReturn: <return id>` in `listBooks`, 
 
 ### The notice names the latest return
 
-The notice is its own state, separate from `notice`, holding the return id and the title, so a language switch retranslates it. It renders outside the scrolling area so it is visible in a long list. It has no timer: a timer punishes slow and keyboard users. It survives changing screens and goes when dismissed, replaced by a newer return, used, undone from the item page, after a refusal, or after restore or import. After it goes, the item page is the way to undo. It does not fall back to an earlier return.
+The notice is its own state, separate from `notice`, holding the return id and the title, so a language switch retranslates it. It renders outside the scrolling area so it is visible in a long list, below it so that appearing moves no row under the pointer. A refused Undo turns it into the message naming the medium. It has no timer: a timer punishes slow and keyboard users. It survives changing screens and goes when dismissed, replaced by a newer return, used, undone from the item page, after a refusal, or after restore or import. After it goes, the item page is the way to undo. It does not fall back to an earlier return.
 
 `SettingsScreen` restores without telling the app today. It gets an `onRestored` callback, called only when `restore()` returns true; `LegacyImport` already has `onImported`. Both remove the notice and reload the books.
 
