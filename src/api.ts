@@ -1,7 +1,8 @@
 import type { Catalog, CatalogStatus, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, Report, ReportRequest, Settings } from "./domain";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
 
-export type Patron = { id: string; name: string };
+/** A borrower to choose; the membership number tells equal names apart. */
+export type Patron = { id: string; name: string; membershipId: string };
 export type Loan = { patron: string; checkoutAt: string; returnedAt: string | null; dueDate?: string; status?: LoanStatus };
 export type Book = {
   id: string; title: string; author: string; category: string; year: string;

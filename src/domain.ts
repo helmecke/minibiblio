@@ -67,6 +67,8 @@ export type CsvPreviewRow = { row_number: number; title?: string | null; author?
 export type CsvPreview = { total_rows: number; valid_rows: number; warning_rows: number; error_rows: number; columns_detected: string[]; has_author_column?: boolean; has_publisher_column?: boolean; rows: CsvPreviewRow[] };
 export type CsvResult = { success_count: number; skipped_count: number; updated_count: number; error_count: number; errors: { row_number: number; error: string }[] };
 export type Settings = LoanPeriods & { format: string; last_number: number; last_year: number };
+/** One loan of a patron, with the medium it is about. */
+export type PatronLoan = { itemId: string; loan_id: string; catalog_id: string; title: string; author: string | null; checkout_date: string; due_date: string; return_date: string | null; status: LoanStatus };
 export type ReportRequest = { type: "patron"; patronId: string } | { type: "yearly"; year: number };
 export type Report = { type: "patron"; patron_name: string; total_loans: number; active_loans: number; loans: { loan_id: string; catalog_id: string; title: string; checkout_date: string; due_date: string; return_date: string | null; status: LoanStatus }[] } | { type: "yearly"; year: number; total_loans: number; unique_books: number; unique_patrons: number; monthly_breakdown: { month: number; count: number }[]; top_borrowed_books: { item_id: string; title: string; loan_count: number }[] };
 

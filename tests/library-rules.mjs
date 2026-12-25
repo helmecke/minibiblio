@@ -529,3 +529,45 @@ test("lending several media is all or nothing and reports the first medium that 
     thrown("ERR_PATRON", [c, a, b]);
   } finally { close(); }
 });
+
+test("a patron's loans carry item ids and derived status, also beside a namesake", () => {
+  const { path, library: rules, close, bookId: open, patronId } = library();
+  try {
+    rules.savePatron(person);
+    const namesake = rules.listPatrons().find(entry => entry.id !== patronId).id;
+    const late = addItem(rules, "Late item"), returned = addItem(rules, "Returned item"), lost = addItem(rules, "Lost item"), other = addItem(rules, "Namesake item");
+    for (const id of [open, late, returned, lost]) rules.checkout(id, patronId);
+    rules.checkout(other, namesake);
+    rules.returnBook(returned);
+    sql(path, db => {
+      db.prepare("UPDATE parity_loans SET due_date='2026-01-15T12:00:00.000Z' WHERE catalog_item_id=?").run(late);
+      db.prepare("UPDATE parity_loans SET status='lost' WHERE catalog_item_id=?").run(lost);
+    });
+    const before = loans(path);
+    const result = rules.listPatronLoans(patronId);
+    assert.deepEqual(Object.fromEntries(result.map(loan => [loan.itemId, loan.status])), { [open]: "active", [late]: "overdue", [returned]: "returned", [lost]: "lost" });
+    assert.equal(result.length, 4);
+    const row = result.find(loan => loan.itemId === returned), record = before.find(loan => loan.catalog_item_id === returned);
+    assert.deepEqual([row.title, row.checkout_date, row.due_date, row.return_date], ["Returned item", record.checkout_date, record.due_date, record.return_date]);
+    assert.deepEqual(rules.listPatronLoans(namesake).map(loan => loan.itemId), [other]);
+    assert.deepEqual(loans(path), before);
+    assert.throws(() => rules.listPatronLoans("missing"), code("ERR_NOT_FOUND"));
+    assert.ok(rules.getReport({ type: "patron", patronId }).loans.every(loan => !("itemId" in loan)), "the report keeps its shape");
+  } finally { close(); }
+});
+
+test("borrowers are the active patrons with their membership numbers, ordered by name", () => {
+  const { library: rules, close, patronId } = library();
+  try {
+    for (const [first_name, last_name, status] of [["Berta", "Zeta", "active"], ["Fictional", "Patron", "active"], ["Anna", "Alpha", "active"], ["Ina", "Inactive", "inactive"], ["Sus", "Pended", "suspended"]]) {
+      rules.savePatron({ ...person, first_name, last_name, status });
+    }
+    const numbers = new Map(rules.listPatrons().map(entry => [entry.id, entry.membership_id]));
+    const borrowers = rules.listBorrowers();
+    assert.deepEqual(borrowers.map(entry => entry.name), ["Anna Alpha", "Berta Zeta", "Fictional Patron", "Fictional Patron"]);
+    for (const entry of borrowers) assert.equal(entry.membershipId, numbers.get(entry.id));
+    const [first, second] = borrowers.slice(2);
+    assert.ok(first.membershipId < second.membershipId, "namesakes by number");
+    assert.ok([first.id, second.id].includes(patronId));
+  } finally { close(); }
+});

@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Book, LendingRefusal, Loan, Patron as Borrower } from "../src/api";
 import { MAX_COPIES, type Origin, type Retirement } from "../src/acquisitions";
 import { addCalendarDays, defaultLoanPeriods, exceedsMaximum, extendedDueDate, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
-import type { Catalog, CsvPreview, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, Report, ReportRequest, Settings } from "../src/domain";
+import type { Catalog, CsvPreview, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, PatronLoan, Report, ReportRequest, Settings } from "../src/domain";
 import { previewCsv } from "./csv";
 import type { LegacyDocument } from "./legacy";
 import { now, oneOf, Records, text } from "./records";
@@ -51,7 +51,8 @@ export class Library {
   }
   /** Checkout choices: only active patrons may borrow. */
   listBorrowers(): Borrower[] {
-    return this.records.patrons().filter(p => p.status === "active").map(p => ({ id: p.id, name: `${p.first_name} ${p.last_name}` })).sort((a, b) => a.id.localeCompare(b.id));
+    return this.records.patrons().filter(p => p.status === "active").map(p => ({ id: p.id, name: `${p.first_name} ${p.last_name}`, membershipId: p.membership_id }))
+      .sort((a, b) => a.name.localeCompare(b.name, "de") || a.membershipId.localeCompare(b.membershipId));
   }
 
   checkout(bookId: string, patronId: string, options?: { dueDays: number; notes: string }): void {
@@ -270,8 +271,17 @@ export class Library {
   }
   private patronHistory(id: string, now: Date): Report {
     const patron = this.records.patron(id); if (!patron) throw new LibraryError("ERR_NOT_FOUND", "Patron not found");
-    const loans = this.db.prepare(`SELECT l.loan_id, c.catalog_id, c.title, c.author, l.checkout_date, l.due_date, l.return_date, l.status FROM parity_loans l JOIN parity_catalog_items c ON c.id=l.catalog_item_id WHERE l.patron_id=? ORDER BY l.checkout_date DESC`).all(id) as unknown as { loan_id: string; catalog_id: string; title: string; author: string | null; checkout_date: string; due_date: string; return_date: string | null; status: LoanStatus }[];
-    return { type: "patron", patron_name: `${patron.first_name} ${patron.last_name}`, total_loans: loans.length, active_loans: loans.filter(l => isOpenLoan(l.status)).length, loans: loans.map(l => ({ ...l, status: loanStatusAt(l.status, l.due_date, now) })) };
+    const loans = this.patronLoans(id, now).map(({ itemId, ...loan }) => loan);
+    return { type: "patron", patron_name: `${patron.first_name} ${patron.last_name}`, total_loans: loans.length, active_loans: loans.filter(l => isOpenLoan(l.status)).length, loans };
+  }
+  /** Every loan of one patron, newest first. */
+  listPatronLoans(patronId: string, now = new Date()): PatronLoan[] {
+    if (!this.records.patron(patronId)) throw new LibraryError("ERR_NOT_FOUND", "Patron not found");
+    return this.patronLoans(patronId, now);
+  }
+  private patronLoans(patronId: string, now: Date): PatronLoan[] {
+    const loans = this.db.prepare(`SELECT c.id AS itemId, l.loan_id, c.catalog_id, c.title, c.author, l.checkout_date, l.due_date, l.return_date, l.status FROM parity_loans l JOIN parity_catalog_items c ON c.id=l.catalog_item_id WHERE l.patron_id=? ORDER BY l.checkout_date DESC`).all(patronId) as unknown as PatronLoan[];
+    return loans.map(loan => ({ ...loan, status: loanStatusAt(loan.status, loan.due_date, now) }));
   }
   private yearlyStatistics(year: number): Report {
     const prefix = String(year).padStart(4, "0");

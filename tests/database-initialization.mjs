@@ -98,7 +98,7 @@ library = opened.library;
 try {
   assert.equal((await library.listBooks())[0].title, "Existing book");
   assert.equal((await library.listBooks()).length, 1);
-  assert.deepEqual(library.listBorrowers(), [{ id: "legacy-patron", name: "Existing Patron" }]);
+  assert.deepEqual(library.listBorrowers(), [{ id: "legacy-patron", name: "Existing Patron", membershipId: "legacy-patron" }]);
   assert.equal(loanCount(legacyPath), 1);
 } finally { opened.close(); }
 const migrated = snapshot(legacyPath);
