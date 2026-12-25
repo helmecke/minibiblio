@@ -239,6 +239,42 @@ async function readingWidth() {
   await page.setViewportSize({ width: 1366, height: 688 });
 }
 
+async function addMedia(titles) {
+  await page.evaluate(async titles => {
+    for (const title of titles) await window.library.parity.saveCatalog({ title, author: "Test", isbn: "", publisher: "", year: "2024", description: "", genre: "Roman", language: "German", location: "", type: "book", status: "available" });
+  }, titles);
+  await page.reload();
+  await page.locator("tbody tr").first().waitFor();
+}
+/** Eight media fit a maximized window on a 1366 by 768 screen; a long title is still shown in full. */
+async function compactList() {
+  await page.setViewportSize({ width: 1366, height: 688 });
+  await addMedia(["Sterne", "Wälder", "Wolken", "Wellen", "Gärten", "Berge"].map(name => `Fiktion ${name}`));
+  for (const [other, back] of [["English", null], [null, "Deutsch"]]) {
+    await nav(back ? "Catalog" : "Katalog");
+    assert.ok(await page.locator("tbody tr").count() > 8);
+    const visible = await page.locator("#main").evaluate(main => {
+      const frame = main.getBoundingClientRect();
+      return [...main.querySelectorAll("tbody tr")].filter(row => { const box = row.getBoundingClientRect(); return box.top >= frame.top && box.bottom <= frame.bottom; }).length;
+    });
+    assert.ok(visible >= 8, `${visible} rows are completely visible`);
+    assert.equal(await page.locator(".catalog-panel .cover, .catalog-panel img").count(), 0);
+    assert.equal(await page.locator("tbody .spine").count(), await page.locator("tbody tr").count());
+    await page.getByRole("button", { name: other ?? back, exact: true }).click();
+  }
+  const long = "Ein außerordentlich langer fiktiver Titel über die Gärten, Wälder und Flüsse, der unmöglich in eine einzige Zeile passen kann, auch nicht auf einem breiten Bildschirm";
+  await addMedia([long]);
+  const title = page.locator("tbody .book-link strong").filter({ hasText: "außerordentlich" });
+  const shown = await title.evaluate(element => {
+    const box = element.getBoundingClientRect(), row = element.closest("tr").getBoundingClientRect(), style = getComputedStyle(element);
+    // Nothing hides overflow, and the row grows around every line.
+    const clipped = style.overflow !== "visible" || style.textOverflow !== "clip" || element.scrollWidth > element.clientWidth + 1 || box.top < row.top || box.bottom > row.bottom;
+    return { text: element.textContent.replaceAll("\n", ""), clipped, lines: box.height / parseFloat(style.lineHeight) };
+  });
+  assert.equal(shown.text, long);
+  assert.ok(!shown.clipped && shown.lines > 1.5, JSON.stringify(shown));
+}
+
 try {
   await open();
   await typefaces();
@@ -246,5 +282,6 @@ try {
   await paperLook();
   await focusOutline();
   await readingWidth();
-  console.log(`Workspace UI: bundled typefaces, readable actions, paper look, focus outline and reading width passed. Disposable profile: ${directory}`);
+  await compactList();
+  console.log(`Workspace UI: bundled typefaces, readable actions, paper look, focus outline, reading width and compact list passed. Disposable profile: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }
