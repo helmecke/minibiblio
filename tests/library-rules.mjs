@@ -79,6 +79,32 @@ test("due dates are formatted as local calendar dates", () => inTimeZones(zone =
   for (const hour of [0, 23]) assert.equal(localDate(local(2026, 3, 29, hour, 30).toISOString()), "2026-03-29", zone);
 }));
 
+test("item history and patron report derive overdue for imported loans without changing them", () => inTimeZones(zone => {
+  const { path, library: rules, close } = library();
+  try {
+    const now = local(2026, 6, 15), past = local(2026, 6, 14, 23, 30).toISOString(), today = local(2026, 6, 15, 0, 30).toISOString();
+    const stamp = "2026-01-02T03:04:05.000Z", id = n => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const imported = [["active", past, "overdue"], ["active", today, "active"], ["overdue", past, "overdue"], ["overdue", today, "active"], ["returned", past, "returned"], ["lost", past, "lost"]];
+    const patronId = id(100);
+    rules.replaceLegacy({ data: {
+      catalog_items: imported.map(([status], n) => ({ id: id(n), catalog_id: `I-${n}`, type: "book", title: `Item ${n}`, author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "English", location: null, status: status === "active" || status === "overdue" ? "borrowed" : "available", created_at: stamp, updated_at: stamp })),
+      patrons: [{ id: patronId, membership_id: "M-1", first_name: "Fictional", last_name: "Patron", email: null, phone: null, address: null, birthdate: null, status: "active", created_at: stamp, updated_at: stamp }],
+      loans: imported.map(([status, due_date], n) => ({ id: id(200 + n), loan_id: `LN-${n}`, catalog_item_id: id(n), patron_id: patronId, checkout_date: stamp, due_date, return_date: status === "returned" ? stamp : null, status, notes: null, created_at: stamp, updated_at: stamp })),
+      app_settings: []
+    } });
+    const stored = loans(path);
+    const books = rules.listBooks(now);
+    const report = rules.getReport({ type: "patron", patronId }, now);
+    imported.forEach(([, , expected], n) => {
+      assert.equal(books.find(book => book.id === id(n)).history[0].status, expected, `${zone} history ${n}`);
+      assert.equal(report.loans.find(loan => loan.loan_id === `LN-${n}`).status, expected, `${zone} report ${n}`);
+    });
+    assert.equal(books.find(book => book.id === id(2)).patron, "Fictional Patron");
+    assert.equal(report.active_loans, 4);
+    assert.deepEqual(loans(path), stored);
+  } finally { close(); }
+}));
+
 test("checkout lends an available item to an active patron only", () => {
   const { path, library: rules, close, bookId, patronId } = library();
   try {
