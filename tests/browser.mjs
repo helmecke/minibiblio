@@ -186,5 +186,25 @@ try {
   await page.getByRole("button", { name: "Alle Medien", exact: true }).click();
   assert.equal(await search.inputValue(), "Grün");
   assert.equal(await page.locator("tbody tr").count(), 1);
+  await page.reload();
+  await page.locator("tbody tr").first().waitFor();
+  await page.getByRole("button", { name: "Ausgeliehen", exact: true }).click();
+  const row = title => page.locator("tbody tr").filter({ hasText: title });
+  assert.equal((await row("Zwischen den Zeilen").locator(".status").innerText()).trim(), "Überfällig");
+  assert.equal((await row("Eine Karte für morgen").locator(".status").innerText()).trim(), "Ausgeliehen");
+  await page.getByRole("button", { name: "Zwischen den Zeilen ansehen", exact: true }).click();
+  await page.getByText("Anna Beispiel · Überfällig ·", { exact: false }).waitFor();
+  const inSevenDays = await page.evaluate(() => {
+    const date = new Date();
+    date.setDate(date.getDate() + 7);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  });
+  await page.getByRole("button", { name: "Ausleihe verlängern" }).click();
+  await page.getByText("Die Ausleihe wurde verlängert.").waitFor();
+  await page.getByText(`Fällig: ${inSevenDays}`, { exact: false }).waitFor();
+  await page.getByText("Anna Beispiel · Ausgeliehen ·", { exact: false }).waitFor();
+  await page.getByRole("button", { name: "Zurück zu Ausleihen" }).click();
+  assert.equal((await row("Zwischen den Zeilen").locator(".status").innerText()).trim(), "Ausgeliehen");
+  console.log("Browser: overdue label, extension from today and cleared label passed");
   console.log("Browser: shared views, search retention, counts, detail/back, keyboard focus, checkout, renewal, return and history passed");
 } finally { await browser.close(); }

@@ -13,7 +13,7 @@
 
 ## 3. Browser mode
 
-- [ ] 3.1 Apply the overdue and extension rules to browser mode loans, with one initial loan past due and one not yet due; verify that `npm run test:browser` passes and that the view of media on loan and item history mark the past-due loan and that extending it gives today plus the period and clears the mark.
+- [x] 3.1 Apply the overdue and extension rules to browser mode loans, with one initial loan past due and one not yet due; verify that `npm run test:browser` passes and that the view of media on loan and item history mark the past-due loan and that extending it gives today plus the period and clears the mark.
 
 ## 4. Integration
 
