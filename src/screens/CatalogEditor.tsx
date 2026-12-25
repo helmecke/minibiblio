@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ParityApi } from "../api";
 import { catalogStatuses, catalogTypes, type Catalog, type CatalogStatus, type CatalogType } from "../domain";
 import { translate, type Language, type MessageKey } from "../i18n";
+import { useUnsaved } from "../unsaved";
 import { Screen, useLoaded, useScreenStatus } from "./Screen";
 
 const blankCatalog = (): Catalog => ({ title: "", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: "English", location: "", type: "book", status: "available" });
@@ -13,10 +14,13 @@ export default function CatalogEditor({ api, language, itemId, retired, onClose,
   const status = useScreenStatus(language);
   const [edit, setEdit] = useState<Catalog | null>(() => itemId === "new" ? blankCatalog() : null);
   const [mayKeepBorrowed, setMayKeepBorrowed] = useState(false);
+  const [loaded, setLoaded] = useState<Catalog | null>(edit);
+  useUnsaved(edit, loaded);
   // A new item needs no load, so nothing can overwrite what is being typed.
   useLoaded(api, async source => itemId === "new" ? undefined : (await source.listCatalog()).find(entry => entry.id === itemId), item => {
     if (!item) return;
     setEdit({ ...item });
+    setLoaded(item);
     setMayKeepBorrowed(item.status === "borrowed");
   }, status.setError);
   return <Screen language={language} status={status}>

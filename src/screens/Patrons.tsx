@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import type { ParityApi } from "../api";
 import { patronStatuses, type Patron, type PatronStatus } from "../domain";
 import { translate, type Language, type MessageKey } from "../i18n";
+import { useUnsaved } from "../unsaved";
 import { Screen, useLoaded, useScreenStatus } from "./Screen";
 
 const blankPatron = (): Patron => ({ first_name: "", last_name: "", email: "", phone: "", address: "", birthdate: "", status: "active" });
@@ -16,10 +17,12 @@ export default function Patrons({ api, language }: { api: ParityApi; language: L
   const [query, setQuery] = useState("");
   /** Counts openings, so that every one mounts a new form and focuses its first field. */
   const [opened, setOpened] = useState(0);
+  const [initial, setInitial] = useState<Patron | null>(null);
+  useUnsaved(edit, initial);
   useLoaded(api, source => source.listPatrons(), setPatrons, status.setError);
   const term = query.trim().toLocaleLowerCase();
   const found = patrons.filter(p => `${p.first_name} ${p.last_name} ${p.email} ${p.membership_id ?? ""}`.toLocaleLowerCase().includes(term));
-  const open = (patron: Patron | null) => { status.setError(null); setEdit(patron); setOpened(count => count + 1); };
+  const open = (patron: Patron | null) => { status.setError(null); setEdit(patron); setInitial(patron); setOpened(count => count + 1); };
   return <Screen language={language} status={status}>
     <section className="parity-panel">
       <div className="parity-toolbar"><label className="search"><Search size={18} aria-hidden="true"/><span className="sr-only">{t("search")}</span><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t("patronSearchPlaceholder")}/></label><button onClick={() => open(blankPatron())}>{t("add")}</button></div>

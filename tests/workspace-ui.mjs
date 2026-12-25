@@ -1,5 +1,5 @@
 import { _electron as electron } from "playwright";
-import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -479,6 +479,185 @@ async function startsInSearch() {
   assert.ok(!await focused(), "only the start focuses the search");
 }
 
+const searchField = () => page.getByLabel("Medien suchen");
+const isFocused = locator => locator.evaluate(element => element === document.activeElement);
+const shortcut = () => page.keyboard.press("Control+f");
+/** The shortcut reaches the focused search without a question. */
+async function jumps(label) {
+  await shortcut();
+  await searchField().waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0, `${label}: no question`);
+  assert.ok(await isFocused(searchField()), `${label}: the search has focus`);
+}
+/** Changed input is asked about; keeping it, by button or Escape, changes nothing; discarding leaves. */
+async function protects(label, field) {
+  const keep = page.getByRole("button", { name: "Weiter bearbeiten" });
+  for (const answer of [() => keep.click(), () => page.keyboard.press("Escape")]) {
+    await field.focus();
+    const value = await field.inputValue();
+    await shortcut();
+    await page.getByRole("dialog").waitFor();
+    await page.waitForFunction(() => document.activeElement?.textContent === "Weiter bearbeiten");
+    await shortcut();
+    assert.equal(await page.getByRole("dialog").count(), 1, `${label}: one question`);
+    await answer();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(await field.inputValue(), value, `${label}: the input stays`);
+    await page.waitForFunction(element => element === document.activeElement, await field.elementHandle());
+  }
+  await field.focus();
+  await shortcut();
+  await page.getByRole("button", { name: "Verwerfen" }).click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await searchField().waitFor();
+  await page.waitForFunction(element => element === document.activeElement, await searchField().elementHandle());
+}
+
+/** Ctrl+F opens the catalog search from everywhere, but never drops changed input unasked. */
+async function searchShortcut() {
+  await page.setViewportSize({ width: 1366, height: 688 });
+  const main = page.locator("#main");
+  const selection = () => searchField().evaluate(element => element.value.slice(element.selectionStart, element.selectionEnd));
+  for (const name of ["Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"]) {
+    await nav(name);
+    await jumps(name);
+    assert.equal(await searchField().inputValue(), "");
+    assert.equal(await page.getByRole("button", { name: "Alle Medien", exact: true }).getAttribute("aria-pressed"), "true");
+  }
+
+  await searchField().fill("Wildes");
+  await page.locator("tbody .book-link").first().click();
+  await jumps("item page");
+  assert.equal(await selection(), "Wildes");
+  for (const keys of ["Control+Alt+f", "Control+Shift+F"]) {
+    await nav("Personen");
+    await page.keyboard.press(keys);
+    assert.equal(await searchField().count(), 0, `${keys} does nothing`);
+  }
+
+  await nav("Katalog");
+  await page.getByLabel("Nur verfügbare Medien").check();
+  await searchField().fill("Test");
+  await main.evaluate(element => { element.scrollTop = element.scrollHeight; element.querySelector("tbody .book-link").focus({ preventScroll: true }); });
+  await jumps("scrolled list");
+  assert.equal(await main.evaluate(element => element.scrollTop), 0);
+  assert.equal(await selection(), "Test");
+  assert.ok(await page.getByLabel("Nur verfügbare Medien").isChecked());
+  await page.getByLabel("Nur verfügbare Medien").uncheck();
+  await searchField().fill("");
+
+  await nav("Katalog");
+  await page.getByRole("button", { name: "Wildes Grün ansehen", exact: true }).click();
+  for (const name of ["Medium ausleihen", "Aussondern"]) {
+    await page.locator(".detail-head").getByRole("button", { name }).click();
+    await page.getByRole("dialog").waitFor();
+    await shortcut();
+    assert.equal(await page.getByRole("dialog").count(), 1, `${name}: the dialog stays`);
+    assert.equal(await page.locator(".detail-head").count(), 1, `${name}: the screen stays`);
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+  }
+}
+
+/** Every form: unchanged it is left at once, changed it asks, saved it asks no more. */
+async function unsavedInput() {
+  const form = page.locator(".parity form");
+  const field = label => page.getByLabel(label, { exact: true });
+  const press = (scope, name) => scope.getByRole("button", { name, exact: true }).click();
+  const panel = name => page.getByRole("region", { name, exact: true });
+  async function check(label, { open, change, save }) {
+    const changed = await (async () => { await open(); await jumps(`${label}, unchanged`); await open(); return change(); })();
+    await protects(label, changed);
+    await open();
+    await change();
+    await save();
+    await jumps(`${label}, saved`);
+  }
+  const filled = async (locator, value) => { await locator.fill(value); return locator; };
+  const saved = async () => { await press(form, "Speichern"); await form.waitFor({ state: "hidden" }); };
+
+  await check("catalog editor", {
+    open: async () => { await nav("Katalog"); await page.getByRole("button", { name: "Wildes Grün ansehen", exact: true }).click(); await press(page.locator(".detail-head"), "Bearbeiten"); await field("Titel").waitFor(); await page.waitForFunction(() => document.querySelector(".parity form input").value); },
+    change: () => filled(field("Verlag"), "Fiktiver Verlag"),
+    save: saved
+  });
+  await check("patron form", {
+    open: async () => { await nav("Personen"); await press(page.locator(".parity-toolbar"), "Hinzufügen"); },
+    change: async () => { await field("Nachname").fill("Gespeichert"); return filled(field("Vorname"), "Fiktiv"); },
+    save: saved
+  });
+
+  const format = field("Katalognummernformat");
+  const openSettings = async () => { await nav("Einstellungen"); await format.waitFor(); };
+  await openSettings();
+  const original = await format.inputValue();
+  await format.fill("X-{number}");
+  await format.fill(original);
+  await jumps("settings typed back");
+  await check("settings", {
+    open: openSettings,
+    change: () => filled(field("Verfügbare Leihfristen (Tage, kommagetrennt)"), "7,14, 28"),
+    save: async () => { await press(form, "Speichern"); await page.getByRole("status").getByText("Gespeichert.").waitFor(); }
+  });
+
+  const csv = { name: "fiktion.csv", mimeType: "text/csv", buffer: Buffer.from("Titel;Inventarnr.;Autor\nFiktiver Import;W-9;Test\n") };
+  await check("CSV import", {
+    open: async () => { await nav("CSV-Import"); await field("CSV-Datei").waitFor(); },
+    change: async () => { await field("CSV-Datei").setInputFiles(csv); return field("CSV-Datei"); },
+    save: async () => { await press(page, "Vorschau"); await press(page, "Importieren"); await page.getByRole("heading", { name: "Importergebnis" }).waitFor(); }
+  });
+
+  const section = async name => { await nav("Erwerbung"); await press(page.getByRole("group", { name: "Bereiche der Erwerbung" }), name); };
+  await check("money form", {
+    open: async () => { await section("Budget"); await press(panel("Geldbuchungen"), "Hinzufügen"); },
+    change: () => filled(field("Betrag (€)"), "12,50"),
+    save: saved
+  });
+  // An added copy line alone is a change, and a hidden section still counts.
+  await section("Rechnungen");
+  await press(page, "Neue Rechnung");
+  await page.getByRole("button", { name: "Neues Medium", exact: false }).click();
+  await press(page.getByRole("group", { name: "Bereiche der Erwerbung" }), "Budget");
+  await shortcut();
+  await page.getByRole("button", { name: "Verwerfen" }).click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await check("invoice form", {
+    open: async () => { await section("Rechnungen"); await press(page, "Neue Rechnung"); },
+    change: async () => {
+      await page.getByRole("button", { name: "Neues Medium", exact: false }).click();
+      const line = form.locator(".copy-line");
+      await field("Lieferant").fill("Fiktive Buchhandlung");
+      await line.getByLabel("Preis inkl. MwSt. (€)").fill("5");
+      return filled(line.getByLabel("Titel", { exact: true }), "Fiktive Zeile");
+    },
+    save: async () => { await press(form, "Rechnung speichern"); await panel("Neue Rechnung").waitFor({ state: "hidden" }); }
+  });
+  await check("donation form", {
+    open: async () => { await section("Gespendete Medien"); await press(page, "Spende erfassen"); },
+    change: async () => {
+      await page.getByRole("button", { name: "Neues Medium", exact: false }).click();
+      await form.locator(".copy-line").getByLabel("Titel", { exact: true }).fill("Fiktive Gabe");
+      return filled(field("Spender/in (optional)"), "Fiktiver Spender");
+    },
+    save: saved
+  });
+
+  const stamp = "2026-01-02T03:04:05Z", exportFile = join(directory, "fiction-export.json");
+  await writeFile(exportFile, JSON.stringify({
+    format: "minibiblio-legacy", version: 1,
+    source: { engine: "postgresql", schema: "public", alembic_revision: "a55cdc127c38" },
+    counts: { catalog_items: 1, patrons: 0, loans: 0, app_settings: 0 },
+    data: { catalog_items: [{ id: "11111111-1111-4111-8111-111111111111", catalog_id: "1/26", type: "book", title: "Fiktives Altbuch", author: "Test", isbn: null, publisher: null, year: 2020, description: null, genre: null, language: "German", location: null, status: "available", created_at: stamp, updated_at: stamp }], patrons: [], loans: [], app_settings: [] }
+  }));
+  await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, exportFile);
+  const consent = page.getByLabel(/Ich habe die Vorschau geprüft/);
+  await check("migration", {
+    open: async () => { await nav("Migration"); await page.getByRole("button", { name: "Exportdatei auswählen" }).waitFor(); },
+    change: async () => { await press(page, "Exportdatei auswählen"); await consent.check(); return consent; },
+    save: async () => { await press(page, "Import verbindlich durchführen"); await page.getByText("Die Bibliothek wurde importiert.", { exact: false }).waitFor(); }
+  });
+}
+
 try {
   await open();
   await startsInSearch();
@@ -494,5 +673,8 @@ try {
   await patronForm();
   await languageIcon();
   await returnToList();
-  console.log(`Workspace UI: start in the search, bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed, as did tabs and borders, category spines, the patron form, the language icon and returning to the list. Disposable profile: ${directory}`);
+  await searchShortcut();
+  // Last, because it ends with a legacy import that replaces the library.
+  await unsavedInput();
+  console.log(`Workspace UI: start in the search, bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed, as did tabs and borders, category spines, the patron form, the language icon, returning to the list and the search shortcut with its protection of changed input. Disposable profile: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }

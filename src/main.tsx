@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
 import { Dialog } from "@base-ui/react/dialog";
 import { ArrowDownLeft, ArrowLeft, ArrowRight, BookOpen, ChartColumn, Check, ChevronRight, DatabaseBackup, FileSpreadsheet, Languages, Library, Moon, Receipt, Search, Settings, Sun, Users, X } from "lucide-react";
 import "@fontsource-variable/public-sans";
@@ -22,6 +23,8 @@ import Reports from "./screens/Reports";
 import SettingsScreen from "./screens/SettingsScreen";
 import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
 import RetireDialog from "./RetireDialog";
+import DiscardDialog from "./DiscardDialog";
+import { hasUnsaved } from "./unsaved";
 import { wrapTitle } from "./wrap-title";
 import { searchMedia } from "./media-search";
 import { spineColor } from "./spine";
@@ -83,6 +86,42 @@ function App() {
   }, [screen, catalogEditor, selected, onList]);
   function leaveList() { listScroll.current = main.current!.scrollTop; }
   function openRecord(id: string) { leaveList(); setSelected(id); setNotice(""); }
+  /** The question before the search shortcut drops changed input. */
+  const [discarding, setDiscarding] = useState(false);
+  /** Where focus goes when that question closes. */
+  const discardFocus = useRef<HTMLElement | null>(null);
+  const [searchRequest, setSearchRequest] = useState(0);
+  // After the effect above, so that the search is in view whatever the list had restored.
+  useLayoutEffect(() => {
+    if (!searchRequest) return;
+    main.current!.scrollTop = 0;
+    searchInput.current?.focus();
+    searchInput.current?.select();
+  }, [searchRequest]);
+  /** Ctrl+F: the catalog search. Inside Catalog the view and filters stay. */
+  function openSearch() {
+    if (screen !== "catalog") navigate("catalog");
+    else { listScroll.current = null; setSelected(null); setCatalogEditor(null); }
+    setSearchRequest(count => count + 1);
+  }
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      // AltGr reports Ctrl+Alt on Windows, so Alt never counts.
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
+      event.preventDefault();
+      if (action || retiring || discarding) return;
+      if (!hasUnsaved()) return openSearch();
+      discardFocus.current = document.activeElement as HTMLElement | null;
+      setDiscarding(true);
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  });
+  function discardAndSearch() {
+    flushSync(openSearch);
+    discardFocus.current = searchInput.current;
+    setDiscarding(false);
+  }
   useEffect(() => { document.documentElement.lang = language; }, [language]);
   useEffect(() => { setError(null); }, [screen, mediaView, selected, catalogEditor]);
   // The adapter must keep its identity across language changes: a new one reloads the open screen and drops unsaved edits.
@@ -300,6 +339,7 @@ function App() {
         </section>}
       </main><footer>MiniBiblio <span>{t("footer")}</span></footer>
     </div>
+    {discarding && <DiscardDialog language={language} container={appElement} finalFocus={discardFocus} onKeep={() => setDiscarding(false)} onDiscard={discardAndSearch}/>}
     {retiring && window.library && <RetireDialog api={window.library.acquisitions} books={retiring} language={language} container={appElement} finalFocus={retireFocus} onClose={() => setRetiring(null)} onRetired={retired}/>}
     <Dialog.Root open={!!action} onOpenChange={(open) => { if (!open) closeDialog(); }}>
     <Dialog.Portal container={appElement}>

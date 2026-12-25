@@ -3,6 +3,7 @@ import type { ParityApi } from "../api";
 import type { CsvPreview, CsvResult, DuplicateHandling } from "../domain";
 import { translate, type Language, type MessageKey } from "../i18n";
 import { csvMessage } from "../validation";
+import { useUnsaved } from "../unsaved";
 import { Screen, useScreenStatus } from "./Screen";
 
 export default function CsvImport({ api, language }: { api: ParityApi; language: Language }) {
@@ -13,6 +14,10 @@ export default function CsvImport({ api, language }: { api: ParityApi; language:
   const [result, setResult] = useState<CsvResult | null>(null);
   const [duplicates, setDuplicates] = useState<DuplicateHandling>("skip");
   const [importLanguage, setImportLanguage] = useState("German");
+  // What an import would read: the chosen file and its two options. An imported choice is saved.
+  const chosen = { file: file && `${file.name} ${file.size} ${file.lastModified}`, duplicates, importLanguage };
+  const [imported, setImported] = useState<typeof chosen>({ file: null, duplicates: "skip", importLanguage: "German" });
+  useUnsaved(chosen, imported);
   const reset = () => { setPreview(null); setResult(null); };
   useEffect(reset, [language]);
   return <Screen language={language} status={status}>
@@ -33,7 +38,7 @@ export default function CsvImport({ api, language }: { api: ParityApi; language:
           <label>{t("duplicates")}<select value={duplicates} onChange={e => setDuplicates(e.target.value as DuplicateHandling)}>{(["skip", "update"] as const).map(v => <option key={v} value={v}>{t(v)}</option>)}</select></label>
           <label>{t("importLanguage")}<input value={importLanguage} onChange={e => setImportLanguage(e.target.value)}/></label>
         </div>
-        <div className="parity-actions"><button disabled={status.busy || !file} onClick={() => { if (file) void status.run(async () => { setResult(await api.importCsv(file, { duplicate_handling: duplicates, default_language: importLanguage })); setPreview(null); }); }}>{t("import")}</button></div>
+        <div className="parity-actions"><button disabled={status.busy || !file} onClick={() => { if (file) void status.run(async () => { setResult(await api.importCsv(file, { duplicate_handling: duplicates, default_language: importLanguage })); setPreview(null); setImported(chosen); }); }}>{t("import")}</button></div>
         </div>
       </>}
       {result && <div role="status">

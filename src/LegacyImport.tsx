@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ImportSummary } from "./domain";
 import { translate, type Language, type MessageKey } from "./i18n";
 import { legacyMessage } from "./validation";
+import { useUnsaved } from "./unsaved";
 
 export interface LegacyImportApi {
   chooseLegacyExport(): Promise<ImportSummary | null>;
@@ -16,6 +17,8 @@ export default function LegacyImport({ api, onImported, language }: { api: Legac
   const [complete, setComplete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  // A loaded preview, with or without consent, is work that leaving would drop.
+  useUnsaved(preview !== null, false);
   async function choose() {
     setBusy(true); setError(""); setComplete(false); setConfirm(false);
     try { setPreview(await api.chooseLegacyExport()); }

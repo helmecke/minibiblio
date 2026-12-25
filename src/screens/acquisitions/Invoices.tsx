@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { amountText, FIRST_RECORD_DATE, formatAmount, parseAmount, type Invoice, type LineInput } from "../../acquisitions";
 import { localDate } from "../../domain";
 import { translate, type MessageKey } from "../../i18n";
+import { useUnsaved } from "../../unsaved";
 import CopyLines, { type LineDraft } from "./CopyLines";
 import InvoiceFiles from "./InvoiceFiles";
 import type { SectionProps } from "./section";
@@ -14,11 +15,14 @@ export default function Invoices(props: SectionProps) {
   const t = (key: MessageKey) => translate(language, key);
   const money = (cents: number) => formatAmount(cents, language);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [initial, setInitial] = useState<Draft | null>(null);
+  useUnsaved(draft, initial);
+  const start = (value: Draft) => { setInitial(value); setDraft(value); };
   const [openId, setOpenId] = useState<string | null>(null);
   const invoice = overview.invoices.find(entry => entry.id === openId);
   const today = localDate(new Date());
-  const create = () => { setOpenId(null); setDraft({ supplier: "", date: today, shipping: "0", note: "", lines: [], held: [] }); };
-  const edit = (entry: Invoice) => setDraft({ id: entry.id, supplier: entry.supplier, date: entry.date, shipping: amountText(entry.shipping, language), note: entry.note, held: entry.lines.map(line => line.itemId),
+  const create = () => { setOpenId(null); start({ supplier: "", date: today, shipping: "0", note: "", lines: [], held: [] }); };
+  const edit = (entry: Invoice) => start({ id: entry.id, supplier: entry.supplier, date: entry.date, shipping: amountText(entry.shipping, language), note: entry.note, held: entry.lines.map(line => line.itemId),
     lines: entry.lines.map(line => ({ key: line.itemId, itemId: line.itemId, label: `${line.catalogId} · ${line.title}`, price: amountText(line.price, language) })) });
   function save(event: FormEvent, current: Draft) {
     event.preventDefault();
