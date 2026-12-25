@@ -155,7 +155,8 @@ function App() {
   }
   useEffect(() => { document.documentElement.lang = language; localStorage.setItem("language", language); }, [language]);
   useEffect(() => { localStorage.setItem("theme", theme); }, [theme]);
-  useEffect(() => { setError(null); setReturned(current => current?.refused ? null : current); }, [screen, mediaView, selected, catalogEditor]);
+  // Messages belong to the view that caused them. The return notice with its Undo stays.
+  useLayoutEffect(() => { setError(null); setNotice(""); setReturned(current => current?.refused ? null : current); }, [screen, mediaView, selected, catalogEditor, people.person]);
   useEffect(() => { setReturnNote(""); }, [screen, selected]);
   // The adapter must keep its identity across language changes: a new one reloads the open screen and drops unsaved edits.
   const parity = window.library?.parity;
@@ -250,19 +251,21 @@ function App() {
       undoButton.current?.focus();
     } catch (e) { setError(errorMessage(e, "loanFailed")); setBusy(false); }
   }
+  /** Somewhere that changes nothing on the next key press, once Undo is gone. */
+  const focusNeutral = () => (itemTitle.current ?? main.current!).focus({ preventScroll: true });
   async function undoReturn(id: string, title: string) {
     setBusy(true); setError(null);
     try {
       await api.undoReturn(id);
       await reloadLoans();
       flushSync(() => { setReturned(current => current?.id === id ? null : current); setNotice(""); });
-      // Somewhere that changes nothing on the next key press.
-      (itemTitle.current ?? main.current!).focus({ preventScroll: true });
+      focusNeutral();
     } catch (e) {
       const message = errorMessage(e, "loanFailed");
       if (message === "errorUndo") {
         setReturned({ id, title, refused: true });
         await reloadLoans();
+        focusNeutral();
       } else setError(message);
     }
     finally { setBusy(false); }

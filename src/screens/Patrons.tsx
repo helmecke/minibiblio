@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Search } from "lucide-react";
 import type { Book, ParityApi } from "../api";
 import { patronStatuses, type Patron, type PatronLoan, type PatronStatus } from "../domain";
@@ -39,6 +39,8 @@ export default function Patrons({ api, language, people, onPeople, books, revisi
   const found = patrons.filter(p => `${p.first_name} ${p.last_name} ${p.email} ${p.membership_id ?? ""}`.toLocaleLowerCase().includes(term));
   const open = (patron: Patron | null) => { status.setError(null); status.setNotice(null); setEdit(patron); setInitial(patron); setOpened(count => count + 1); };
   const person = patrons.find(patron => patron.id === people.person);
+  // "Saved" does not follow to another person or back to the list.
+  useLayoutEffect(() => { status.setError(null); status.setNotice(null); }, [people.person]);
   // A form open above the list is dropped, as on leaving for another screen.
   const show = (id: string) => { setEdit(null); onOpenPerson(id); };
   async function remove(id: string, deleted?: () => void) {

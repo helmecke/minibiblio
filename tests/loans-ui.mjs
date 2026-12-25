@@ -326,6 +326,7 @@ async function returnOnItemPage() {
   await page.getByRole("alert").filter({ hasText: "Die Rückgabe von „Zwischen den Zeilen“ kann nicht mehr rückgängig gemacht werden." }).waitFor();
   assert.deepEqual(snapshot(), refused);
   assert.equal(await undo.count(), 0);
+  await page.locator(".detail-head h1:focus").waitFor();
   await undoItem.waitFor({ state: "hidden" });
   await bridge("parity.savePatron", { ...person, status: "active" });
 
@@ -686,6 +687,20 @@ async function personPage() {
   assert.equal(await row("Überzogen").locator(".due").innerText(), extended);
   assert.equal((await row("Überzogen").locator(".status").innerText()).trim(), "Ausgeliehen");
 
+  // The message stays where it was caused: not on a medium, the list or another person.
+  const extendedNotice = page.getByText("Die Ausleihe wurde verlängert.");
+  await backToPatrons.click();
+  await listSearch.waitFor();
+  assert.equal(await extendedNotice.count(), 0, "back to the list");
+  await openPerson("Pia Prüfer", pia);
+  await personList(current).locator(".book-link", { hasText: "Laufend 01" }).click();
+  await page.getByRole("button", { name: "Ausleihe verlängern" }).click();
+  await extendedNotice.waitFor();
+  await page.getByRole("button", { name: "Zurück zu Pia Prüfer" }).click();
+  await page.getByRole("heading", { name: "Pia Prüfer" }).waitFor();
+  assert.equal(await extendedNotice.count(), 0, "back from a medium");
+  await personList(past).locator("tbody tr").first().waitFor();
+
   // A double click returns one loan.
   const before = await listTitles(current);
   await doubleClick(page.getByRole("button", { name: `Rückgabe: ${before[0]}` }), () => personList(current).locator("tr", { hasText: before[0] }).waitFor({ state: "detached" }));
@@ -732,6 +747,10 @@ async function personPage() {
   await page.getByRole("button", { name: "Speichern" }).click();
   await page.getByText("Gespeichert.").waitFor();
   assert.ok((await page.locator(".person-head").innerText()).includes("4567"));
+  await backToPatrons.click();
+  await listSearch.waitFor();
+  assert.equal(await page.getByText("Gespeichert.").count(), 0, "saved: back to the list");
+  await openPerson("Pia Prüfer", pia);
   await edit.click();
   await page.getByLabel("Telefon").fill("unsaved");
   await press("Control+f");
