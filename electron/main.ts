@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { LibraryDatabase } from "./database";
 import { validateLegacy } from "./legacy";
+import { zoomLevel } from "./zoom";
 import type { Catalog, Patron, Settings, ReportRequest } from "../src/Parity";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "minibiblio", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -79,6 +80,13 @@ else {
     window = new BrowserWindow({
       width: 1440, height: 900, show: true,
       webPreferences: { preload: join(__dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false }
+    });
+    window.setMenu(null);
+    window.webContents.on("before-input-event", (event, input) => {
+      const level = zoomLevel(input, window!.webContents.getZoomLevel());
+      if (level === undefined) return;
+      event.preventDefault();
+      window!.webContents.setZoomLevel(level);
     });
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.on("will-navigate", event => event.preventDefault());

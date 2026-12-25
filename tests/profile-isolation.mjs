@@ -67,6 +67,7 @@ async function launch(testDir) {
       window = this;
       this.webContents = { mainFrame: { url: "minibiblio://app/index.html" }, setWindowOpenHandler() {}, on() {} };
     }
+    setMenu(menu) { assert.equal(menu, null); }
     async loadURL() { started(); }
   }
   const electron = {
