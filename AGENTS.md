@@ -4,7 +4,7 @@ Use English for all development work, including code, identifiers, comments, doc
 
 ## Interface design
 
-- Let screen content use the available workspace width without outer main-content padding or margins. Avoid separate introductory page-heading blocks and demo banners; retain functional section headings, detail titles, and safety notices.
+- Let lists and tables use the available workspace width without outer main-content padding or margins, and limit item pages and forms to a reading width (`.reading`, `.details`). Avoid separate introductory page-heading blocks and demo banners; retain functional section headings, detail titles, and safety notices.
 
 ## Desktop development
 

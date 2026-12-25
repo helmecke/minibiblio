@@ -16,6 +16,7 @@ export default function Reports({ api, language }: { api: ParityApi; language: L
   useLoaded(api, source => source.listPatrons(), setPatrons, status.setError);
   return <Screen language={language} status={status}>
     <section className="parity-panel">
+      <div className="reading">
       <div className="parity-grid">
         <label>{t("reports")}<select value={type} onChange={e => { setType(e.target.value as "patron" | "yearly"); setReport(null); }}><option value="patron">{t("patronHistory")}</option><option value="yearly">{t("yearly")}</option></select></label>
         {type === "patron"
@@ -23,6 +24,7 @@ export default function Reports({ api, language }: { api: ParityApi; language: L
           : <label>{t("year")}<input type="number" min="1" value={year} onChange={e => { setYear(Number(e.target.value)); setReport(null); }}/></label>}
       </div>
       <div className="parity-actions"><button disabled={status.busy || (type === "patron" && !patronId) || (type === "yearly" && year < 1)} onClick={() => void status.run(async () => { setReport(null); setReport(await api.getReport(type === "patron" ? { type: "patron", patronId } : { type: "yearly", year })); })}>{t("show")}</button></div>
+      </div>
       {report?.type === "patron" && <>
         <h2>{report.patron_name}</h2>
         <p>{t("totalLoans")}: {report.total_loans} · {t("activeLoans")}: {report.active_loans}</p>

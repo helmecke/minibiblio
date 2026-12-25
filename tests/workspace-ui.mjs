@@ -144,11 +144,107 @@ async function focusOutline() {
   await setTheme("light");
 }
 
+const rem = 16, form = 46 * rem, item = 52 * rem;
+/** Width of an element, and of the space its container offers it. */
+const widths = locator => locator.first().evaluate(element => {
+  const parent = element.parentElement, style = getComputedStyle(parent);
+  return [element.getBoundingClientRect().width, parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)];
+});
+async function limited(locator, maximum, label) {
+  await locator.first().waitFor();
+  const [width, available] = await widths(locator);
+  assert.ok(width <= maximum + 1, `${label} is ${width}px wide`);
+  assert.ok(width >= Math.min(maximum, available) - 1, `${label} is only ${width}px wide`);
+}
+/** Spans the workspace, but for the padding of the panel it sits in. */
+async function spans(locator, label) {
+  await locator.first().waitFor();
+  const [width, main] = await Promise.all([locator.first().evaluate(element => element.getBoundingClientRect().width), page.locator("#main").evaluate(element => element.clientWidth)]);
+  assert.ok(width >= main - 50, `${label} is ${width}px of ${main}px`);
+}
+/** Nothing is wider than the workspace; tables scroll inside their own frame. */
+async function fits(label) {
+  const outside = await page.locator("#main").evaluate(main => {
+    const right = main.getBoundingClientRect().right;
+    const found = [...main.querySelectorAll("*")].filter(element => !element.closest(".table-wrap, .parity-table, .sr-only") && element.getBoundingClientRect().right > right + 1);
+    return found.map(element => element.outerHTML.slice(0, 80));
+  });
+  assert.deepEqual(outside, [], label);
+}
+
+/** Every item page and form stops at the reading width, every list and table spans the workspace. */
+async function readingWidth() {
+  for (const [width, check] of [
+    [1600, async (locator, maximum, label) => limited(locator, maximum, label)],
+    [620, async (locator, maximum, label) => { await locator.first().waitFor(); await fits(label); }]
+  ]) {
+    const wide = width === 1600;
+    const span = async (locator, label) => wide ? spans(locator, label) : fits(label);
+    await page.setViewportSize({ width, height: 800 });
+    await nav("Katalog");
+    await span(page.locator(".catalog-panel"), "media list");
+    await page.locator(".book-link").first().click();
+    await check(page.locator(".details"), item, "item page");
+    await page.getByRole("button", { name: "Bearbeiten" }).click();
+    await check(page.locator(".parity form"), form, "catalog editor");
+
+    await nav("Personen");
+    await span(page.locator(".parity-table table"), "patron list");
+    await page.locator(".parity-toolbar > button").click();
+    await check(page.locator(".parity form"), form, "patron form");
+    await span(page.locator(".parity-table table"), "patron list above the form");
+
+    await nav("Einstellungen");
+    await check(page.locator(".parity form"), form, "settings");
+
+    await nav("CSV-Import");
+    await check(page.locator(".parity .reading"), form, "CSV file");
+    await page.getByLabel("CSV-Datei").setInputFiles({ name: "fiction.csv", mimeType: "text/csv", buffer: Buffer.from("Titel;Inventarnr.;Autor\nFiktives Buch;W-1;Test\n") });
+    await page.getByRole("button", { name: "Vorschau", exact: true }).click();
+    await span(page.locator(".parity-table table"), "CSV preview");
+    await check(page.locator(".parity .reading").nth(1), form, "CSV options");
+
+    await nav("Berichte");
+    await check(page.locator(".parity .reading"), form, "report options");
+    await page.locator(".parity-grid select").nth(1).selectOption({ index: 1 });
+    await page.getByRole("button", { name: "Anzeigen", exact: true }).click();
+    await span(page.locator(".parity-table table"), "patron report");
+    await page.locator(".parity-grid select").first().selectOption("yearly");
+    await page.getByRole("button", { name: "Anzeigen", exact: true }).click();
+    await span(page.getByRole("heading", { name: "Monatliche Ausleihen" }), "yearly report");
+
+    await nav("Migration");
+    await check(page.locator(".panel .reading"), form, "migration");
+
+    await nav("Erwerbung");
+    const section = name => page.getByRole("group", { name: "Bereiche der Erwerbung" }).getByRole("button", { name, exact: true }).click();
+    const panel = name => page.getByRole("region", { name, exact: true });
+    await section("Budget");
+    await panel("Geldbuchungen").getByRole("button", { name: "Hinzufügen" }).click();
+    await check(panel("Geldbuchungen").locator("form"), form, "money form");
+    await span(panel("Geldbuchungen").locator("table"), "money entries below the form");
+    await section("Rechnungen");
+    await span(panel("Rechnungen").locator("table"), "invoices");
+    await page.getByRole("button", { name: "Neue Rechnung" }).click();
+    await page.getByRole("button", { name: "Neues Medium", exact: false }).click();
+    await check(panel("Neue Rechnung").locator("form"), form, "invoice form");
+    await span(panel("Rechnungen").locator("table"), "invoices below the form");
+    await section("Gespendete Medien");
+    await page.getByRole("button", { name: "Spende erfassen" }).click();
+    await check(panel("Spende erfassen").locator("form"), form, "donation form");
+    await span(panel("Gespendete Medien").locator("table"), "donations below the form");
+    await section("Jahresabschluss");
+    await check(panel("Jahresübersicht").locator(".reading"), form, "yearly summary");
+  }
+  await page.setViewportSize({ width: 1366, height: 688 });
+}
+
 try {
   await open();
   await typefaces();
   await readableActions();
   await paperLook();
   await focusOutline();
-  console.log(`Workspace UI: bundled typefaces, readable actions, paper look and focus outline passed. Disposable profile: ${directory}`);
+  await readingWidth();
+  console.log(`Workspace UI: bundled typefaces, readable actions, paper look, focus outline and reading width passed. Disposable profile: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }

@@ -17,8 +17,10 @@ export default function CsvImport({ api, language }: { api: ParityApi; language:
   useEffect(reset, [language]);
   return <Screen language={language} status={status}>
     <section className="parity-panel">
+      <div className="reading">
       <label>{t("csvFile")}<input disabled={status.busy} type="file" accept=".csv,text/csv" onChange={e => { setFile(e.target.files?.[0] ?? null); reset(); }}/></label>
       <div className="parity-actions"><button disabled={status.busy || !file} onClick={() => { if (file) void status.run(async () => { reset(); setPreview(await api.previewCsv(file)); }); }}>{t("preview")}</button></div>
+      </div>
       {preview && <>
         <p>{t("rows")}: {preview.total_rows} · {t("valid")}: {preview.valid_rows} · {t("warning")}: {preview.warning_rows} · {t("error")}: {preview.error_rows}</p>
         <p>{preview.columns_detected.join(", ")}</p>
@@ -26,11 +28,13 @@ export default function CsvImport({ api, language }: { api: ParityApi; language:
           <thead><tr><th>#</th><th>{t("title")}</th><th>{t("author")}</th><th>{t("status")}</th><th>{t("details")}</th></tr></thead>
           <tbody>{preview.rows.map(row => <tr key={row.row_number}><td>{row.row_number}</td><td>{row.title}</td><td>{row.author}</td><td>{t(row.status)}</td><td>{[...[...row.errors, ...row.warnings].map(value => csvMessage(value, language)), ...(row.duplicate ? [t("duplicateCatalogId")] : [])].join("; ")}</td></tr>)}</tbody>
         </table></div>
+        <div className="reading">
         <div className="parity-grid">
           <label>{t("duplicates")}<select value={duplicates} onChange={e => setDuplicates(e.target.value as DuplicateHandling)}>{(["skip", "update"] as const).map(v => <option key={v} value={v}>{t(v)}</option>)}</select></label>
           <label>{t("importLanguage")}<input value={importLanguage} onChange={e => setImportLanguage(e.target.value)}/></label>
         </div>
         <div className="parity-actions"><button disabled={status.busy || !file} onClick={() => { if (file) void status.run(async () => { setResult(await api.importCsv(file, { duplicate_handling: duplicates, default_language: importLanguage })); setPreview(null); }); }}>{t("import")}</button></div>
+        </div>
       </>}
       {result && <div role="status">
         <h2>{t("importResult")}</h2>

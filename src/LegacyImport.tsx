@@ -28,7 +28,7 @@ export default function LegacyImport({ api, onImported, language }: { api: Legac
     catch { setError(t("importAborted")); }
     finally { setBusy(false); }
   }
-  return <section className="panel" aria-labelledby="migration-title">
+  return <section className="panel" aria-labelledby="migration-title"><div className="reading">
     <h2 id="migration-title">{t("importLibrary")}</h2>
     <p>{t("importFormatNotice")}</p>
     <p>{t("importPrivacyNotice")}</p>
@@ -45,5 +45,5 @@ export default function LegacyImport({ api, onImported, language }: { api: Legac
         <div><button className="primary" disabled={!confirm || busy} onClick={commit}>{t("confirmImport")}</button></div>
       </>}
     </div>}
-  </section>;
+  </div></section>;
 }

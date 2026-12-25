@@ -31,7 +31,7 @@ export default function SettingsScreen({ api, language }: { api: ParityApi; lang
     });
   };
   return <Screen language={language} status={status}>
-    {settings && <form className="parity-panel parity-form" onSubmit={e => save(e, settings)}>
+    {settings && <section className="parity-panel"><form className="parity-form" onSubmit={e => save(e, settings)}>
       <div className="parity-grid">
         <label>{t("format")}<input required value={settings.format} onChange={e => change({ ...settings, format: e.target.value })}/></label>
         {numberFields.map(([field, label, min]) => <label key={field}>{t(label)}<input type="number" min={min} required value={settings[field]} onChange={e => change({ ...settings, [field]: Number(e.target.value) })}/></label>)}
@@ -47,6 +47,6 @@ export default function SettingsScreen({ api, language }: { api: ParityApi; lang
         <button type="button" disabled={status.busy} onClick={backup}>{t("backup")}</button>
         <button type="button" disabled={status.busy} onClick={restore}>{t("restore")}</button>
       </div>
-    </form>}
+    </form></section>}
   </Screen>;
 }
