@@ -276,7 +276,7 @@ async function retirement() {
     assert.equal(await listed(), 0);
     await page.getByRole("checkbox", { name: onlyAvailable }).uncheck();
     await button(page, `Wildes Grün ${back}`).click();
-    assert.equal((await page.locator(".panel-title .status").innerText()).trim(), label);
+    assert.equal((await page.locator(".detail-head .status").innerText()).trim(), label);
     const record = await page.locator(".details").innerText();
     assert.ok(record.includes(before.history[0].patron), "history stays on the record");
     assert.ok(!record.includes(ready) && !record.includes(available));

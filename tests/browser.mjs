@@ -182,7 +182,7 @@ try {
   await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
   await page.getByRole("button", { name: "Rückgabe bestätigen" }).click();
   await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();
-  assert.match(await page.locator(".panel-title").innerText(), /Verfügbar/);
+  assert.match(await page.locator(".detail-head .status").innerText(), /Verfügbar/);
   await page.getByRole("button", { name: "Zurück zu Ausleihen" }).click();
   assert.equal(await onLoan.getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator("tbody tr").count(), 0);

@@ -47,7 +47,7 @@ try {
     assert.equal(await status("Zwischen den Zeilen"), overdue);
     assert.equal(await status("Eine Karte für morgen"), loaned);
     await openItem("Zwischen den Zeilen");
-    assert.equal((await page.locator(".panel-title .status").innerText()).trim(), loaned, "the item status badge is unchanged");
+    assert.equal((await page.locator(".detail-head .status").innerText()).trim(), loaned, "the item status badge is unchanged");
     await page.getByText(`· ${overdue} ·`).waitFor();
     await page.getByText(`${due}: 2026-01-15`).waitFor();
     await page.getByRole("button", { name: new RegExp(back) }).click();

@@ -24,7 +24,6 @@ const ratio = (a, b) => {
 };
 
 const grounds = ["bg", "surface", "sidebar", "hover", "accent-bg"];
-const spines = ["rose", "blue", "green", "sand", "purple", "orange"].map(name => `spine-${name}`);
 /** [minimum, foregrounds, backgrounds] of every combination the interface uses. */
 const pairs = [
   [4.5, ["text", "muted", "accent"], grounds],
@@ -32,7 +31,6 @@ const pairs = [
   [4.5, ["ok"], ["ok-bg"]],
   [4.5, ["loan"], ["loan-bg", "surface", "hover"]],
   [4.5, ["overdue"], ["overdue-bg", "surface", "hover"]],
-  [4.5, ["on-cover"], spines],
   // The focus outline and the borders of controls.
   [3, ["accent"], grounds],
   [3, ["control-border"], ["bg", "surface", "hover"]]

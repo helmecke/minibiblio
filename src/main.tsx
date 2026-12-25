@@ -205,8 +205,53 @@ function App() {
         {notice && <div className="notice" role="status"><Check size={17}/>{notice}<button aria-label={t("dismiss")} onClick={() => setNotice("")}><X size={16}/></button></div>}
         {screen === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={() => { void api.listBooks().then(setBooks); void api.listPatrons().then(setPatrons); }} /> : <p className="unavailable">{t("migrationDesktopOnly")}</p>) : screen !== "catalog" && screen !== "patrons" ? (parityApi ? screen === "reports" ? <Reports api={parityApi} language={language}/> : screen === "acquisitions" ? <Acquisitions library={window.library!} language={language}/> : screen === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language}/> : <p className="unavailable">{t("managementDesktopOnly")}</p>) : screen === "patrons" ? (parityApi ? <Patrons api={parityApi} language={language}/> : <p className="unavailable">{t("patronsDesktopOnly")}</p>) : catalogEditor && parityApi ? <CatalogEditor key={catalogEditor} api={parityApi} language={language} itemId={catalogEditor} retired={books.some(item => item.id === catalogEditor && item.retirement)} onClose={() => setCatalogEditor(null)} onChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
           <button ref={backButton} className="back" onClick={() => setSelected(null)}><ArrowLeft size={16}/> {t("backTo")} {t(onLoan ? "loans" : "catalog")}</button>
-          <div className="detail-head"><div><div className="eyebrow">{t("itemEyebrow")} · {book.catalogId ?? book.id}</div><h1>{book.title}</h1>{book.author && <p className="subtitle">{t("by")} {book.author}</p>}</div><div>{!onLoan && parityApi && <><button className="secondary" onClick={() => setCatalogEditor(book.id)}>{t("edit")}</button> <button className="secondary" onClick={() => void deleteCatalog(book.id)}>{t("remove")}</button> {!book.retirement && <><button className="secondary" disabled={!canRetire(book)} onClick={event => openRetire([book], event.currentTarget)}>{t("retire")}</button> </>}</>}{book.patron && <button className="secondary" disabled={busy} onClick={extend}>{t("extendLoan")}</button>} {!book.retirement && <button ref={actionButton} className="primary" disabled={!book.patron && !!book.status && book.status !== "available"} onClick={beginAction}>{t(book.patron ? "returnItem" : "checkOutItem")} <ArrowRight size={16}/></button>}</div></div>
-          <div className="detail-grid"><div className={`cover large ${book.color}`}><BookOpen size={28}/><strong>{book.title}</strong><span>{book.author}</span></div><div className="detail-body"><div className="panel"><div className="panel-title"><h2>{t("aboutItem")}</h2><Status book={book} language={language}/></div><p>{book.description}</p><div className="facts"><div><span>{t("detailAuthor")}</span><strong>{book.author}</strong></div><div><span>{t("category")}</span><strong>{book.category}</strong></div><div><span>{t("publicationYear")}</span><strong>{book.year}</strong></div><div><span>ISBN</span><strong>{book.isbn}</strong></div>{parityApi && <div><span>{t("origin")}</span><strong>{originText(book, language)}</strong></div>}</div></div>{book.retirement && <div className="panel"><h2>{t("retirement")}</h2><div className="facts"><div><span>{t("retiredOn")}</span><strong>{book.retirement.date}</strong></div><div><span>{t("reason")}</span><strong>{t(reasonKeys[book.retirement.reason])}</strong></div>{book.retirement.note && <div><span>{t("note")}</span><strong>{book.retirement.note}</strong></div>}</div>{book.retirement.locked && <p>{t("lockedNotice")}</p>}<p><button className="secondary" disabled={book.retirement.locked} onClick={() => void undoRetirement(book.id)}>{t("undoRetirement")}</button></p></div>}<div className="panel"><h2>{t("loan")}</h2><p>{book.retirement ? t("itemRetired") : book.patron ? <>{t("onLoanTo")} <strong>{book.patron}</strong>.</> : book.status && book.status !== "available" ? t("itemNotAvailable") : t("readyForCheckout")}</p><h2>{t("history")}</h2>{book.history.length ? book.history.map((loan, index) => <p key={`${loan.checkoutAt}-${index}`}>{loan.patron} · {t(loan.status === "lost" ? "lost" : loan.status === "overdue" ? "overdue" : loan.returnedAt ? "returned" : "onLoan")} · {loan.checkoutAt.slice(0, 10)}{loan.dueDate && ` · ${t("due")}: ${localDate(loan.dueDate)}`}{loan.returnedAt && ` – ${loan.returnedAt.slice(0, 10)}`}</p>) : <p>{t("noHistory")}</p>}</div></div></div>
+          <div className="detail-head">
+            <span className={`spine ${book.color}`} aria-hidden="true"/>
+            <div>
+              <div className="eyebrow">{t("itemEyebrow")} · {book.catalogId ?? book.id}</div>
+              <h1>{book.title}</h1>
+              {book.author && <p className="subtitle">{t("by")} {book.author}</p>}
+              <Status book={book} language={language}/>
+              <div className="detail-actions">
+                {!book.retirement && <button ref={actionButton} className="primary" disabled={!book.patron && !!book.status && book.status !== "available"} onClick={beginAction}>{t(book.patron ? "returnItem" : "checkOutItem")} <ArrowRight size={16}/></button>}
+                {book.patron && <button className="secondary" disabled={busy} onClick={extend}>{t("extendLoan")}</button>}
+                {!onLoan && parityApi && <>
+                  <button className="secondary" onClick={() => setCatalogEditor(book.id)}>{t("edit")}</button>
+                  {!book.retirement && <button className="secondary" disabled={!canRetire(book)} onClick={event => openRetire([book], event.currentTarget)}>{t("retire")}</button>}
+                  <button className="secondary" onClick={() => void deleteCatalog(book.id)}>{t("remove")}</button>
+                </>}
+              </div>
+            </div>
+          </div>
+          <div className="panel">
+            <h2>{t("aboutItem")}</h2>
+            {book.description && <p>{book.description}</p>}
+            <div className="facts">
+              <div><span>{t("detailAuthor")}</span><strong>{book.author}</strong></div>
+              <div><span>{t("category")}</span><strong>{book.category}</strong></div>
+              <div><span>{t("publicationYear")}</span><strong>{book.year}</strong></div>
+              <div><span>ISBN</span><strong>{book.isbn}</strong></div>
+              {parityApi && <div><span>{t("origin")}</span><strong>{originText(book, language)}</strong></div>}
+            </div>
+          </div>
+          {book.retirement && <div className="panel">
+            <h2>{t("retirement")}</h2>
+            <div className="facts">
+              <div><span>{t("retiredOn")}</span><strong>{book.retirement.date}</strong></div>
+              <div><span>{t("reason")}</span><strong>{t(reasonKeys[book.retirement.reason])}</strong></div>
+              {book.retirement.note && <div><span>{t("note")}</span><strong>{book.retirement.note}</strong></div>}
+            </div>
+            {book.retirement.locked && <p>{t("lockedNotice")}</p>}
+            <p><button className="secondary" disabled={book.retirement.locked} onClick={() => void undoRetirement(book.id)}>{t("undoRetirement")}</button></p>
+          </div>}
+          <div className="panel">
+            <h2>{t("loan")}</h2>
+            <p>{book.retirement ? t("itemRetired") : book.patron ? <>{t("onLoanTo")} <strong>{book.patron}</strong>.</> : book.status && book.status !== "available" ? t("itemNotAvailable") : t("readyForCheckout")}</p>
+            <h2>{t("history")}</h2>
+            <div className="history">
+              {book.history.length ? book.history.map((loan, index) => <p key={`${loan.checkoutAt}-${index}`}>{loan.patron} · {t(loan.status === "lost" ? "lost" : loan.status === "overdue" ? "overdue" : loan.returnedAt ? "returned" : "onLoan")} · {loan.checkoutAt.slice(0, 10)}{loan.dueDate && ` · ${t("due")}: ${localDate(loan.dueDate)}`}{loan.returnedAt && ` – ${loan.returnedAt.slice(0, 10)}`}</p>) : <p>{t("noHistory")}</p>}
+            </div>
+          </div>
         </section> : <section>
           <div className="catalog-panel">
             <div className="catalog-top">

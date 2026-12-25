@@ -275,6 +275,40 @@ async function compactList() {
   assert.ok(!shown.clipped && shown.lines > 1.5, JSON.stringify(shown));
 }
 
+/** Spine, title, status and actions come first; every kind of medium keeps its actions. */
+async function itemPage() {
+  await page.setViewportSize({ width: 1366, height: 688 });
+  await nav("Katalog");
+  const head = page.locator(".detail-head");
+  const actions = async () => (await head.locator(".detail-actions button").allTextContents()).map(text => text.trim());
+  const openItem = async title => { await nav("Katalog"); await page.getByRole("button", { name: `${title} ansehen`, exact: true }).click(); };
+  await openItem("Wildes Grün");
+  assert.deepEqual(await actions(), ["Medium ausleihen", "Bearbeiten", "Aussondern", "Löschen"]);
+  assert.match(await head.locator("h1").evaluate(element => getComputedStyle(element).fontFamily), /^"Source Serif 4 Variable"/);
+  const layout = await page.evaluate(() => {
+    const head = document.querySelector(".detail-head");
+    const parts = [".spine", "h1", ".status", ".detail-actions"].map(selector => head.querySelector(selector));
+    const later = [document.querySelector(".details .facts"), document.querySelector(".details .history")];
+    return {
+      inside: parts.every(part => { const box = part.getBoundingClientRect(); return box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth; }),
+      before: parts.every(part => later.every(other => Boolean(part.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) && part.getBoundingClientRect().bottom <= other.getBoundingClientRect().top)),
+      scrolled: document.querySelector("#main").scrollTop,
+      covers: document.querySelectorAll(".details .cover, .details img").length
+    };
+  });
+  assert.deepEqual(layout, { inside: true, before: true, scrolled: 0, covers: 0 });
+  await openItem("Zwischen den Zeilen");
+  assert.deepEqual(await actions(), ["Rückgabe erfassen", "Ausleihe verlängern", "Bearbeiten", "Aussondern", "Löschen"]);
+  assert.ok(await head.getByRole("button", { name: "Aussondern" }).isDisabled());
+  await openItem("Fiktion Berge");
+  await head.getByRole("button", { name: "Aussondern" }).click();
+  await page.getByLabel("Grund").selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Aussonderung bestätigen" }).click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.deepEqual(await actions(), ["Bearbeiten", "Löschen"]);
+  assert.ok(await page.getByRole("button", { name: "Aussonderung zurücknehmen" }).isVisible());
+}
+
 try {
   await open();
   await typefaces();
@@ -283,5 +317,6 @@ try {
   await focusOutline();
   await readingWidth();
   await compactList();
-  console.log(`Workspace UI: bundled typefaces, readable actions, paper look, focus outline, reading width and compact list passed. Disposable profile: ${directory}`);
+  await itemPage();
+  console.log(`Workspace UI: bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed. Disposable profile: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }
