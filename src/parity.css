@@ -21,6 +21,18 @@
 .parity .parity-actions.plain button:last-child { background: var(--surface); color: var(--text); border-color: var(--button-border); }
 .parity .parity-actions.plain button:last-child:hover:not(:disabled) { background: var(--hover); }
 .parity-toolbar h2 { margin: 0; }
+/* The ISBN and its lookup share a row; what came of it and offered values stand below their field. */
+.isbn-row { display: flex; align-items: end; gap: 8px; }
+.isbn-row label { flex: 1; min-width: 0; }
+.parity .isbn-row button { white-space: nowrap; }
+.parity .lookup-status p, .parity .offer, .parity .cover-previews p { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.offer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; overflow-wrap: anywhere; }
+.parity .offer button { font-size: 12px; padding: 3px 8px; }
+.cover-previews { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; }
+.cover-previews:not(:empty) { margin-bottom: 14px; }
+.cover-previews > div { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 14rem; }
+.cover-previews .cover { position: relative; min-width: 6px; min-height: 32px; }
+.cover-previews .cover.shown img { max-width: 120px; max-height: 180px; }
 .parity-toolbar label { width: min(22rem, 100%); }
 /* The patron search is the catalog search field, not a labelled form field. */
 .parity label.search { display: flex; width: 290px; max-width: 100%; font-weight: 400; }

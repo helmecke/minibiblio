@@ -1,0 +1,202 @@
+import { _electron as electron } from "playwright";
+import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import assert from "node:assert/strict";
+
+// The lookup and the cover in the catalog form, with fictional data and recorded answers. Requires a current build.
+const directory = await mkdtemp(join(tmpdir(), "minibiblio-test-"));
+const fixtures = "tests/fixtures/lookup";
+// The same answers, with those for one edition held back long enough to type or leave meanwhile.
+const recordings = await mkdtemp(join(tmpdir(), "minibiblio-test-answers-"));
+await cp(fixtures, recordings, { recursive: true });
+const slow = "9780141439518";
+const index = JSON.parse(await readFile(join(recordings, "index.json"), "utf8"));
+for (const [address, answer] of Object.entries(index)) if (address.includes(slow)) answer.delay = 1500;
+await writeFile(join(recordings, "index.json"), JSON.stringify(index));
+
+const app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: directory, MINIBIBLIO_TEST_LOOKUP: recordings } });
+try {
+  const page = await app.firstWindow();
+  await page.locator("tbody tr").first().waitFor();
+  const nav = name => page.locator(".sidebar nav").getByRole("button", { name, exact: true }).click();
+  const button = name => page.getByRole("button", { name, exact: true }).click();
+  const field = name => page.locator(".parity-form").getByLabel(name, { exact: true });
+  const value = name => field(name).inputValue();
+  const messages = page.locator(".lookup-status p");
+  const offers = page.locator(".offer span");
+  const preview = name => page.locator(".cover-previews").getByRole("img", { name, exact: true });
+  const lookUp = () => button("Angaben suchen");
+  const finished = () => page.waitForFunction(() => !document.querySelector(".isbn-row button").disabled);
+  const add = async () => { await nav("Katalog"); await page.locator(".catalog-top .primary").click(); await field("ISBN").waitFor(); };
+  const record = title => page.evaluate(async wanted => (await window.library.parity.listCatalog()).find(entry => entry.title === wanted), title);
+  const requests = async () => {
+    try { return (await readFile(join(directory, "lookup-requests.log"), "utf8")).trim().split("\n").length; }
+    catch (error) { if (error.code === "ENOENT") return 0; throw error; }
+  };
+  const save = async () => { await button("Speichern"); await page.locator(".parity-form").waitFor({ state: "hidden" }); };
+
+  // An ISBN alone is saved as typed, and a wrong one is named without a request.
+  await add();
+  await field("ISBN").fill("978-3-551-55167-3");
+  await lookUp();
+  await messages.getByText("Die ISBN ist nicht gültig.").waitFor();
+  await field("Titel").fill("Fiktion ohne Suche");
+  await save();
+  assert.equal((await record("Fiktion ohne Suche")).isbn, "978-3-551-55167-3");
+  assert.equal(await requests(), 0, "no request");
+
+  // A new medium is filled, also in place of the preset language, and saved with its cover.
+  await add();
+  await field("ISBN").fill("978-3-551-55167-2");
+  await lookUp();
+  await messages.getByText("Angaben gefunden.").waitFor();
+  assert.deepEqual([await value("Titel"), await value("Autor/in"), await value("Verlag"), await value("Jahr"), await value("Sprache")],
+    ["Harry Potter und der Stein der Weisen", "J. K. Rowling", "Carlsen", "1998", "German"]);
+  assert.deepEqual([await value("Kategorie"), await value("Standort"), await value("Beschreibung"), await offers.count()], ["", "", "", 0]);
+  await preview("Cover").waitFor();
+  assert.match(await preview("Cover").getAttribute("src"), /^data:image\/jpeg;base64,/);
+  await save();
+  assert.equal((await record("Harry Potter und der Stein der Weisen")).cover.source, "openlibrary");
+
+  // An existing medium keeps what was entered, is offered the rest, and keeps its own picture.
+  await page.getByRole("button", { name: "Harry Potter und der Stein der Weisen ansehen", exact: true }).click();
+  await button("Bearbeiten");
+  await field("Autor/in").fill("Rowling");
+  await field("Verlag").fill("");
+  await page.getByLabel("Bilddatei als Cover").setInputFiles({ name: "fiktion.jpg", mimeType: "image/jpeg", buffer: await readFile(join(fixtures, "dnb-cover.jpg")) });
+  await preview("Cover").waitFor();
+  await save();
+  const own = (await record("Harry Potter und der Stein der Weisen")).cover;
+  assert.equal(own.source, "file");
+  await button("Bearbeiten");
+  await lookUp();
+  await preview("Gefundenes Cover").waitFor();
+  assert.deepEqual([await value("Autor/in"), await value("Verlag")], ["Rowling", "Carlsen"]);
+  assert.deepEqual(await offers.allTextContents(), ["Gefunden: J. K. Rowling"]);
+  await button("Autor/in übernehmen: J. K. Rowling");
+  assert.deepEqual([await value("Autor/in"), await offers.count()], ["J. K. Rowling", 0]);
+  await save();
+  assert.deepEqual((await record("Harry Potter und der Stein der Weisen")).cover, own, "the own picture stays");
+  await button("Bearbeiten");
+  await lookUp();
+  await button("Cover übernehmen");
+  assert.equal(await preview("Gefundenes Cover").count(), 0);
+  await save();
+  assert.equal((await record("Harry Potter und der Stein der Weisen")).cover.source, "openlibrary");
+
+  // Removal takes effect on saving only.
+  await button("Bearbeiten");
+  await button("Cover entfernen");
+  assert.equal(await preview("Cover").count(), 0);
+  await button("Abbrechen");
+  assert.ok((await record("Harry Potter und der Stein der Weisen")).cover, "cancelled");
+  await button("Bearbeiten");
+  await button("Cover entfernen");
+  await save();
+  assert.equal((await record("Harry Potter und der Stein der Weisen")).cover, undefined);
+  await page.locator(".detail-head .spine").waitFor();
+
+  // A file that is no picture leaves the previous cover.
+  await add();
+  await field("Titel").fill("Fiktives Spiel");
+  const choose = buffer => page.getByLabel("Bilddatei als Cover").setInputFiles({ name: "datei.jpg", mimeType: "image/jpeg", buffer });
+  await choose(await readFile(join(fixtures, "cover.jpg")));
+  await preview("Cover").waitFor();
+  const before = await preview("Cover").getAttribute("src");
+  await choose(Buffer.from("no picture"));
+  await page.getByRole("alert").getByText("Dieses Bild kann nicht verwendet werden.", { exact: false }).waitFor();
+  assert.equal(await preview("Cover").getAttribute("src"), before);
+  await save();
+  assert.equal((await record("Fiktives Spiel")).cover.source, "file");
+
+  // The German National Library: its picture is shown, only the reference is saved.
+  await add();
+  await field("ISBN").fill("9783423282383");
+  await lookUp();
+  await page.locator(".cover-previews .cover.shown").waitFor();
+  assert.equal(await preview("Cover").getAttribute("src"), "minibiblio://app/cover/dnb/9783423282383");
+  await page.getByText("Es wird nicht gespeichert", { exact: false }).waitFor();
+  await save();
+  assert.equal((await record("Die Erfindung des Countdowns")).cover.source, "dnb");
+
+  // Several titles, nothing found, no connection.
+  await add();
+  await field("ISBN").fill("9783150000014");
+  await lookUp();
+  await messages.getByText("Unter dieser ISBN sind mehrere Titel verzeichnet.", { exact: false }).waitFor();
+  await field("ISBN").fill("9783000002007");
+  assert.equal(await messages.count(), 0, "another ISBN drops the messages");
+  await field("Titel").fill("Fiktiv eingetippt");
+  await lookUp();
+  await messages.getByText("Zu dieser ISBN wurde nichts gefunden.").waitFor();
+  assert.deepEqual([await value("Titel"), await messages.count()], ["Fiktiv eingetippt", 1]);
+  await field("ISBN").fill("9783000002014");
+  await lookUp();
+  await messages.getByText("Die Kataloge sind nicht erreichbar.", { exact: false }).waitFor();
+  assert.deepEqual([await value("Titel"), await messages.count()], ["Fiktiv eingetippt", 1]);
+  await save();
+  assert.ok(await record("Fiktiv eingetippt"), "saved without a connection");
+
+  // Typing during a lookup stays, and the found value is offered.
+  await add();
+  await field("ISBN").fill(slow);
+  await lookUp();
+  await messages.getByText("Suche läuft…").waitFor();
+  await field("Titel").fill("Mein Titel");
+  await finished();
+  assert.deepEqual([await value("Titel"), await value("Autor/in"), await value("Sprache")], ["Mein Titel", "Jane Austen", "English"]);
+  assert.deepEqual(await offers.allTextContents(), ["Gefunden: Pride and Prejudice"]);
+  await button("Abbrechen");
+
+  // A result for a changed ISBN, or for a closed form, is ignored.
+  const wait = () => page.waitForTimeout(2500);
+  await add();
+  await field("ISBN").fill(slow);
+  await lookUp();
+  await field("ISBN").fill("9783000002007");
+  // Ready again at once, well before the answer arrives.
+  await page.waitForFunction(() => !document.querySelector(".isbn-row button").disabled, undefined, { timeout: 500 });
+  await wait();
+  assert.deepEqual([await value("Titel"), await value("Autor/in"), await messages.count()], ["", "", 0]);
+  await field("ISBN").fill(slow);
+  await lookUp();
+  await button("Abbrechen");
+  await add();
+  await wait();
+  assert.deepEqual([await value("Titel"), await value("ISBN"), await messages.count()], ["", "", 0]);
+  await button("Abbrechen");
+
+  // What a lookup filled is unsaved input: cancelling leaves the library alone, the search shortcut asks first.
+  const count = () => page.evaluate(async () => (await window.library.parity.listCatalog()).length);
+  const media = await count();
+  await nav("Katalog");
+  await page.getByRole("button", { name: "Fiktion ohne Suche ansehen", exact: true }).click();
+  await button("Bearbeiten");
+  await field("ISBN").fill("9783551551672");
+  await field("ISBN").fill("978-3-551-55167-3");
+  await page.keyboard.press("Control+f");
+  await page.locator(".search input").waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0, "unchanged, so no question");
+  await add();
+  await field("ISBN").fill("9783551551672");
+  await lookUp();
+  await preview("Cover").waitFor();
+  await page.keyboard.press("Control+f");
+  await page.getByRole("dialog").waitFor();
+  await button("Weiter bearbeiten");
+  assert.equal(await value("Titel"), "Harry Potter und der Stein der Weisen");
+  await button("Abbrechen");
+  assert.equal(await count(), media, "cancelling stores nothing");
+
+  // In English.
+  await button("English");
+  await page.locator(".catalog-top .primary").click();
+  await page.getByLabel("ISBN", { exact: true }).fill("9783000002007");
+  await button("Look up details");
+  await messages.getByText("Nothing was found for this ISBN.").waitFor();
+  await page.getByLabel("Picture file as cover").waitFor();
+  console.log("ISBN lookup UI passed: filling, offers, own and found covers, removal, messages, typing during a lookup, late results, cancel and the question before discarding.");
+} finally {
+  await app.close();
+}
