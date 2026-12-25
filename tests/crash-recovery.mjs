@@ -50,7 +50,7 @@ async function settings(page) {
   await page.getByLabel("Medien suchen").waitFor();
   await page.getByRole("button", { name: "English", exact: true }).click();
   await page.getByRole("button", { name: /Management/ }).click();
-  await page.locator(".parity").getByRole("button", { name: "Settings", exact: true }).click();
+  await page.locator(".management-overview").getByRole("button", { name: "Settings", exact: true }).click();
 }
 
 // Restore transaction: kill the app after the replacement rows are written but before COMMIT.
@@ -65,11 +65,11 @@ try {
   let page = await restoreApp.firstWindow();
   await page.locator(".parity").getByRole("button", { name: "Create backup" }).click();
   await page.getByText("Backup created.", { exact: true }).waitFor();
-  await page.locator(".parity").getByRole("button", { name: "Catalog", exact: true }).click();
-  await page.locator(".parity").getByRole("button", { name: "Add", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: /Catalog/ }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.locator(".parity").getByLabel("Title", { exact: true }).fill("Only before interrupted restore");
   await page.locator(".parity").getByRole("button", { name: "Save", exact: true }).click();
-  await page.locator(".parity").getByText("Only before interrupted restore", { exact: false }).first().waitFor();
+  await page.getByText("Only before interrupted restore", { exact: false }).first().waitFor();
   await restoreApp.close();
   restoreApp = undefined;
 
