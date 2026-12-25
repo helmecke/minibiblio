@@ -2,13 +2,13 @@
 
 ## Context
 
-Observed on `main` (behaviour, not file layout, since the code is being restructured):
+Observed before this change, with `fix/review-findings` merged:
 
 - Loans have a stored status (`active`, `returned`, `overdue`, `lost`). Checkout writes `active`, return writes `returned`; nothing writes `overdue`. Legacy import preserves it.
 - "Open loan" already means `active` or `overdue` for checkout, return, extension, catalog editing, import validation, and the one-open-loan-per-copy database index.
 - Due dates are stored as timestamps: checkout time plus a number of 24-hour days. Legacy import requires timestamps with an explicit offset. Extension adds days to the previous due date.
 - Item history and patron report show the first ten characters of the stored timestamp, which is the UTC date.
-- Item history already labels a stored `overdue`. The view of media on loan, part of the shared media workspace, only shows the item's status. The patron report shows the raw status code and counts only `active` as active.
+- Item history already labels a stored `overdue`. The view of media on loan, part of the shared media workspace, only shows the item's status, and switching to it does not reload. The patron report already shows localized status labels and counts every open loan as active.
 - Browser mode has its own in-memory loans with no status, and its initial loans have no due date.
 
 See `specs/circulation/spec.md` for the required behaviour.
@@ -45,6 +45,10 @@ Alternative: always add to the existing due date. Rejected by the maintainer: a 
 
 Alternative: always count from today. Rejected: extending early would shorten the loan.
 
+### Switching to the view of media on loan reloads
+
+Loan data is loaded when the media workspace is opened and after actions. Selecting the view of media on loan loads it again, so a date change while the application is open is picked up.
+
 ### The view of media on loan takes the state from the open loan
 
 It shows the overdue label when the item's open loan is overdue. The view of all media and the item status badge stay unchanged; the item's own status remains `borrowed`, since overdue is a property of the loan.
@@ -60,7 +64,6 @@ Cover both rules, the desktop read paths and desktop extension in a headless che
 - [Adding 24-hour days across a daylight saving change can move a near-midnight checkout's due date by one local day] → Accepted; the displayed date and the overdue rule use the same value, so they never disagree.
 - [Checkout and return dates are still shown as UTC dates] → Accepted as out of scope; they do not affect overdue.
 - [Changing the computer's time zone or clock changes the result] → Expected for a local desktop application; nothing is persisted.
-- [Parallel restructuring moves the read paths] → Rebase on the then-current `main` before applying and re-locate them by behaviour.
 
 ## Migration Plan
 
