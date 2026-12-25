@@ -112,7 +112,7 @@ function App() {
   function showMedia(next: MediaView) {
     if (next !== mediaView) setSelection(new Set());
     setMediaView(next);
-    if (next !== "all") void api.listBooks().then(setBooks).catch(() => setError("loadFailed"));
+    void api.listBooks().then(setBooks).catch(() => setError("loadFailed"));
   }
   function closeDialog() { setAction(null); setError(null); }
   async function save() {
@@ -249,7 +249,7 @@ function App() {
             <p>{book.retirement ? t("itemRetired") : book.patron ? <>{t("onLoanTo")} <strong>{book.patron}</strong>.</> : book.status && book.status !== "available" ? t("itemNotAvailable") : t("readyForCheckout")}</p>
             <h2>{t("history")}</h2>
             <div className="history">
-              {book.history.length ? book.history.map((loan, index) => <p key={`${loan.checkoutAt}-${index}`}>{loan.patron} · {t(loan.status === "lost" ? "lost" : loan.status === "overdue" ? "overdue" : loan.returnedAt ? "returned" : "onLoan")} · {loan.checkoutAt.slice(0, 10)}{loan.dueDate && ` · ${t("due")}: ${localDate(loan.dueDate)}`}{loan.returnedAt && ` – ${loan.returnedAt.slice(0, 10)}`}</p>) : <p>{t("noHistory")}</p>}
+              {book.history.length ? book.history.map((loan, index) => <p key={`${loan.checkoutAt}-${index}`}>{loan.patron} · {loan.status === "overdue" ? <span className="overdue-mark">{t("overdue")}</span> : t(loan.status === "lost" ? "lost" : loan.returnedAt ? "returned" : "onLoan")} · {loan.checkoutAt.slice(0, 10)}{loan.dueDate && ` · ${t("due")}: ${localDate(loan.dueDate)}`}{loan.returnedAt && ` – ${loan.returnedAt.slice(0, 10)}`}</p>) : <p>{t("noHistory")}</p>}
             </div>
           </div>
         </section> : <section>
@@ -280,7 +280,7 @@ function App() {
               <button className="secondary" disabled={!chosen.length} onClick={event => openRetire(chosen, event.currentTarget)}>{t("retire")}</button>
               <button className="secondary" disabled={!chosen.length} onClick={() => setSelection(new Set())}>{t("clearSelection")}</button>
             </div>}
-            <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t(onLoan ? "borrowerColumn" : "itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} disabled={!canRetire(item)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => {setSelected(item.id); setNotice("");}}><span className={`spine ${item.color}`} aria-hidden="true"/><span><strong style={onLoan ? undefined : { whiteSpace: "pre" }}>{onLoan ? item.title : wrapTitle(item.title)}</strong><small>{[item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language} overdue={onLoan && item.history.some(loan => loan.status === "overdue")}/></td><td className="muted">{onLoan ? item.patron : item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => {setSelected(item.id); setNotice("");}}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("noMatchingItems")}</div>}</div>
+            <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t(onLoan ? "borrowerColumn" : "itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} disabled={!canRetire(item)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => {setSelected(item.id); setNotice("");}}><span className={`spine ${item.color}`} aria-hidden="true"/><span><strong style={onLoan ? undefined : { whiteSpace: "pre" }}>{onLoan ? item.title : wrapTitle(item.title)}</strong><small>{[item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{onLoan ? item.patron : item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => {setSelected(item.id); setNotice("");}}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("noMatchingItems")}</div>}</div>
           </div>
         </section>}
       </main><footer>MiniBiblio <span>{t("footer")}</span></footer>
@@ -316,11 +316,13 @@ function mediaStatus(book: Book): CatalogStatus {
   return book.status ?? (book.patron ? "borrowed" : "available");
 }
 
-function Status({book, language, overdue}: {book: Book; language: Language; overdue?: boolean}) {
+/** The state of a copy; an overdue loan outweighs the stored status. */
+function Status({book, language}: {book: Book; language: Language}) {
   if (book.retirement) return <span className="status retired"><span/> {translate(language, "retired")}</span>;
   const status = mediaStatus(book);
   // A borrowed item reads "On loan" here, while forms call the status value "Borrowed".
-  return <span className={`status ${status !== "available" ? "on-loan" : ""}`}><span/> {translate(language, overdue ? "overdue" : status === "borrowed" ? "onLoan" : status)}</span>;
+  if (book.history.some(loan => loan.status === "overdue")) return <span className="status overdue"><span/> {translate(language, "overdue")}</span>;
+  return <span className={`status ${status !== "available" ? "on-loan" : ""}`}><span/> {translate(language, status === "borrowed" ? "onLoan" : status)}</span>;
 }
 
 createRoot(document.getElementById("root")!).render(<App/>);
