@@ -88,33 +88,35 @@ profile, manual).
 
 ### Upgrade and rollback
 
-This version uses schema version 4, which only adds tables. At first start it
-copies the version 3 library to `MiniBiblio.sqlite.before-v4.bak` beside it and
-then upgrades. If that file already exists and no longer matches the library, a
-second copy named `.before-v4-<id>.bak` is written; no copy is overwritten.
+This version uses schema version 5, which only adds a table for covers to
+version 4, the version of application version 0.4.0. At first start it copies the
+version 4 library to `MiniBiblio.sqlite.before-v5.bak` beside it and then
+upgrades. If that file already exists and no longer matches the library, a second
+copy named `.before-v5-<id>.bak` is written; no copy is overwritten. A library
+of version 3 is upgraded in two steps and also gets `.before-v4.bak`, named by
+the same rules.
 
-This upgrade ships with application version 0.4.0. Builds without it, among them
-0.3.0 builds from before acquisitions, cannot open a version 4 library or restore
-a version 4 backup.
-To go back:
+Application version 0.4.0 and earlier builds cannot open a version 5 library or
+restore a version 5 backup. To go back:
 
 1. Quit the application.
 2. Keep a copy of the current `MiniBiblio.sqlite` elsewhere.
 3. Find the copy written by the most recent upgrade. Among
-   `MiniBiblio.sqlite.before-v4.bak` and any
-   `MiniBiblio.sqlite.before-v4-<id>.bak`, it is the one with the newest
+   `MiniBiblio.sqlite.before-v5.bak` and any
+   `MiniBiblio.sqlite.before-v5-<id>.bak`, it is the one with the newest
    "Date modified". After an earlier rollback and a second upgrade it has
-   `<id>` in its name, and `.before-v4.bak` is the older state. The exception:
-   if you restored `.before-v4.bak` and upgraded again without entering
-   anything, that upgrade reused it and wrote no new copy.
+   `<id>` in its name, and `.before-v5.bak` is the older state. The exception:
+   if you restored `.before-v5.bak` and upgraded again without entering
+   anything, that upgrade reused it and wrote no new copy. To go back to a build
+   from before acquisitions, such as 0.3.0, take the `.before-v4` copy instead.
 4. Install the earlier version and put a copy of that file in place of
    `MiniBiblio.sqlite`.
 
-Everything entered after that upgrade is lost. This version restores version 3
-and 4 backups; a version 3
-backup leaves the acquisitions records empty. A legacy import removes all
-acquisitions records, invoice files, retirements and closed years, after its
-safety copy.
+Everything entered after that upgrade is lost. This version restores version 3,
+4 and 5 backups. A version 4 backup leaves every medium without a cover, and a
+version 3 backup also leaves the acquisitions records empty. A legacy import
+removes all acquisitions records, invoice files, retirements, closed years and
+covers, after its safety copy.
 
 ### Attached files
 
@@ -301,7 +303,7 @@ Get-FileHash $paths -Algorithm SHA256
 Install that signed package as a standard user, then also run
 `Get-AuthenticodeSignature` on the installed app and its `Uninstall MiniBiblio.exe`.
 Verify the expected publisher and `Valid` status.
-Then run the backup/restore, v3→v4 upgrade and rollback checks against disposable
+Then run the backup/restore, v4→v5 upgrade and rollback checks against disposable
 data with egress still disabled. Preserve signature status, publisher and SHA-256
 output with the test record. This repository has no trusted signer configured,
 so no signed artifact or signature claim is included here.

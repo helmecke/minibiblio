@@ -31,8 +31,8 @@ const person = { first_name: "Fictional", last_name: "Patron", email: "", phone:
 
 const version3Tables = ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
 const acquisitionTables = ["acq_invoices", "acq_invoice_items", "acq_donations", "acq_money", "acq_retirements", "acq_files", "acq_closed_years"];
-/** Removes what version 4 added, to simulate an earlier library. */
-const dropAll = ["acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`).join("; ");
+/** Removes what versions 4 and 5 added, to simulate a version 3 library. */
+const dropAll = ["item_covers", "acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`).join("; ");
 const rows = (path, tables) => sql(path, db => Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all()])));
 const version = path => sql(path, db => db.prepare("PRAGMA user_version").get().user_version);
 const safetyCopies = async path => (await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-v4`)).sort();
@@ -46,14 +46,14 @@ async function version3Library() {
   opened.library.checkout(opened.library.listCatalog()[0].id, opened.library.listPatrons()[0].id);
   opened.close();
   sql(path, db => db.exec(`${dropAll}; PRAGMA user_version=3`));
-  await rm(`${path}.before-v4.bak`);
+  for (const step of [4, 5]) await rm(`${path}.before-v${step}.bak`);
   return path;
 }
 
 test("a version 3 library upgrades with a safety copy and unchanged rows", async () => {
   const path = await version3Library(), before = rows(path, version3Tables);
   openLibrary(path).close();
-  assert.equal(version(path), 4);
+  assert.equal(version(path), 5);
   assert.deepEqual(rows(path, version3Tables), before);
   for (const table of Object.values(rows(path, acquisitionTables))) assert.deepEqual(table, []);
   assert.deepEqual(await safetyCopies(path), [`${basename(path)}.before-v4.bak`]);
@@ -69,7 +69,7 @@ test("an interrupted version 4 upgrade leaves version 3 and the retry completes 
   assert.deepEqual(sql(path, db => db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'acq%'").all()), []);
   const copy = await readFile(`${path}.before-v4.bak`);
   openLibrary(path).close();
-  assert.equal(version(path), 4);
+  assert.equal(version(path), 5);
   assert.deepEqual(rows(path, version3Tables), before);
   assert.deepEqual(await safetyCopies(path), [`${basename(path)}.before-v4.bak`]);
   assert.deepEqual(await readFile(`${path}.before-v4.bak`), copy);
@@ -83,7 +83,7 @@ test("upgrading again after a rollback keeps the first safety copy and writes a 
   sql(path, db => db.exec("UPDATE parity_catalog_items SET title='Changed after the rollback'"));
   const changed = rows(path, version3Tables);
   openLibrary(path).close();
-  assert.equal(version(path), 4);
+  assert.equal(version(path), 5);
   assert.deepEqual(await readFile(`${path}.before-v4.bak`), first);
   const copies = await safetyCopies(path);
   assert.equal(copies.length, 2);
@@ -96,7 +96,7 @@ test("a partly written version 4 safety copy is kept and a new one is taken", as
   const path = await version3Library();
   await writeFile(`${path}.before-v4.bak`, "partly written");
   openLibrary(path).close();
-  assert.equal(version(path), 4);
+  assert.equal(version(path), 5);
   assert.equal(await readFile(`${path}.before-v4.bak`, "utf8"), "partly written");
   assert.equal((await safetyCopies(path)).length, 2);
 });
@@ -150,7 +150,7 @@ test("a version 3 backup restores into a library without acquisitions data", () 
     backups.restoreFrom(backup);
     for (const [name, table] of Object.entries(rows(path, acquisitionTables))) assert.deepEqual(table, [], name);
     assert.equal(library.listCatalog().length, 2);
-    assert.equal(version(path), 4);
+    assert.equal(version(path), 5);
   } finally { close(); }
 });
 
@@ -159,7 +159,7 @@ test("damaged and unsupported backups are rejected before anything changes", asy
   try {
     const before = rows(path, [...version3Tables, ...acquisitionTables]);
     const damages = {
-      version: "PRAGMA user_version=5",
+      version: "PRAGMA user_version=6",
       "old version": "PRAGMA user_version=2",
       table: "DROP TABLE acq_money",
       column: "ALTER TABLE acq_donations ADD COLUMN extra TEXT",

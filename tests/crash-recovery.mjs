@@ -165,13 +165,13 @@ try {
     const page = await retry.firstWindow();
     await page.getByLabel("Medien suchen").waitFor();
     const upgraded = new DatabaseSync(migrationDbPath, { readOnly: true });
-    assert.equal(upgraded.prepare("PRAGMA user_version").get().user_version, 4);
+    assert.equal(upgraded.prepare("PRAGMA user_version").get().user_version, 5);
     assert.ok(upgraded.prepare("PRAGMA table_info(parity_catalog_items)").all().some(column => column.name === "condition_notes"));
     upgraded.close();
     const afterMigration = snapshot(migrationDbPath).parity_catalog_items.map(({ condition_notes, ...row }) => row);
     assert.deepEqual(afterMigration, beforeMigration.parity_catalog_items, "successful migration retry must preserve exact catalog rows and loan links");
     checkHealthy(migrationDbPath);
-    console.log("Schema retry: v2 → v4 completed; exact old catalog, patron, loan and settings data preserved with valid references.");
+    console.log("Schema retry: v2 → v5 completed; exact old catalog, patron, loan and settings data preserved with valid references.");
   } finally { await retry.close(); }
 } finally {
   if (migrationWorker) await killTree(migrationWorker).catch(() => {});
