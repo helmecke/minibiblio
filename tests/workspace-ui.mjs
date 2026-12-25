@@ -69,9 +69,86 @@ async function readableActions() {
   await setTheme("light");
 }
 
+const nav = name => page.locator(".sidebar nav").getByRole("button", { name }).click();
+const computed = (selector, property) => page.locator(selector).first().evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
+const paper = {
+  light: { page: "rgb(247, 245, 240)", panel: "rgb(255, 255, 255)", text: "rgb(29, 28, 25)", accent: "rgb(42, 74, 124)" },
+  dark: { page: "rgb(22, 21, 18)", panel: "rgb(31, 30, 26)", text: "rgb(236, 233, 225)", accent: "rgb(157, 185, 232)" }
+};
+async function corners(selectors) {
+  for (const selector of selectors) {
+    const radius = parseFloat(await computed(selector, "border-top-left-radius"));
+    assert.ok(radius <= 4, `${selector} has ${radius}px corners`);
+  }
+}
+
+/** Off-white page, white panels, ink, one accent, serif titles and thin rules, and the dark counterpart. */
+async function paperLook() {
+  for (const theme of themes) {
+    await setTheme(theme);
+    const expected = paper[theme];
+    await nav("Katalog");
+    assert.equal(await computed(".app", "background-color"), expected.page);
+    assert.equal(await computed(".app", "color"), expected.text);
+    assert.equal(await computed(".catalog-panel", "background-color"), expected.panel);
+    assert.equal(await computed(".catalog-top .primary", "background-color"), expected.accent);
+    assert.equal(await computed(".sidebar .nav.active", "color"), expected.accent);
+    for (const selector of [".catalog-top h2", ".book-link strong"]) assert.match(await computed(selector, "font-family"), /^"Source Serif 4 Variable"/, selector);
+    for (const selector of ["body", "td", ".sidebar .nav", ".catalog-top .primary"]) assert.match(await computed(selector, "font-family"), /^"Public Sans Variable"/, selector);
+    assert.equal(await computed("tbody td", "border-top-width"), "1px");
+    assert.equal(await computed(".catalog-panel", "border-bottom-width"), "1px");
+    assert.equal(await computed(".sidebar", "border-right-width"), "1px");
+    await corners([".catalog-top .primary", ".search", ".sidebar .nav", ".status"]);
+
+    await page.locator(".book-link").first().click();
+    assert.match(await computed(".detail-head h1", "font-family"), /^"Source Serif 4 Variable"/);
+    assert.equal(await computed(".panel", "background-color"), expected.panel);
+    assert.equal(await computed(".panel", "border-bottom-width"), "1px");
+    await page.locator(".detail-head .primary").click();
+    await page.getByRole("dialog").waitFor();
+    assert.equal(await computed(".dialog", "background-color"), expected.panel);
+    assert.equal(await computed(".dialog", "color"), expected.text);
+    assert.match(await computed(".dialog h2", "font-family"), /^"Source Serif 4 Variable"/);
+    assert.notEqual(await computed(".dialog", "box-shadow"), "none", "dialogs float");
+    await corners([".dialog", ".dialog select", ".dialog textarea", ".dialog .secondary"]);
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+
+    await nav("Personen");
+    await page.locator(".parity-panel").waitFor();
+    assert.equal(await computed(".parity-panel", "background-color"), expected.panel);
+    assert.equal(await computed(".parity-panel", "box-shadow"), "none", "only floating layers have a shadow");
+    await corners([".parity-toolbar > button", ".parity-toolbar input"]);
+  }
+  await setTheme("light");
+}
+
+/** Keyboard focus is outlined on every kind of control, in both themes. */
+async function focusOutline() {
+  for (const theme of themes) {
+    await setTheme(theme);
+    await nav("Personen");
+    await page.locator(".parity-toolbar > button").click();
+    for (const selector of [".sidebar .nav.active", ".parity-toolbar > button", ".parity-form input", ".parity-form select"]) {
+      const control = page.locator(selector).first();
+      // Leaving and returning by keyboard makes the browser treat the focus as keyboard focus.
+      await control.focus();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
+      assert.ok(await control.evaluate(element => element === document.activeElement), selector);
+      assert.equal(await computed(selector, "outline-width"), "3px", `${theme}: ${selector}`);
+      assert.equal(await computed(selector, "outline-style"), "solid", `${theme}: ${selector}`);
+      assert.equal(await computed(selector, "outline-color"), paper[theme].accent, `${theme}: ${selector}`);
+    }
+  }
+  await setTheme("light");
+}
+
 try {
   await open();
   await typefaces();
   await readableActions();
-  console.log(`Workspace UI: bundled typefaces and readable actions passed. Disposable profile: ${directory}`);
+  await paperLook();
+  await focusOutline();
+  console.log(`Workspace UI: bundled typefaces, readable actions, paper look and focus outline passed. Disposable profile: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }
