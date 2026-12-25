@@ -114,6 +114,13 @@ try {
     await button("Bearbeiten");
     await page.locator(".parity form").waitFor();
     await pages("07-catalog-editor");
+    // A lookup on a medium with a cover and entries of its own: offers beside the fields, and a found cover.
+    await page.getByLabel("ISBN", { exact: true }).fill("9783551551672");
+    await button("Angaben suchen");
+    // Pictures load when they come into view.
+    await page.locator(".cover-previews button").last().scrollIntoViewIfNeeded();
+    await page.locator(".cover-previews .cover.shown").nth(1).waitFor();
+    await pages("07b-catalog-lookup");
 
     await open("Zwischen den Zeilen");
     await shot("08-item-overdue");
@@ -151,6 +158,13 @@ try {
     await button("Neue Rechnung");
     await page.getByRole("button", { name: "Neues Medium", exact: false }).click();
     await pages("15-acquisitions-invoice-form");
+    const copy = page.getByRole("group", { name: "Medium 1" });
+    await copy.getByLabel("Titel", { exact: true }).fill("Eigener Titel");
+    await copy.getByLabel("ISBN", { exact: true }).fill("9783551551672");
+    await copy.getByRole("button", { name: "Angaben suchen" }).click();
+    await copy.locator(".cover-previews button").scrollIntoViewIfNeeded();
+    await copy.locator(".cover.shown").waitFor();
+    await pages("15b-acquisitions-invoice-lookup");
     await section("Gespendete Medien");
     await pages("16-acquisitions-donations");
     await button("Spende erfassen");

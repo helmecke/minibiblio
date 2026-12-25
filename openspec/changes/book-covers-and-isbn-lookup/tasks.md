@@ -30,7 +30,7 @@
 
 - [x] 5.1 Add decoding, turning, reducing, and re-encoding of pictures in the renderer; verify in an Electron test with a rotated JPEG containing a location, a PNG, a WebP, a file over 20 MB, and a file that is no picture
 - [x] 5.2 Add `LookupField` with status, messages, and offers to `CatalogEditor`, together with choosing and removing a cover, in both languages; verify with a new `tests/isbn-lookup-ui.mjs` covering filling, offers, typing during a lookup, late results, nothing found, no connection, cancel, and the question before discarding
-- [ ] 5.3 Add the lookup, publisher, year, and cover to new copies in `CopyLines`; verify in `tests/acquisitions-ui.mjs` for an invoice with two new copies and for a donation
+- [x] 5.3 Add the lookup, publisher, year, and cover to new copies in `CopyLines`; verify in `tests/acquisitions-ui.mjs` for an invoice with two new copies and for a donation
 
 ## 6. Documentation and overall check
 

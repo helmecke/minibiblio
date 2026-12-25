@@ -47,7 +47,7 @@ export default function Invoices(props: SectionProps) {
           <label>{t("shipping")}<input inputMode="decimal" value={draft.shipping} onChange={event => setDraft({ ...draft, shipping: event.target.value })}/></label>
           <label>{t("note")}<textarea maxLength={10000} value={draft.note} onChange={event => setDraft({ ...draft, note: event.target.value })}/></label>
         </div>
-        <CopyLines books={books} language={language} lines={draft.lines} held={draft.held} priced onChange={lines => setDraft({ ...draft, lines })}/>
+        <CopyLines books={books} language={language} lines={draft.lines} held={draft.held} priced onChange={update => setDraft(current => current && { ...current, lines: update(current.lines) })}/>
         <p>{t("total")}: <strong>{money(total)}</strong></p>
         <div className="parity-actions"><button type="button" onClick={() => setDraft(null)}>{t("cancel")}</button><button disabled={status.busy}>{t("saveInvoice")}</button></div>
       </form>

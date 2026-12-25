@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 const dir = await mkdtemp(join(tmpdir(), "minibiblio-test-"));
 const screenshots = process.env.MINIBIBLIO_SCREENSHOTS ?? join(dir, "screenshots");
 await mkdir(screenshots, { recursive: true });
-const launch = () => electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: dir } });
+// Recorded answers take the place of the internet.
+const launch = (profile = dir) => electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: profile, MINIBIBLIO_TEST_LOOKUP: "tests/fixtures/lookup" } });
 let app = await launch();
 let page, ui, accept;
 async function connect() {
@@ -228,6 +229,74 @@ async function donations() {
   await button(list.locator("tbody tr", { hasText: "Zwischen den Zeilen" }), "Löschen").click();
   await list.getByText("Fiktive Leserin").waitFor({ state: "hidden" });
   assert.equal((await book("Zwischen den Zeilen")).origin, undefined);
+}
+
+/** New copies are completed by the ISBN lookup, on invoices and donations. Starts from a fresh library. */
+async function lookups() {
+  await app.close();
+  app = await launch(await mkdtemp(join(tmpdir(), "minibiblio-test-")));
+  await connect();
+  await acquisitions();
+  await section("Rechnungen").click();
+  await button(panel("Rechnungen"), "Neue Rechnung").click();
+  const form = panel("Neue Rechnung");
+  const copy = number => form.getByRole("group", { name: `Medium ${number}` });
+  const values = async group => Promise.all(["Titel", "Autor/in", "Verlag", "Jahr", "Sprache"].map(name => field(group, name).inputValue()));
+  const found = ["Harry Potter und der Stein der Weisen", "J. K. Rowling", "Carlsen", "1998", "German"];
+  for (const number of [1, 2]) {
+    await button(form, "Neues Medium").click();
+    await field(copy(number), "Preis inkl. MwSt. (€)").fill(number === 1 ? "9,99" : "5");
+  }
+  await field(copy(1), "ISBN").fill("9783551551672");
+  await button(copy(1), "Angaben suchen").click();
+  await copy(1).getByText("Angaben gefunden.").waitFor();
+  assert.deepEqual(await values(copy(1)), found);
+  assert.deepEqual(await values(copy(2)), ["", "", "", "", "German"], "only the looked-up copy is filled");
+  assert.deepEqual([await field(copy(1), "Preis inkl. MwSt. (€)").inputValue(), await field(copy(2), "Preis inkl. MwSt. (€)").inputValue()], ["9,99", "5"]);
+  await copy(1).getByRole("img", { name: "Cover", exact: true }).waitFor();
+  // A rejected invoice stores nothing and keeps what was found.
+  const count = (await books()).length;
+  await button(form, "Rechnung speichern").click();
+  await ui.getByRole("alert").waitFor();
+  assert.equal((await books()).length, count);
+  assert.deepEqual(await values(copy(1)), found);
+  await copy(1).getByRole("img", { name: "Cover", exact: true }).waitFor();
+  // The second copy is entered by hand, is offered what differs, and loses the found cover again.
+  await field(copy(2), "Titel").fill("Eigener Titel");
+  await field(copy(2), "ISBN").fill("9783423282383");
+  await button(copy(2), "Angaben suchen").click();
+  await copy(2).getByText("Angaben gefunden.").waitFor();
+  assert.equal(await field(copy(2), "Titel").inputValue(), "Eigener Titel");
+  await copy(2).locator(".offer").getByText("Gefunden: Die Erfindung des Countdowns").waitFor();
+  await copy(2).locator(".cover.shown").waitFor();
+  await button(copy(2), "Cover entfernen").click();
+  assert.equal(await copy(2).locator("img").count(), 0);
+  // A removed line drops its running lookup.
+  await button(form, "Neues Medium").click();
+  await field(copy(3), "ISBN").fill("9780141439518");
+  await button(copy(3), "Angaben suchen").click();
+  await button(copy(3), "Entfernen").click();
+  await field(form, "Lieferant").fill("Fiktive Buchhandlung");
+  await button(form, "Rechnung speichern").click();
+  await panel(`Rechnung: Fiktive Buchhandlung · ${await today()}`).waitFor();
+  assert.equal((await books()).length, count + 2);
+  const bought = await book(found[0]);
+  assert.deepEqual([bought.author, bought.publisher, bought.year, bought.language, bought.isbn, bought.cover?.source], [...found.slice(1), "9783551551672", "openlibrary"]);
+  const second = await book("Eigener Titel");
+  assert.deepEqual([second.publisher, second.cover], ["dtv", undefined]);
+
+  await section("Gespendete Medien").click();
+  await button(panel("Gespendete Medien"), "Spende erfassen").click();
+  const gift = panel("Spende erfassen");
+  await button(gift, "Neues Medium").click();
+  const line = gift.getByRole("group", { name: "Medium 1" });
+  await field(line, "ISBN").fill("9783423282383");
+  await button(line, "Angaben suchen").click();
+  await line.locator(".cover.shown").waitFor();
+  await button(gift, "Speichern").click();
+  await gift.waitFor({ state: "hidden" });
+  const given = await book("Die Erfindung des Countdowns");
+  assert.deepEqual([given.author, given.publisher, given.year, given.language, given.cover?.source, given.origin?.type], ["Daniel Mellem", "dtv", "2020", "German", "dnb", "donation"]);
 }
 
 const views = () => page.getByRole("group", { name: /Medienansicht|Media view/ });
@@ -866,6 +935,7 @@ try {
   await sectionsShown();
   await yearClosing();
   await languages();
+  await lookups();
   console.log("Acquisitions UI passed");
   console.log("Disposable profile:", dir);
   console.log("Screenshots:", screenshots);

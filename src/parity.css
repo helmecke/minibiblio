@@ -30,6 +30,7 @@
 .parity .offer button { font-size: 12px; padding: 3px 8px; }
 .cover-previews { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; }
 .cover-previews:not(:empty) { margin-bottom: 14px; }
+.new-copy .cover-previews:not(:empty) { margin: 14px 0 0; }
 .cover-previews > div { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 14rem; }
 .cover-previews .cover { position: relative; min-width: 6px; min-height: 32px; }
 .cover-previews .cover.shown img { max-width: 120px; max-height: 180px; }
@@ -75,7 +76,10 @@
 
 .copy-line { display: flex; align-items: end; gap: 12px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
 .copy-line > strong { flex: 1; align-self: center; }
-.copy-line > .parity-grid { flex: 1; margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.copy-line > .new-copy { flex: 1; min-width: 0; }
+.new-copy > .parity-grid { margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Room for thirteen digits and the button. */
+.new-copy .isbn-field { grid-column: span 2; }
 .parity ul.copy-results { list-style: none; padding: 0; margin: 8px 0; }
 .copy-results li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0; }
 .parity dl.totals { display: grid; grid-template-columns: max-content max-content; gap: 6px 0; margin: 14px 0 0; }
@@ -87,5 +91,7 @@
   .parity { display: block; }
   .parity-grid { grid-template-columns: 1fr; }
   .copy-line { flex-wrap: wrap; }
-  .copy-line > .parity-grid { flex-basis: 100%; grid-template-columns: 1fr; }
+  .copy-line > .new-copy { flex-basis: 100%; }
+  .new-copy > .parity-grid { grid-template-columns: 1fr; }
+  .new-copy .isbn-field { grid-column: auto; }
 }
