@@ -8,6 +8,7 @@ The application SHALL provide one persistent primary sidebar with Catalog and Pa
 #### Scenario: Navigate between workspaces
 - **WHEN** a staff member selects one of the sidebar entries
 - **THEN** the selected workspace or tool opens and its entry is indicated as active
+- **AND** it is shown from its top
 
 #### Scenario: Switch media views
 - **GIVEN** a staff member is in the shared media workspace

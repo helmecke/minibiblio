@@ -400,6 +400,22 @@ async function patronForm() {
   await ready("opened again");
 }
 
+/** A sidebar entry opens its screen at the top, also the one that is already open. */
+async function sidebarStartsAtTop() {
+  await page.setViewportSize({ width: 1366, height: 688 });
+  const main = page.locator("#main");
+  const scroll = () => main.evaluate(element => { element.scrollTop = element.scrollHeight; return element.scrollTop; });
+  const top = () => main.evaluate(element => element.scrollTop);
+  for (const [from, to] of [["Personen", "Katalog"], ["Katalog", "Katalog"], ["Personen", "Personen"], ["Katalog", "Personen"]]) {
+    await nav(from);
+    await page.locator(from === "Katalog" ? "tbody tr" : ".parity-table tbody tr").nth(8).waitFor();
+    assert.ok(await scroll() > 0, `${from} is long enough to scroll`);
+    await nav(to);
+    await page.locator(to === "Katalog" ? ".catalog-panel" : ".parity-table").waitFor();
+    assert.equal(await top(), 0, `${from} to ${to}: the screen opens at its top`);
+  }
+}
+
 /** The skip link moves the focus without touching the address, so the desktop keeps answering afterwards. */
 async function skipLink() {
   await nav("Katalog");
@@ -706,6 +722,7 @@ try {
   await languageIcon();
   await returnToList();
   await skipLink();
+  await sidebarStartsAtTop();
   await searchShortcut();
   // Last, because it ends with a legacy import that replaces the library.
   await unsavedInput();

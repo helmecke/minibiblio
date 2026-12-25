@@ -91,7 +91,7 @@ The item page drops the cover column: spine, serif title, author, status badge, 
 
 ### Back, start focus, and Ctrl+F stay in the renderer
 
-- Store `#main.scrollTop` when a record is opened from the list and restore it in a layout effect when the list renders again, including after delete or retirement. Set the item page to the top. Sidebar navigation discards the stored value. Keeping the list mounted but hidden was rejected because list and item page share one scroll container.
+- Store `#main.scrollTop` when a record is opened from the list and restore it in a layout effect when the list renders again, including after delete or retirement. Set the item page to the top. Sidebar navigation discards the stored value and shows the chosen screen from its top, also when it is already open. Keeping the list mounted but hidden was rejected because list and item page share one scroll container.
 - Focus the search field once at application start, not on every mount of the list.
 - A window `keydown` listener handles Ctrl+F (also Meta+F; never with Alt, because AltGr reports Ctrl+Alt on Windows; not with Shift) and calls `preventDefault`. Outside Catalog it does the same as selecting Catalog in the sidebar, then focuses search. Inside Catalog it closes an item page or editor, keeps view and filters, and focuses and selects the search text. While a checkout, return, retirement, or discard dialog is open it does nothing. An Electron global shortcut or menu accelerator was rejected: it needs IPC and would not work in browser mode.
 

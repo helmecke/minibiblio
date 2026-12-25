@@ -154,6 +154,7 @@ function App() {
   }
   function navigate(next: Screen) {
     listScroll.current = null;
+    main.current!.scrollTop = 0;
     setScreen(next); setCatalogEditor(null); setSelected(null); setSelection(new Set()); setQuery(""); setNotice(""); setError(null);
     if (next === "catalog") {
       setMediaView("all");
