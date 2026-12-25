@@ -109,10 +109,10 @@ export class Library {
   deleteCatalog(id: string): void {
     this.records.transaction(() => {
       if (this.db.prepare("SELECT 1 FROM acq_invoice_items WHERE catalog_item_id=?").get(id)) throw new LibraryError("ERR_ACQUIRED", "Cannot delete catalog item on an invoice");
-      if (this.records.hasLoans("catalog_item_id", id)) throw new LibraryError("ERR_HISTORY", "Cannot delete catalog item with loan history");
-      // A donation or retirement counted in a closed year keeps its copy. Invoiced copies are refused above.
+      // Checked before the loan history, so that staff are told the copy can be retired instead.
       const dated = this.db.prepare("SELECT donated_on AS date FROM acq_donations WHERE catalog_item_id=? UNION ALL SELECT retired_on FROM acq_retirements WHERE catalog_item_id=?").all(id, id) as { date: string }[];
-      for (const record of dated) this.records.assertOpen(record.date);
+      if (dated.some(record => this.records.isLocked(record.date))) throw new LibraryError("ERR_ACQUIRED", "Cannot delete catalog item counted in a closed year");
+      if (this.records.hasLoans("catalog_item_id", id)) throw new LibraryError("ERR_HISTORY", "Cannot delete catalog item with loan history");
       this.db.prepare("DELETE FROM acq_donations WHERE catalog_item_id=?").run(id);
       this.db.prepare("DELETE FROM acq_retirements WHERE catalog_item_id=?").run(id);
       this.records.removeCatalogItem(id);

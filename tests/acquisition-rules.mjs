@@ -744,16 +744,22 @@ test("every writer refuses a closed year, also as the old or new date, until it 
       "delete retired copy": () => library.deleteCatalog(ids.fourth)
     };
     const before = stored(path), catalog = library.listCatalog();
-    for (const [name, write] of Object.entries(writers)) assert.throws(write, code("ERR_YEAR_CLOSED"), name);
+    // Deleting is refused with the message that says to retire the copy.
+    for (const [name, write] of Object.entries(writers)) assert.throws(write, code(name.startsWith("delete ") && name.endsWith(" copy") ? "ERR_ACQUIRED" : "ERR_YEAR_CLOSED"), name);
+    library.savePatron(person);
+    library.checkout(ids.second, library.listPatrons()[0].id);
+    library.returnBook(ids.second);
+    assert.throws(() => library.deleteCatalog(ids.second), code("ERR_ACQUIRED"), "donated in a closed year and borrowed before");
     assert.throws(() => library.deleteCatalog(ids.first), code("ERR_ACQUIRED"));
     assert.deepEqual(stored(path), before);
     assert.deepEqual(library.listCatalog(), catalog, "refused writes consume no catalog numbers and keep copies");
 
     acquisitions.reopenYear(2025);
-    for (const name of ["edit invoice", "add file", "edit donation", "edit money", "new invoice", "add donation", "add money", "remove file", "undo retirement", "move invoice out", "move invoice in", "move donation out", "move donation in", "move money out", "move money in", "retire", "delete invoice", "remove donation", "delete money", "delete donated copy"]) {
+    for (const name of ["edit invoice", "add file", "edit donation", "edit money", "new invoice", "add donation", "add money", "remove file", "undo retirement", "move invoice out", "move invoice in", "move donation out", "move donation in", "move money out", "move money in", "retire", "delete invoice", "remove donation", "delete money"]) {
       assert.doesNotThrow(writers[name], name);
     }
     assert.doesNotThrow(() => library.deleteCatalog(ids.fourth), "delete retired copy");
+    assert.throws(writers["delete donated copy"], code("ERR_HISTORY"), "only the loan history protects it now");
   } finally { close(); }
 });
 

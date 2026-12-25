@@ -344,7 +344,7 @@ const messages = {
   errorRetireOnLoan: ["Ausgeliehene Medien können nicht ausgesondert werden.", "Copies on loan cannot be retired."],
   errorOrigin: ["Ein Medium hat bereits eine Herkunft.", "A copy already has a recorded origin."],
   errorRetired: ["Das Medium ist ausgesondert.", "The copy is retired."],
-  errorAcquired: ["Dieses Medium kann nicht gelöscht werden, weil es auf einer Rechnung steht oder in einem abgeschlossenen Jahr erfasst ist. Es kann stattdessen ausgesondert werden.", "This copy cannot be deleted because it is on an invoice or counted in a closed year. It can be retired instead."],
+  errorAcquired: ["Dieses Medium kann nicht gelöscht werden, weil es auf einer Rechnung steht oder in einem abgeschlossenen Jahr erfasst ist. Um es aus dem Bestand zu nehmen, wird es ausgesondert; ist es bereits ausgesondert, ist nichts weiter zu tun.", "This copy cannot be deleted because it is on an invoice or counted in a closed year. To take it out of the collection, retire it; if it is already retired, there is nothing more to do."],
   errorDate: ["Das Datum muss zwischen dem 01.01.1900 und heute liegen.", "The date must be from 1900-01-01 up to today."],
   errorOpening: ["Es gibt bereits einen Anfangsbestand. Bitte ändere den vorhandenen Eintrag.", "There is already an opening balance. Change the existing entry."]
 } as const satisfies Record<string, readonly [string, string]>;
