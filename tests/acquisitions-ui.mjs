@@ -45,16 +45,19 @@ async function addMoney(kind, date, amount, donor) {
   await money.locator("form").waitFor({ state: "hidden" });
 }
 const thisYear = new Date().getFullYear();
+const seedLimit = new Date().toLocaleDateString("sv-SE");
+/** A day of this year, but not after today: the application refuses future dates. */
+const day = monthDay => [`${thisYear}-${monthDay}`, seedLimit].sort()[0];
 
 /** Budget: opening balance and money entries, the warning, both languages. */
 async function budget() {
   await acquisitions();
   assert.deepEqual((await sidebar().locator("button").allTextContents()).map(text => text.replace("›", "").trim()), ["Katalog", "Personen", "Verwaltung"]);
   assert.equal(await sidebar().getByRole("button", { name: /Verwaltung/ }).getAttribute("aria-current"), "page");
-  await addMoney("Anfangsbestand", `${thisYear}-01-01`, "-5,00");
+  await addMoney("Anfangsbestand", `${day("01-01")}`, "-5,00");
   await ui.locator(".budget-warning", { hasText: "Der Kontostand ist negativ" }).waitFor();
   assert.equal(await balance(), "-5,00 €");
-  await addMoney("Geldspende", `${thisYear}-01-02`, "2,50", "Fiktive Spenderin");
+  await addMoney("Geldspende", `${day("01-02")}`, "2,50", "Fiktive Spenderin");
   assert.equal(await balance(), "-2,50 €");
   await addMoney("Feste Mittel", `${thisYear - 1}-12-31`, "100");
   const money = panel("Geldbuchungen");
@@ -62,7 +65,7 @@ async function budget() {
   await oldRow.getByText("Nicht im Kontostand enthalten").waitFor();
   assert.equal(await balance(), "-2,50 €");
   await button(oldRow, "Bearbeiten").click();
-  await field(money, "Datum").fill(`${thisYear}-01-03`);
+  await field(money, "Datum").fill(`${day("01-03")}`);
   await button(money, "Speichern").click();
   await money.locator("form").waitFor({ state: "hidden" });
   assert.equal(await balance(), "97,50 €");
@@ -93,7 +96,7 @@ async function budget() {
   await ui.locator(".budget-warning", { hasText: "the balance is negative" }).waitFor();
   await page.getByRole("button", { name: "Deutsch", exact: true }).click();
   // Start the following parts from a positive balance.
-  await addMoney("Feste Mittel", `${thisYear}-01-03`, "102,50");
+  await addMoney("Feste Mittel", `${day("01-03")}`, "102,50");
   assert.equal(await balance(), "100,00 €");
 }
 
@@ -123,7 +126,7 @@ async function invoices() {
   await button(panel("Rechnungen"), "Neue Rechnung").click();
   const form = panel("Neue Rechnung");
   await field(form, "Lieferant").fill("Fiktive Buchhandlung");
-  await field(form, "Rechnungsdatum").fill(`${thisYear}-02-01`);
+  await field(form, "Rechnungsdatum").fill(`${day("02-01")}`);
   await field(form, "Versandkosten (€)").fill("3,95");
   await pick(form, "Wildes", "Wildes Grün");
   await field(form.getByRole("group", { name: "Medium 1" }), "Preis inkl. MwSt. (€)").fill("7,50");
@@ -132,16 +135,16 @@ async function invoices() {
   await field(added, "Titel").fill("Fiktive Neuerwerbung");
   await field(added, "Preis inkl. MwSt. (€)").fill("12,99");
   await button(form, "Rechnung speichern").click();
-  const saved = panel(`Rechnung: Fiktive Buchhandlung · ${thisYear}-02-01`);
+  const saved = panel(`Rechnung: Fiktive Buchhandlung · ${day("02-01")}`);
   await saved.getByText("24,44", { exact: false }).waitFor();
   assert.equal((await books()).length, before + 1);
   assert.equal((await book("Fiktive Neuerwerbung")).status, "available");
   await openRecord("Wildes Grün");
-  assert.equal(await origin(), `Gekauft bei Fiktive Buchhandlung, Rechnung vom ${thisYear}-02-01, 7,50 €`);
+  assert.equal(await origin(), `Gekauft bei Fiktive Buchhandlung, Rechnung vom ${day("02-01")}, 7,50 €`);
 
   await acquisitions();
   await section("Rechnungen").click();
-  await button(ui, `Fiktive Buchhandlung ${thisYear}-02-01 ansehen`).click();
+  await button(ui, `Fiktive Buchhandlung ${day("02-01")} ansehen`).click();
   await button(saved, "Bearbeiten").click();
   const correction = panel("Rechnung bearbeiten");
   await field(correction, "Versandkosten (€)").fill("5");
@@ -177,12 +180,12 @@ async function donations() {
   const before = await balance();
   await section("Gespendete Medien").click();
   await button(list, "Spende erfassen").click();
-  await field(form, "Spendendatum").fill(`${thisYear}-02-02`);
+  await field(form, "Spendendatum").fill(`${day("02-02")}`);
   await pick(form, "Zwischen den Zeilen", "Zwischen den Zeilen");
   await button(form, "Speichern").click();
   await form.waitFor({ state: "hidden" });
   await button(list, "Spende erfassen").click();
-  await field(form, "Spendendatum").fill(`${thisYear}-02-03`);
+  await field(form, "Spendendatum").fill(`${day("02-03")}`);
   await field(form, "Spender/in (optional)").fill("Fiktiver Spender");
   await button(form, "Neues Medium").click();
   await field(form.getByRole("group", { name: "Medium 1" }), "Titel").fill("Geschenktes Buch");
@@ -190,9 +193,9 @@ async function donations() {
   await form.waitFor({ state: "hidden" });
   assert.equal(await list.locator("tbody tr").count(), 2);
   await openRecord("Zwischen den Zeilen");
-  assert.equal(await origin(), `Spende vom ${thisYear}-02-02`);
+  assert.equal(await origin(), `Spende vom ${day("02-02")}`);
   await openRecord("Geschenktes Buch");
-  assert.equal(await origin(), `Spende vom ${thisYear}-02-03 von Fiktiver Spender`);
+  assert.equal(await origin(), `Spende vom ${day("02-03")} von Fiktiver Spender`);
   await acquisitions();
   await section("Budget").click();
   assert.equal(await balance(), before);
@@ -384,7 +387,7 @@ const stubOpener = result => app.evaluate(({ shell }, result) => { globalThis.op
 async function openInvoice(supplier) {
   await acquisitions();
   await section("Rechnungen").click();
-  await button(ui, `${supplier} ${thisYear}-02-01 ansehen`).click();
+  await button(ui, `${supplier} ${day("02-01")} ansehen`).click();
 }
 
 /** Attaching, opening, saving, removing, and the temporary copies. */
@@ -498,15 +501,15 @@ async function pdfPicture(path, name) {
 
 /** The generated PDF in both languages, without donors, notes or attachments. */
 async function summaries() {
-  await page.evaluate(async year => {
+  await page.evaluate(async ([moneyOn, donatedOn, retiredOn]) => {
     const api = window.library.acquisitions;
-    await api.saveMoney({ kind: "donation", date: `${year}-02-04`, amount: 1234, donor: "GEHEIM-Geldspender", note: "GEHEIM-Geldnotiz" });
-    await api.addDonations({ date: `${year}-02-05`, donor: "GEHEIM-Medienspender", items: [{ copy: { title: "Gespendeter Atlas", author: "", type: "book", isbn: "", language: "German" } }] });
+    await api.saveMoney({ kind: "donation", date: moneyOn, amount: 1234, donor: "GEHEIM-Geldspender", note: "GEHEIM-Geldnotiz" });
+    await api.addDonations({ date: donatedOn, donor: "GEHEIM-Medienspender", items: [{ copy: { title: "Gespendeter Atlas", author: "", type: "book", isbn: "", language: "German" } }] });
     const [invoice] = (await api.overview()).invoices;
     await api.saveInvoice({ id: invoice.id, supplier: invoice.supplier, date: invoice.date, shipping: invoice.shipping, note: "GEHEIM-Rechnungsnotiz", lines: invoice.lines.map(line => ({ itemId: line.itemId, price: line.price })) });
     const lost = (await window.library.listBooks()).find(entry => entry.title === "Gespendeter Atlas");
-    await api.retire({ itemIds: [lost.id], date: `${year}-02-06`, reason: "given_away", note: "GEHEIM-Aussonderungsnotiz" });
-  }, thisYear);
+    await api.retire({ itemIds: [lost.id], date: retiredOn, reason: "given_away", note: "GEHEIM-Aussonderungsnotiz" });
+  }, [day("02-04"), day("02-05"), day("02-06")]);
   await acquisitions();
   await section("Jahresabschluss").click();
   const summary = panel("Jahresübersicht");
@@ -517,7 +520,7 @@ async function summaries() {
   assert.equal(await app.evaluate(() => globalThis.suggested), `minibiblio-${thisYear}.pdf`);
   const german = await pdfText(target);
   const invoice = (await page.evaluate(() => window.library.acquisitions.overview())).invoices[0];
-  for (const expected of [`Erwerbungsübersicht ${thisYear}`, "Anfangsbestand", "Endbestand", "Fiktive Buchhandlung", "Wildes Grün", "7,50", "12,99", "25,49", "12,34", invoice.lines[0].catalogId, "Gespendeter Atlas", "Geschenktes Buch", "Veraltet", "Verschenkt", `${thisYear}-02-06`]) assert.ok(german.includes(expected), `German PDF: ${expected}\n${german}`);
+  for (const expected of [`Erwerbungsübersicht ${thisYear}`, "Anfangsbestand", "Endbestand", "Fiktive Buchhandlung", "Wildes Grün", "7,50", "12,99", "25,49", "12,34", invoice.lines[0].catalogId, "Gespendeter Atlas", "Geschenktes Buch", "Veraltet", "Verschenkt", day("02-06")]) assert.ok(german.includes(expected), `German PDF: ${expected}\n${german}`);
   for (const secret of ["GEHEIM", "Spenderin", "Fiktiver Spender", "Rechnung März", "fictional invoice"]) assert.ok(!german.includes(secret), secret);
   await pdfPicture(target, "summary-pdf-page-de");
 
@@ -578,7 +581,7 @@ async function yearClosing() {
   await panel("Budget").getByText("Der Anfangsbestand kann erst geändert werden", { exact: false }).waitFor();
   const money = panel("Geldbuchungen");
   for (const name of ["Anfangsbestand", "Altes Geld"]) {
-    const row = money.locator("tbody tr", { hasText: name === "Altes Geld" ? name : `${thisYear}-01-01` });
+    const row = money.locator("tbody tr", { hasText: name });
     assert.equal(await button(row, "Bearbeiten").isDisabled(), true, name);
     assert.equal(await button(row, "Löschen").isDisabled(), true, name);
   }
@@ -676,7 +679,7 @@ async function languages() {
   await button(panel("Jahresabschluss"), `Jahr ${last} abschließen`).click();
   await panel("Jahresabschluss").getByText(`Abgeschlossen bis einschließlich ${last}.`).waitFor();
   await section("Rechnungen").click();
-  await button(ui, `Fiktive Buchhandlung ${thisYear}-02-01 ansehen`).click();
+  await button(ui, `Fiktive Buchhandlung ${day("02-01")} ansehen`).click();
   await chooseFiles([source]);
   await button(ui, "Dateien anhängen").click();
   await button(ui, "beleg.pdf löschen").waitFor();
@@ -693,7 +696,7 @@ async function languages() {
     await choose(panel(t("moneyEntries")), t("moneyKind"), t("kindDonation"));
     await collect();
     await part("invoices");
-    await button(ui, `Fiktive Buchhandlung ${thisYear}-02-01 ${t("view")}`).click();
+    await button(ui, `Fiktive Buchhandlung ${day("02-01")} ${t("view")}`).click();
     await button(ui, `beleg.pdf ${t("openVerb")}`).waitFor();
     await collect();
     await button(ui, `Alte Buchhandlung ${last}-04-01 ${t("view")}`).click();
