@@ -1,0 +1,204 @@
+# Spec Delta
+
+## Purpose
+
+Record where library copies come from, keep the media budget, and report a calendar year to people outside the library.
+
+## ADDED Requirements
+
+### Requirement: Acquisitions is a desktop management tool in both languages
+The desktop application SHALL provide the module "Acquisitions" (German "Erwerbung") under Management, with every visible text, including errors, warnings and confirmations, in the selected language. Browser mode SHALL NOT offer its functions.
+
+#### Scenario: Use the module in German
+- **GIVEN** German is selected
+- **WHEN** a staff member opens "Erwerbung" from Management
+- **THEN** its texts are shown in German
+
+#### Scenario: Browser mode
+- **WHEN** a staff member opens Acquisitions in browser mode
+- **THEN** the application states that it is available in the desktop application only
+
+### Requirement: A purchase is recorded as a whole invoice
+The application SHALL record a supplier, an invoice date, one or more items each with the price paid including VAT, and shipping in one save, and SHALL show the total as the sum of the item prices and shipping. An invoice SHALL be saved completely or not at all.
+
+#### Scenario: Record an invoice
+- **WHEN** a staff member saves an invoice with two items priced 12.99 and 7.50 and shipping of 3.95
+- **THEN** the invoice is stored with a total of 24.44 euro
+
+#### Scenario: Invalid invoice
+- **WHEN** a staff member saves an invoice without a supplier, date or item, or with a negative or malformed amount
+- **THEN** the invoice is rejected and no invoice, copy or catalog number is created
+
+### Requirement: Invoice items are new or existing copies
+An invoice item SHALL be either a copy created while entering the invoice, which receives the next catalog ID, or an existing copy that is not retired and has no recorded origin.
+
+#### Scenario: Create a copy with the invoice
+- **WHEN** a staff member saves an invoice containing a new item
+- **THEN** the copy appears in the catalog as available with the next catalog ID
+
+#### Scenario: Pick an existing copy
+- **GIVEN** an existing copy with no recorded origin
+- **WHEN** a staff member saves it on an invoice
+- **THEN** no new copy is created and the copy's origin is that invoice
+
+#### Scenario: Copy already has an origin
+- **GIVEN** a copy that is on an invoice or recorded as donated
+- **WHEN** a staff member tries to add it to another invoice
+- **THEN** the invoice is rejected
+
+### Requirement: Donated media are recorded on the copy
+The application SHALL record donated media that enter the collection with a donation date and an optional donor name, for new or existing copies. A donated copy SHALL have no price and SHALL NOT change the budget.
+
+#### Scenario: Record donated media
+- **WHEN** a staff member records one new and one existing copy as donated, with a date and no donor name
+- **THEN** both copies show the donation as their origin
+- **AND** the balance is unchanged
+
+### Requirement: The catalog record shows the origin of a copy
+Each catalog record SHALL show its origin: purchased with supplier, invoice date and price; donated with date and donor name if recorded; or "not recorded". Existing and CSV-imported media SHALL be "not recorded" until staff add an origin.
+
+#### Scenario: Purchased copy
+- **GIVEN** a copy on an invoice
+- **WHEN** a staff member opens its catalog record
+- **THEN** the supplier, invoice date and price paid are shown
+
+#### Scenario: Imported copy
+- **GIVEN** a copy imported from CSV
+- **WHEN** a staff member opens its catalog record
+- **THEN** its origin is shown as not recorded
+
+### Requirement: The budget is one running balance in euro
+The application SHALL keep one balance exact to the cent: the opening balance plus fixed funding, money donations and supplier refunds, minus invoices including shipping. It SHALL show each of these four incoming and outgoing kinds with its own total, the opening balance separately, and SHALL count nothing else.
+
+#### Scenario: Exact balance
+- **GIVEN** an opening balance of 100.00, funding of 0.10 and 0.20, and an invoice of 100.29 including shipping
+- **WHEN** a staff member views the budget
+- **THEN** the balance is 0.01 euro
+
+#### Scenario: Retired media that were sold
+- **WHEN** a staff member retires a copy with the reason "sold"
+- **THEN** the balance is unchanged
+
+### Requirement: Money entries are recorded individually
+The application SHALL let staff record fixed funding, supplier refunds and money donations with a date, a positive amount and an optional note, and for money donations an optional donor name.
+
+#### Scenario: Record a money donation
+- **WHEN** a staff member records a money donation of 50.00 with a donor name
+- **THEN** the balance rises by 50.00 and the donation total includes it
+
+### Requirement: There is one dated opening balance
+The application SHALL accept one opening balance with a date; it may be negative or zero. Money entries and invoices dated before that date SHALL be kept and marked as not counted in the balance. Those dated on or after it SHALL be counted.
+
+#### Scenario: Second opening balance
+- **GIVEN** an opening balance exists
+- **WHEN** a staff member tries to add another
+- **THEN** it is rejected
+
+#### Scenario: Old invoice for an existing copy
+- **GIVEN** an opening balance dated 1 March
+- **WHEN** a staff member records an invoice dated in February for an existing copy
+- **THEN** the copy shows the invoice as its origin
+- **AND** the invoice is marked as not counted and the balance is unchanged
+
+### Requirement: A negative balance warns without blocking
+The application SHALL warn while the balance is negative and SHALL NOT refuse any entry because of the balance.
+
+#### Scenario: Overspend
+- **GIVEN** a balance of 10.00
+- **WHEN** a staff member saves an invoice of 15.00
+- **THEN** the invoice is saved and a warning shows the balance of -5.00
+
+### Requirement: Entries in open years can be corrected
+While the affected year is open, the application SHALL let staff edit and delete invoices, money entries and donation records. Removing a copy from an invoice, deleting an invoice or removing a donation record SHALL keep the copy and set its origin to "not recorded".
+
+#### Scenario: Delete an invoice
+- **GIVEN** an invoice in an open year
+- **WHEN** a staff member confirms its deletion
+- **THEN** the invoice and its files are removed, its copies remain without a recorded origin, and the balance is recalculated
+
+### Requirement: Invoices can carry files
+The application SHALL let staff attach several files of any type, each at most 20 MB, to an invoice, list them by name and size, and remove them. Files SHALL be stored in the library itself.
+
+#### Scenario: Attach files
+- **WHEN** a staff member attaches two files to an invoice
+- **THEN** both are listed with the invoice after the application is reopened, also if the original files are gone
+
+#### Scenario: File too large
+- **WHEN** a staff member selects a file larger than 20 MB
+- **THEN** the application reports the limit and attaches none of the selected files
+
+### Requirement: Invoice files are opened safely
+The application SHALL open PDF, PNG, JPEG, GIF, WebP, BMP and TIFF files directly. Every file SHALL be savable to a location the staff member chooses. The application SHALL NOT launch any other file type.
+
+#### Scenario: Open a PDF
+- **WHEN** a staff member opens an attached PDF
+- **THEN** it is shown in the computer's PDF application
+
+#### Scenario: Other file type
+- **GIVEN** an attached program or document of another type
+- **WHEN** a staff member views it on the invoice
+- **THEN** only saving a copy is offered, and saving does not launch it
+
+### Requirement: A yearly summary can be saved as PDF
+The application SHALL save for a chosen calendar year a PDF in the selected language with opening and closing balance, a total per kind, and lists of invoices, money entries, donated items and retired items. An invoice belongs to the year of its invoice date; the other records to the year of their own date.
+
+#### Scenario: Summarize a year
+- **GIVEN** records dated in two different years
+- **WHEN** a staff member saves the summary for one year
+- **THEN** it lists only that year's records
+- **AND** opening balance plus incoming totals minus the invoice total equals the closing balance
+
+#### Scenario: Year containing the opening balance
+- **GIVEN** an opening balance dated in the chosen year
+- **WHEN** the summary is saved
+- **THEN** that amount is the opening balance, with its date, and records before that date are marked as not counted
+
+#### Scenario: Year before the opening balance
+- **WHEN** the summary is saved for a year before the opening balance's year
+- **THEN** it states that there is no balance for that year and lists the records
+
+### Requirement: The yearly summary never discloses donors
+The yearly summary SHALL NOT contain donor names, free-text notes or attached files.
+
+#### Scenario: Donors and notes exist
+- **GIVEN** a year with money and media donations that have donor names, and records with notes
+- **WHEN** the summary is saved
+- **THEN** the PDF text contains the donations and records but none of the donor names or notes
+
+### Requirement: Finished years close in order
+The application SHALL let staff close a finished calendar year. Years SHALL close in order, starting with the earliest year that has an acquisitions record. A closed year and all earlier years are locked.
+
+#### Scenario: Close the next year
+- **GIVEN** the earliest records are two years before the current year
+- **WHEN** a staff member opens year closing
+- **THEN** only that earliest year can be closed, and the following year after it
+
+#### Scenario: Current year
+- **WHEN** the next year in order is the current year
+- **THEN** it cannot be closed
+
+### Requirement: Closed years are locked in every edit path
+The application SHALL reject every addition, change or deletion of money entries, invoices and their files, donated-media records and retirements dated in a closed year, including moving a record into or out of one. Reading, opening and saving files, and yearly summaries SHALL remain available.
+
+#### Scenario: Change a locked record
+- **GIVEN** a closed year
+- **WHEN** a staff member tries to add, edit or delete a record of that year, attach or remove its invoice files, or undo a retirement of that year
+- **THEN** the change is rejected with a message that the year is closed
+
+#### Scenario: Invoice arrives late
+- **GIVEN** a closed year
+- **WHEN** a staff member enters an invoice dated in that year
+- **THEN** it is rejected until the year is reopened
+
+#### Scenario: Catalog details of a counted copy
+- **GIVEN** a copy counted in a closed year
+- **WHEN** a staff member edits its title or location
+- **THEN** the edit is saved
+
+### Requirement: Closed years are reopened latest first
+The application SHALL let staff deliberately reopen only the latest closed year, after a confirmation.
+
+#### Scenario: Reopen
+- **GIVEN** two closed years
+- **WHEN** a staff member confirms reopening the later one
+- **THEN** its records can be changed again and the earlier year stays closed
