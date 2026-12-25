@@ -321,6 +321,27 @@ async function lookups() {
   await copy(3).getByText("Angaben gefunden.").waitFor();
   assert.equal(await field(copy(3), "Sprache").inputValue(), "French");
   await button(copy(3), "Entfernen").click();
+  // Two answers that arrive before the form is drawn again both reach their lines. Decoded covers wait for the test.
+  await page.evaluate(() => {
+    const decode = window.createImageBitmap.bind(window);
+    window.held = [];
+    window.createImageBitmap = async (...source) => {
+      const bitmap = await decode(...source);
+      await new Promise(resolve => window.held.push(resolve));
+      return bitmap;
+    };
+    window.restoreDecode = () => { window.createImageBitmap = decode; };
+  });
+  for (const number of [3, 4]) {
+    await button(form, "Neues Medium").click();
+    await field(copy(number), "ISBN").fill("9783551551672");
+    await button(copy(number), "Angaben suchen").click();
+  }
+  await page.waitForFunction(() => window.held.length === 2);
+  await page.evaluate(() => { window.held.forEach(release => release()); window.restoreDecode(); });
+  for (const number of [3, 4]) await copy(number).getByText("Angaben gefunden.").waitFor();
+  assert.deepEqual([await values(copy(3)), await values(copy(4))], [found, found]);
+  for (const number of [4, 3]) await button(copy(number), "Entfernen").click();
   await field(copy(2), "Titel").fill("Eigener Titel");
   // A removed line drops its running lookup.
   await button(form, "Neues Medium").click();
