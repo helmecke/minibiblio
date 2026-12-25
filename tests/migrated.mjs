@@ -123,8 +123,8 @@ try {
   assert.equal(books.find(x => x.id === item.id).patron, `${patron.first_name} ${patron.last_name}`);
   await page.getByLabel("Medien suchen").fill(item.title);
   await page.locator("tbody .book-link").first().click();
+  await page.getByLabel("Rückgabenotiz").fill("Zurück: Grüße");
   await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
-  await page.getByLabel("Notizen").fill("Zurück: Grüße");
   await page.getByText("wurde zurückgegeben", { exact: false }).first().waitFor();
   await app.close();
   ({ app, page } = await open());
