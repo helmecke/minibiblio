@@ -9,11 +9,18 @@ const DATA_LIMIT = 512 * 1024;
 const PICTURE_LIMIT = 5 * 1024 * 1024;
 
 const hosts = ["services.dnb.de", "portal.dnb.de", "openlibrary.org", "covers.openlibrary.org", "archive.org"];
-/** Every request and redirect must pass this. Open Library's covers are delivered by servers of the archive. */
-export function allowedAddress(address: string): boolean {
+/** Who answers for a permitted host. */
+const service = (hostname: string) => hostname.endsWith(".dnb.de") ? "dnb" : "openlibrary";
+/**
+ * Every request and redirect must pass this. Open Library's covers are delivered by servers of the archive.
+ * A redirect of the request for `asked` must stay with its service, so that a picture of the German National Library
+ * can never arrive as one of Open Library, which would be stored.
+ */
+export function allowedAddress(address: string, asked?: string): boolean {
   let url: URL;
   try { url = new URL(address); } catch { return false; }
-  return url.protocol === "https:" && !url.port && !url.username && !url.password && (hosts.includes(url.hostname) || url.hostname.endsWith(".archive.org"));
+  return url.protocol === "https:" && !url.port && !url.username && !url.password && (hosts.includes(url.hostname) || url.hostname.endsWith(".archive.org"))
+    && (asked === undefined || service(new URL(asked).hostname) === service(url.hostname));
 }
 
 export const addresses = {

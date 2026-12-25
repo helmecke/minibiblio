@@ -102,8 +102,15 @@ function lookupFetch(): Fetch {
   const network = session.fromPartition("lookup", { cache: false });
   const recordings = testDir ? process.env.MINIBIBLIO_TEST_LOOKUP : undefined;
   const refuseAll = Boolean(testDir) && !recordings;
-  // Redirects pass here too.
-  network.webRequest.onBeforeRequest((details, callback) => callback({ cancel: refuseAll || !allowedAddress(details.url) }));
+  // Redirects pass here too, under the id of the request they belong to.
+  const asked = new Map<number, string>();
+  network.webRequest.onBeforeRequest((details, callback) => {
+    const first = asked.get(details.id) ?? details.url;
+    asked.set(details.id, first);
+    callback({ cancel: refuseAll || !allowedAddress(details.url, first) });
+  });
+  network.webRequest.onCompleted(details => { asked.delete(details.id); });
+  network.webRequest.onErrorOccurred(details => { asked.delete(details.id); });
   network.setUserAgent("MiniBiblio", "en");
   if (recordings) {
     const answers = recordedAnswers(recordings);
@@ -114,7 +121,7 @@ function lookupFetch(): Fetch {
         // An intercepted redirect would keep its status, so a permitted one is followed here. Any other is left to
         // the network stack, where the filter has to stop it.
         const location = response.headers.get("location");
-        if (!location || !allowedAddress(location)) return response;
+        if (!location || !allowedAddress(location, request.url)) return response;
         url = location;
       }
     });

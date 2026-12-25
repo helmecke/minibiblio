@@ -67,12 +67,12 @@ const recorded = recordedAnswers(fixtures);
  */
 function lookup(change = () => undefined, deadline) {
   const asked = [];
-  const { find } = createLookup(async function fetch(url, init) {
-    if (!allowedAddress(url)) return Response.error();
+  const { find } = createLookup(async function fetch(url, init, first = url) {
+    if (!allowedAddress(url, first)) return Response.error();
     asked.push(url);
     const response = await (change(url) ?? recorded(url, init));
     const location = response.headers.get("location");
-    return location ? fetch(location, init) : response;
+    return location ? fetch(location, init, first) : response;
   }, deadline);
   return { find, asked };
 }
@@ -234,6 +234,20 @@ test("a cover that is no picture, too large or unreachable is left out and repor
   assert.deepEqual([noCover.cover, noCover.incomplete], [{ source: "dnb", isbn: "9783551551672" }, false], "Open Library has none");
   const redirected = await lookup().find("9783000002021");
   assert.deepEqual([redirected.cover, redirected.incomplete, redirected.unreachable], [undefined, true, false]);
+});
+
+test("an Open Library cover cannot be answered by the National Library", async () => {
+  const { find, asked } = lookup();
+  const result = await find("9783000002038");
+  assert.deepEqual([result.cover, result.incomplete], [undefined, true]);
+  assert.ok(!asked.includes(addresses.dnbCover("9783000002038")));
+});
+
+test("a redirect stays with the service that was asked", () => {
+  const cover = addresses.openLibraryCover("x"), archived = "https://ia800100.us.archive.org/a.jpg";
+  assert.ok(allowedAddress("https://archive.org/download/a.jpg", cover) && allowedAddress(archived, cover));
+  assert.ok(allowedAddress(addresses.dnbCover("x"), addresses.dnb("x")));
+  for (const [to, from] of [[addresses.dnbCover("x"), cover], [addresses.dnb("x"), addresses.openLibrary("x", "data")], [cover, addresses.dnbCover("x")], [archived, addresses.dnb("x")]]) assert.ok(!allowedAddress(to, from), `${from} to ${to}`);
 });
 
 test("a slow source ends at the deadline and counts as failed", async () => {

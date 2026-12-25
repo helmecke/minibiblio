@@ -143,7 +143,8 @@ covers of the DNB. Requests carry the ISBN, or the address a service gave for
 it, and the computer's internet address, as any web request does. No account or
 key is needed. All requests leave from the main process through one session
 without cache or cookies, which reaches only these hosts over HTTPS, also after
-a redirect. A firewall has to permit:
+a redirect; a redirect also cannot lead from Open Library to the DNB or back. A
+firewall has to permit:
 
 - `services.dnb.de` (details) and `portal.dnb.de` (covers)
 - `openlibrary.org` (details) and `covers.openlibrary.org` (covers)

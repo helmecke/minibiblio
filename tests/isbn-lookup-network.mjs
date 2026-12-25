@@ -86,6 +86,17 @@ try {
   assert.equal(refused.cover, undefined);
   assert.equal(refused.incomplete, true);
 
+  // Open Library's cover address redirected to the German National Library: its picture must not pass as Open Library's.
+  const crossing = "9783000002038", crossed = `https://covers.openlibrary.org/b/isbn/${crossing}-L.jpg?default=false`;
+  assert.ok(index[crossed].location.startsWith("https://portal.dnb.de/"));
+  const refusal = await app.evaluate(async ({ session }, url) => {
+    try { return String((await session.fromPartition("lookup").fetch(url)).status); }
+    catch (error) { return error.message; }
+  }, crossed);
+  assert.match(refusal, /ERR_BLOCKED_BY_CLIENT/);
+  assert.equal((await find(page, crossing)).cover, undefined);
+  assert.ok(!(await logged(directory)).some(request => request.url === index[crossed].location), "the picture is not asked for");
+
   await assert.rejects(find(page, "9783551551673"), /ERR_INPUT/);
   await app.close(); app = undefined;
   assert.ok(!(await readdir(directory)).some(name => name.includes("lookup") && name !== "lookup-requests.log"), "the session leaves nothing in the profile");
