@@ -536,6 +536,7 @@ async function covers() {
   });
   // All pictures in view have loaded, and the one that cannot has given way to the spine.
   await page.waitForFunction(() => !document.querySelector("tbody .cover:not(.shown) img"));
+  assert.equal(await page.locator("tbody .cover img:not([draggable=false])").count(), 0, "no cover can be dragged out");
   const list = await rows();
   const short = list.filter(row => !row.title.includes("\n") && row.title.length < 40);
   assert.equal(new Set(short.map(row => row.left)).size, 1, "all titles start at the same position");
@@ -558,6 +559,7 @@ async function covers() {
   const head = page.locator(".detail-head");
   await head.locator(".cover.shown").waitFor();
   assert.equal(await head.locator("img").getAttribute("alt"), "Cover von Motiv 03");
+  assert.equal(await head.locator("img").getAttribute("draggable"), "false");
   const layout = await head.evaluate(element => {
     const picture = element.querySelector("img").getBoundingClientRect();
     return { width: picture.width, height: picture.height, spine: Boolean(element.querySelector(".spine")),

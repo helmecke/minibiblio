@@ -141,6 +141,12 @@ try {
   await page.locator(".cover-previews .cover.shown").waitFor();
   assert.equal(await preview("Cover").getAttribute("src"), "minibiblio://app/cover/dnb/9783423282383");
   await page.getByText("Es wird nicht gespeichert", { exact: false }).waitFor();
+  assert.equal(await preview("Cover").getAttribute("draggable"), "false");
+  // A picture that could not be loaded is asked for again after the next lookup.
+  await preview("Cover").dispatchEvent("error");
+  await preview("Cover").waitFor({ state: "detached" });
+  await lookUp();
+  await page.locator(".cover-previews > div").first().locator(".cover.shown").waitFor();
   await save();
   assert.equal((await record("Die Erfindung des Countdowns")).cover.source, "dnb");
 

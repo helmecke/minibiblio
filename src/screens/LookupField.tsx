@@ -25,6 +25,8 @@ export function useLookup(draft: LookupDraft, options: Options) {
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<MessageKey[]>([]);
   const [offers, setOffers] = useState<Found>({});
+  /** Counts the answers that reached the form; a preview that failed loads again after each. */
+  const [answers, setAnswers] = useState(0);
   /** Raised to drop the answer of a running lookup. */
   const request = useRef(0);
   // The answer meets the form as it is then.
@@ -62,6 +64,7 @@ export function useLookup(draft: LookupDraft, options: Options) {
       if (cover) (hasCover ? offered : values).cover = cover;
       fill(values);
       setOffers(offered);
+      setAnswers(count => count + 1);
       const nothing = !cover && !Object.keys(result.details).length;
       setMessages(result.unreachable ? ["lookupUnreachable"] : [
         nothing ? "lookupNothing" : "lookupDone",
@@ -75,7 +78,7 @@ export function useLookup(draft: LookupDraft, options: Options) {
     }
   }
   return {
-    busy, offers, find,
+    busy, offers, answers, find,
     // Offers stand beside their fields, which the status does not reach by itself.
     messages: Object.values(offers).some(Boolean) ? [...messages, "lookupOffers" as const] : messages,
     /** Staff changed the language themselves. */
@@ -143,12 +146,12 @@ export function CoverPreview({ language, url, color, notStored, onRemove, lookup
   });
   return <div ref={previews} className="cover-previews">
     {url && <div>
-      <Cover url={url} color={color} alt={t("cover")}/>
+      <Cover key={lookup.answers} url={url} color={color} alt={t("cover")}/>
       <button type="button" onClick={() => { acted.current = true; onRemove(); }}>{t("removeCover")}</button>
       {notStored && <p>{t("coverNotStored")}</p>}
     </div>}
     {offered && <div>
-      <Cover url={previewAddress(offered)} color={color} alt={t("foundCover")}/>
+      <Cover key={lookup.answers} url={previewAddress(offered)} color={color} alt={t("foundCover")}/>
       <button type="button" onClick={() => { acted.current = true; lookup.take("cover"); }}>{t("takeCover")}</button>
       {offered.source === "dnb" && <p>{t("coverNotStored")}</p>}
     </div>}

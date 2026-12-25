@@ -30,6 +30,7 @@ function Picture({ url, color, alt = "" }: Props) {
   }, [url]);
   return <span ref={frame} className={state === "shown" ? "cover shown" : "cover"}>
     {state !== "shown" && <span className={`spine ${color}`} aria-hidden="true"/>}
-    {url && inView && state !== "failed" && <img src={url} alt={alt} onLoad={() => setState("shown")} onError={() => setState("failed")}/>}
+    {/* Not draggable: dragging it out, or onto the file field, would write a picture of the German National Library to a file. */}
+    {url && inView && state !== "failed" && <img src={url} alt={alt} draggable={false} onLoad={() => setState("shown")} onError={() => setState("failed")}/>}
   </span>;
 }
