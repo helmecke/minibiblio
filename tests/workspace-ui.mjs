@@ -400,6 +400,21 @@ async function patronForm() {
   await ready("opened again");
 }
 
+/** The skip link moves the focus without touching the address, so the desktop keeps answering afterwards. */
+async function skipLink() {
+  await nav("Katalog");
+  const skip = page.locator("a.skip");
+  await page.locator(".sidebar .nav").first().focus();
+  for (let i = 0; i < 10 && !await isFocused(skip); i++) await page.keyboard.press("Shift+Tab");
+  assert.ok(await isFocused(skip), "the skip link is reachable by keyboard");
+  await page.keyboard.press("Enter");
+  assert.ok(await isFocused(page.locator("#main")), "the main content has focus");
+  assert.equal(page.url(), "minibiblio://app/index.html");
+  await nav("Personen");
+  await page.locator(".parity-table tbody tr").first().waitFor();
+  assert.equal(await page.getByRole("alert").count(), 0, "the patrons are loaded");
+}
+
 /** In a narrow window the language button shows an icon instead of nothing. */
 async function languageIcon() {
   await page.setViewportSize({ width: 620, height: 688 });
@@ -690,6 +705,7 @@ try {
   await patronForm();
   await languageIcon();
   await returnToList();
+  await skipLink();
   await searchShortcut();
   // Last, because it ends with a legacy import that replaces the library.
   await unsavedInput();

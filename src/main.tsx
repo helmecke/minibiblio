@@ -240,7 +240,11 @@ function App() {
     return <button key={entry} className={active ? "nav active" : "nav"} aria-current={active ? "page" : undefined} onClick={() => navigate(entry)}><Icon size={18} aria-hidden="true"/> {t(screenLabels[entry])}</button>;
   }
   return <div ref={appElement} className="app" data-theme={theme}>
-    <a className="skip" href="#main">{t("skipToContent")}</a>
+    <a className="skip" href="#main" onClick={event => {
+      // Following the link would add #main to the address, and the desktop rejects calls from another one.
+      event.preventDefault();
+      main.current!.focus();
+    }}>{t("skipToContent")}</a>
     <aside className="sidebar">
       <div className="brand"><div className="brand-icon"><BookOpen size={19}/></div><div><strong>MiniBiblio</strong><small>{t("tagline")}</small></div></div>
       <div className="side-label">{t("workspace")}</div>
@@ -256,7 +260,7 @@ function App() {
     </aside>
     <div className="workspace">
       <header className="topbar"><div><span className="breadcrumb">{t("library")}</span><ChevronRight size={14}/>{screen !== "catalog" && screen !== "patrons" && <><span className="breadcrumb">{t("management")}</span><ChevronRight size={14}/></>}<strong>{t(screenLabels[screen])}</strong>{book && <><ChevronRight size={14}/><span>{book.title}</span></>}</div>{browserMode && <div className="top-right"><span className="demo-dot"/> {t("browserMode")}</div>}</header>
-      <main id="main" ref={main}>
+      <main id="main" ref={main} tabIndex={-1}>
         {error && <div className="notice" role="alert">{t(error)}</div>}
         {notice && <div className="notice" role="status"><Check size={17}/>{notice}<button aria-label={t("dismiss")} onClick={() => setNotice("")}><X size={16}/></button></div>}
         {screen === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={() => { void api.listBooks().then(setBooks); void api.listPatrons().then(setPatrons); }} /> : <p className="unavailable">{t("migrationDesktopOnly")}</p>) : screen !== "catalog" && screen !== "patrons" ? (parityApi ? screen === "reports" ? <Reports api={parityApi} language={language}/> : screen === "acquisitions" ? <Acquisitions library={window.library!} language={language}/> : screen === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language}/> : <p className="unavailable">{t("managementDesktopOnly")}</p>) : screen === "patrons" ? (parityApi ? <Patrons api={parityApi} language={language}/> : <p className="unavailable">{t("patronsDesktopOnly")}</p>) : catalogEditor && parityApi ? <CatalogEditor key={catalogEditor} api={parityApi} language={language} itemId={catalogEditor} retired={books.some(item => item.id === catalogEditor && item.retirement)} onClose={() => setCatalogEditor(null)} onChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
