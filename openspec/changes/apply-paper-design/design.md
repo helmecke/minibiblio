@@ -59,7 +59,11 @@ The six spine colours, the neutral spine, the text on covers while they still ex
 
 - hex values and `rgb`, `hsl`, `hwb`, `lab`, `lch`, `oklab`, `oklch`, and `color()` functions;
 - in colour, background, border, outline, fill, stroke, accent-colour, caret, and shadow declarations (stylesheets and style props), any word left after removing `var()`, lengths, line styles, and `none`, `transparent`, `currentColor`, `inherit`, and `inset`, which catches named colours such as `color:white`;
-- Tailwind colour utilities (`text-white`, `bg-black`, `border-red-500`, `bg-[#…]`) and `shadow` or `shadow-*` utilities that do not take a token.
+- Tailwind colour utilities (`text-white`, `bg-black`, `border-red-500`, `bg-[#…]`, `text-[red]`, `[color:red]`) and `shadow` or `shadow-*` utilities that do not take a token.
+
+The word rule also covers gradients, `drop-shadow`, `text-decoration`, `scrollbar-color`, custom properties (which outside `theme.css` may therefore hold only lengths, keywords of the list, or `var()`), and the string literals of a conditional style value. A style value without any string literal, such as `color: mark`, is reported.
+
+The check is a text search, not a parser. It does not see a style object built elsewhere (`style={styles}`), shorthand properties (`style={{ color }}`), a variable beside a literal (`late ? mark : "var(--text)"`), class names or values assembled from parts, styles set from script (`element.style`), spreads, or colours inside image files.
 
 Token pairs cannot show which tokens a rule combines: white on the dark accent is 1.99:1. So `tests/workspace-ui.mjs` also reads the computed text and background colours of the primary button and the active sidebar entry in both themes and requires 4.5:1. The same script asserts the paper look from computed styles: page, panel, text, and accent equal the tokens above, titles resolve to Source Serif 4 and text to Public Sans, rules are 1 px, and corners at most 4 px. An accessibility library was rejected as a dependency for a dozen colour pairs.
 
