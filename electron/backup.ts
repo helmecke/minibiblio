@@ -1,0 +1,89 @@
+import { DatabaseSync } from "node:sqlite";
+import { closeSync, existsSync, fsyncSync, openSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { dirname, join, resolve } from "node:path";
+import { LibraryError } from "../src/domain";
+
+/** Writes a new copy of the open library. Never overwrites: safety copies must survive. */
+export function snapshot(db: DatabaseSync, path: string): void {
+  if (existsSync(path)) throw new Error("A safety copy already exists at the destination; operation aborted.");
+  db.exec(`VACUUM INTO '${path.replaceAll("'", "''")}'`);
+}
+
+const requiredColumns: Record<string, string[]> = {
+  books: ["id", "title", "author", "category", "year", "isbn", "color", "description"],
+  patrons: ["id", "name"],
+  loans: ["id", "book_id", "patron_id", "checkout_at", "returned_at"],
+  parity_catalog_items: ["id", "catalog_id", "type", "title", "author", "isbn", "publisher", "year", "description", "genre", "language", "location", "status", "created_at", "updated_at", "condition_notes"],
+  parity_patrons: ["id", "membership_id", "first_name", "last_name", "email", "phone", "address", "birthdate", "status", "created_at", "updated_at"],
+  parity_loans: ["id", "loan_id", "catalog_item_id", "patron_id", "checkout_date", "due_date", "return_date", "status", "notes", "created_at", "updated_at"],
+  parity_settings: ["key", "value", "updated_at"],
+  parity_display: ["catalog_item_id", "color"]
+};
+function validateSource(path: string): void {
+  const source = new DatabaseSync(path, { readOnly: true });
+  const reject = (reason: string) => new LibraryError("ERR_BACKUP_INVALID", reason);
+  try {
+    const version = Number((source.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
+    const integrity = source.prepare("PRAGMA integrity_check").get() as { integrity_check: string };
+    if (version !== 3 || integrity.integrity_check !== "ok") throw reject("Unsupported or damaged backup.");
+    const tables = source.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => (row as { name: string }).name);
+    for (const [table, columns] of Object.entries(requiredColumns)) {
+      if (!tables.includes(table)) throw reject("Backup is missing required tables.");
+      const found = source.prepare(`PRAGMA table_info("${table}")`).all().map(row => (row as { name: string }).name);
+      if (found.length !== columns.length || columns.some(column => !found.includes(column))) throw reject("Backup has an unsupported schema.");
+    }
+    if (source.prepare("PRAGMA foreign_key_check").all().length) throw reject("Backup contains invalid references.");
+  } finally { source.close(); }
+}
+
+/** Backup, restore and pre-import copies of the live library at `path`. */
+export class Backups {
+  private readonly db: DatabaseSync;
+  private readonly path: string;
+  private readonly testCheckpoint?: (checkpoint: string) => void;
+  constructor(db: DatabaseSync, path: string, testCheckpoint?: (checkpoint: string) => void) {
+    this.db = db;
+    this.path = path;
+    this.testCheckpoint = testCheckpoint;
+  }
+  beforeImport(): void { snapshot(this.db, `${this.path}.before-import-${randomUUID()}.bak`); }
+  /** Replaces a confirmed destination only after the new backup is complete. */
+  saveTo(path: string): void {
+    if (this.isLibrary(path)) throw new LibraryError("ERR_BACKUP_TARGET", "Backup destination must differ from the library.");
+    const temporary = join(dirname(resolve(path)), `.minibiblio-backup-${randomUUID()}.tmp`);
+    try {
+      snapshot(this.db, temporary);
+      const file = openSync(temporary, "r+");
+      try { fsyncSync(file); } finally { closeSync(file); }
+      this.testCheckpoint?.("backup-before-replace");
+      renameSync(temporary, path);
+    } finally { rmSync(temporary, { force: true }); }
+  }
+  /** Compares file identity, so other spellings, symlinks and hard links count too. */
+  private isLibrary(path: string): boolean {
+    if (resolve(path) === resolve(this.path)) return true;
+    if (!existsSync(path)) return false;
+    const target = statSync(path, { bigint: true }), library = statSync(this.path, { bigint: true });
+    return realpathSync.native(path) === realpathSync.native(this.path) || (target.ino !== 0n && target.ino === library.ino && target.dev === library.dev);
+  }
+  restoreFrom(path: string, failAfterClear = false): void {
+    const sourcePath = realpathSync(path);
+    if (sourcePath === realpathSync(this.path)) throw new LibraryError("ERR_BACKUP_INVALID", "Restore source must differ from the library.");
+    validateSource(sourcePath);
+    snapshot(this.db, `${this.path}.before-restore-${randomUUID()}.bak`);
+    this.db.exec(`ATTACH DATABASE '${sourcePath.replaceAll("'", "''")}' AS restore_source`);
+    const tables = ["loans", "books", "patrons", "parity_loans", "parity_display", "parity_catalog_items", "parity_patrons", "parity_settings"];
+    try {
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        this.db.exec("PRAGMA defer_foreign_keys=ON");
+        for (const table of tables) this.db.exec(`DELETE FROM main."${table}"`);
+        if (failAfterClear) throw new Error("Injected restore interruption.");
+        for (const table of [...tables].reverse()) this.db.exec(`INSERT INTO main."${table}" SELECT * FROM restore_source."${table}"`);
+        this.testCheckpoint?.("restore-before-commit");
+        this.db.exec("COMMIT");
+      } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+    } finally { this.db.exec("DETACH DATABASE restore_source"); }
+  }
+}

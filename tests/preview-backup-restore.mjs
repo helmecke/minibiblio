@@ -36,8 +36,8 @@ const target = join(directory, "MiniBiblio.sqlite");
 // otherwise MINIBIBLIO_TEST_DIR would deliberately seed synthetic fixtures.
 const bundledDatabase = join(directory, "database.cjs");
 await build({ entryPoints: ["electron/database.ts"], outfile: bundledDatabase, bundle: true, platform: "node", format: "cjs" });
-const { LibraryDatabase } = createRequire(import.meta.url)(bundledDatabase);
-const empty = new LibraryDatabase(target);
+const { openLibrary } = createRequire(import.meta.url)(bundledDatabase);
+const empty = openLibrary(target);
 empty.close();
 assert.equal(snapshot(target).parity_catalog_items.length, 0);
 async function open() {
@@ -54,7 +54,7 @@ try {
   await page.getByRole("button", { name: "English", exact: true }).click();
   await page.getByRole("button", { name: /Management/ }).click();
   const ui = page.locator(".parity");
-  await ui.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.locator(".management-overview").getByRole("button", { name: "Settings", exact: true }).click();
   await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, selected);
   page.once("dialog", dialog => dialog.accept());
   await ui.getByRole("button", { name: "Restore backup" }).click();

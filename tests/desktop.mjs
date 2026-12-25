@@ -68,10 +68,13 @@ try {
   console.log("Electron: second instance exited while first owned the library");
   await page.evaluate(async () => {
     for (const status of ["available", "borrowed", "reserved", "damaged", "lost"]) {
+      const title = `Availability fixture ${status}`;
+      // Only a checkout may mark a medium borrowed.
       await window.library.parity.saveCatalog({
-        title: `Availability fixture ${status}`, status, type: "book", language: "English",
+        title, status: status === "borrowed" ? "available" : status, type: "book", language: "English",
         author: "", isbn: "", publisher: "", year: "", description: "", genre: "", location: ""
       });
+      if (status === "borrowed") await window.library.checkout((await window.library.listBooks()).find(book => book.title === title).id, "p1");
     }
   });
   await page.reload();

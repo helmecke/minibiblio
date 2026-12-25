@@ -1,0 +1,213 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type { Book, Loan, Patron as Borrower } from "../src/api";
+import { defaultLoanPeriods, exceedsMaximum, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, MAX_LOAN_DAYS } from "../src/domain";
+import type { Catalog, CsvPreview, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, Report, ReportRequest, Settings } from "../src/domain";
+import { previewCsv } from "./csv";
+import type { LegacyDocument } from "./legacy";
+import { now, oneOf, Records, text } from "./records";
+import type { CatalogRecord, LoanRecord, PatronRecord } from "./records";
+
+type IdConfig = Pick<Settings, "format" | "last_number" | "last_year">;
+const addDays = (value: string, days: number) => new Date(Date.parse(value) + days * 86400000).toISOString();
+
+/** Circulation, catalog, patron, settings and report rules of one open library. Every change is atomic. */
+export class Library {
+  private readonly db: DatabaseSync;
+  private readonly records: Records;
+  constructor(db: DatabaseSync) {
+    this.db = db;
+    this.records = new Records(db);
+  }
+
+  listBooks(): Book[] {
+    const rows = this.db.prepare(`SELECT c.*, COALESCE(d.color,'blue') AS color FROM parity_catalog_items c LEFT JOIN parity_display d ON d.catalog_item_id=c.id ORDER BY c.rowid`).all() as unknown as (CatalogRecord & { color: string })[];
+    const history = this.db.prepare(`SELECT p.first_name || ' ' || p.last_name AS patron, l.checkout_date AS checkoutAt, l.due_date AS dueDate, l.return_date AS returnedAt, l.status FROM parity_loans l JOIN parity_patrons p ON p.id=l.patron_id WHERE l.catalog_item_id=? ORDER BY l.checkout_date DESC, l.rowid DESC`);
+    return rows.map(book => {
+      const loans = history.all(book.id) as unknown as Loan[];
+      return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron };
+    });
+  }
+  /** Checkout choices: only active patrons may borrow. */
+  listBorrowers(): Borrower[] {
+    return this.records.patrons().filter(p => p.status === "active").map(p => ({ id: p.id, name: `${p.first_name} ${p.last_name}` })).sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  checkout(bookId: string, patronId: string, options?: { dueDays: number; notes: string }): void {
+    if (options && !isLoanDays(options.dueDays)) throw new LibraryError("ERR_PERIOD", "Invalid loan period");
+    if (options && (typeof options.notes !== "string" || options.notes.length > 10000)) throw new LibraryError("ERR_INPUT", "Invalid notes");
+    this.records.transaction(() => {
+      const book = this.records.catalogItem(bookId), patron = this.records.patron(patronId);
+      if (!book || book.status !== "available") throw new LibraryError("ERR_UNAVAILABLE", "Item is not available");
+      if (!patron || patron.status !== "active") throw new LibraryError("ERR_PATRON", "Patron is not active or does not exist");
+      if (this.records.openLoans(bookId).length) throw new LibraryError("ERR_UNAVAILABLE", "Item already has an open loan");
+      const checkout_date = now();
+      this.records.addLoan({ id: randomUUID(), loan_id: `L-${randomUUID().slice(0, 8).toUpperCase()}`, catalog_item_id: bookId, patron_id: patronId, checkout_date, due_date: addDays(checkout_date, options?.dueDays ?? this.loanPeriods().default_period), return_date: null, status: "active", notes: options?.notes || null, created_at: checkout_date, updated_at: checkout_date });
+      this.records.updateCatalogItem(bookId, { status: "borrowed" });
+    });
+  }
+  returnBook(bookId: string, notes = ""): void {
+    if (typeof notes !== "string" || notes.length > 10000) throw new LibraryError("ERR_INPUT", "Invalid notes");
+    this.records.transaction(() => {
+      const loan = this.openLoan(bookId);
+      const returnNotes = notes ? `${loan.notes ?? ""}\nReturn note: ${notes}`.trim() : loan.notes;
+      this.records.updateLoan(loan.id, { return_date: now(), status: "returned", notes: returnNotes });
+      this.records.updateCatalogItem(bookId, { status: "available" });
+    });
+  }
+  extendLoan(bookId: string): void {
+    this.records.transaction(() => {
+      const loan = this.openLoan(bookId);
+      this.records.updateLoan(loan.id, { due_date: addDays(loan.due_date, this.loanPeriods().extension_period) });
+    });
+  }
+  private openLoan(bookId: string): LoanRecord {
+    const open = this.records.openLoans(bookId);
+    if (open.length !== 1) throw new LibraryError("ERR_NO_LOAN", "No open loan");
+    return open[0];
+  }
+
+  listCatalog(): Catalog[] {
+    return this.records.catalogItems().map(c => ({ id: c.id, catalog_id: c.catalog_id, title: c.title, type: c.type, status: c.status, language: c.language, author: c.author ?? "", isbn: c.isbn ?? "", publisher: c.publisher ?? "", year: c.year?.toString() ?? "", description: c.description ?? "", genre: c.genre ?? "", location: c.location ?? "" })).sort((a, b) => b.catalog_id.localeCompare(a.catalog_id, undefined, { numeric: true, sensitivity: "base" }));
+  }
+  /** Creates with the next free catalog ID when `id` is absent. */
+  saveCatalog(c: Catalog): void {
+    if (!c || typeof c !== "object" || typeof c.year !== "string" || (c.year !== "" && !/^\d{1,4}$/.test(c.year))) throw new LibraryError("ERR_INPUT", "Invalid catalog item");
+    const item = { title: c.title, author: c.author || null, isbn: c.isbn || null, publisher: c.publisher || null, year: c.year ? Number(c.year) : null, description: c.description || null, genre: c.genre || null, language: c.language, location: c.location || null, type: c.type, status: c.status };
+    this.records.transaction(() => {
+      // "borrowed" is set by checkout. Legacy records already borrowed without a loan stay editable.
+      if (c.status === "borrowed" && !(c.id && this.records.catalogItem(c.id)?.status === "borrowed")) throw new LibraryError("ERR_BORROWED", "Only checkout can mark an item borrowed");
+      if (c.id) {
+        if (c.status !== "borrowed" && this.records.openLoans(c.id).length) throw new LibraryError("ERR_ON_LOAN", "An item on loan must stay borrowed");
+        this.records.updateCatalogItem(c.id, item);
+      } else this.records.addCatalogItem({ ...item, catalog_id: this.reserveCatalogId() });
+    });
+  }
+  deleteCatalog(id: string): void {
+    this.records.transaction(() => {
+      if (this.records.hasLoans("catalog_item_id", id)) throw new LibraryError("ERR_HISTORY", "Cannot delete catalog item with loan history");
+      this.records.removeCatalogItem(id);
+    });
+  }
+
+  listPatrons(): Patron[] {
+    return this.records.patrons().map(p => ({ id: p.id, membership_id: p.membership_id, first_name: p.first_name, last_name: p.last_name, status: p.status, email: p.email ?? "", phone: p.phone ?? "", address: p.address ?? "", birthdate: p.birthdate ?? "" }));
+  }
+  savePatron(p: Patron): void {
+    if (!p || typeof p !== "object") throw new LibraryError("ERR_INPUT", "Invalid patron");
+    const data = { first_name: p.first_name, last_name: p.last_name, email: p.email || null, phone: p.phone || null, address: p.address || null, birthdate: p.birthdate || null, status: p.status };
+    this.records.transaction(() => { if (p.id) this.records.updatePatron(p.id, data); else this.records.addPatron(data); });
+  }
+  deletePatron(id: string): void {
+    this.records.transaction(() => {
+      if (this.records.hasLoans("patron_id", id)) throw new LibraryError("ERR_HISTORY", "Cannot delete patron with loan history");
+      this.records.removePatron(id);
+    });
+  }
+
+  getSettings(): Settings { return { ...this.idConfig(), ...this.loanPeriods() }; }
+  saveSettings(settings: Settings): void {
+    this.validateIdConfig(settings);
+    if (!isLoanPeriods(settings) || exceedsMaximum(settings)) throw new LibraryError("ERR_PERIOD", "Invalid loan periods");
+    this.records.transaction(() => {
+      this.records.setSetting("catalog_id_format", settings.format);
+      this.records.setSetting("catalog_id_last_number", String(settings.last_number));
+      this.records.setSetting("catalog_id_last_year", String(settings.last_year));
+      // The stored value has always held the whole settings object; only the period fields are read back.
+      this.records.setSetting("loan_periods", JSON.stringify(settings));
+    });
+  }
+  private loanPeriods(): LoanPeriods {
+    const fallback = defaultLoanPeriods();
+    try {
+      const raw = this.records.setting("loan_periods"); if (!raw) return fallback;
+      const stored = { ...fallback, ...JSON.parse(raw) } as LoanPeriods;
+      if (!isLoanPeriods(stored)) return fallback;
+      // Longer periods can be stored or imported from earlier versions; they are never offered or applied.
+      let available_periods = stored.available_periods.filter(n => n <= MAX_LOAN_DAYS);
+      if (!available_periods.length) available_periods = fallback.available_periods;
+      const default_period = available_periods.includes(stored.default_period) ? stored.default_period : available_periods.includes(fallback.default_period) ? fallback.default_period : Math.max(...available_periods);
+      return { default_period, available_periods, extension_period: Math.min(stored.extension_period, MAX_LOAN_DAYS) };
+    } catch { return fallback; }
+  }
+  private idConfig(): IdConfig {
+    const config = { format: this.records.setting("catalog_id_format") ?? "{number}/{year}", last_number: Number(this.records.setting("catalog_id_last_number") ?? "0"), last_year: Number(this.records.setting("catalog_id_last_year") ?? "0") };
+    this.validateIdConfig(config); return config;
+  }
+  private validateIdConfig(config: IdConfig): void {
+    text(config.format, "format", 100);
+    if (!isCatalogIdFormat(config.format)) throw new LibraryError("ERR_FORMAT", "Invalid catalog ID format");
+    if (!Number.isSafeInteger(config.last_number) || config.last_number < 0 || !Number.isInteger(config.last_year) || config.last_year < 0 || config.last_year > 9999) throw new LibraryError("ERR_INPUT", "Invalid catalog ID counter");
+  }
+  /** The ID the next new item gets, using the saved settings or an unsaved draft. */
+  previewCatalogId(year = new Date().getFullYear(), draft?: IdConfig): { next_id: string; current_number: number; current_year: number } {
+    if (!Number.isInteger(year) || year < 0 || year > 9999) throw new LibraryError("ERR_INPUT", "Invalid year");
+    const config = draft ?? this.idConfig(), current_year = year % 100;
+    this.validateIdConfig(config);
+    // Only a format naming the year restarts yearly. A four-digit last_year counts like its two-digit form.
+    let current_number = !config.format.includes("{year}") || config.last_year % 100 === current_year ? config.last_number + 1 : 1;
+    for (;; current_number++) {
+      const next_id = formatCatalogId(config.format, current_number, current_year);
+      text(next_id, "catalog_id", 20);
+      if (!this.records.catalogItemByNumber(next_id)) return { next_id, current_number, current_year };
+    }
+  }
+  private reserveCatalogId(): string {
+    const preview = this.previewCatalogId();
+    this.records.setSetting("catalog_id_last_number", String(preview.current_number));
+    this.records.setSetting("catalog_id_last_year", String(preview.current_year));
+    return preview.next_id;
+  }
+
+  previewCsv(input: string | Uint8Array): CsvPreview {
+    return previewCsv(input, catalogId => this.records.catalogItemByNumber(catalogId) !== null);
+  }
+  importCsv(input: string | Uint8Array, duplicateHandling: DuplicateHandling = "skip", defaultLanguage = "German"): CsvResult {
+    oneOf(duplicateHandling, ["skip", "update"], "duplicate handling"); text(defaultLanguage, "language", 50);
+    const preview = this.previewCsv(input);
+    return this.records.transaction(() => {
+      const result: CsvResult = { success_count: 0, skipped_count: 0, updated_count: 0, error_count: 0, errors: [] };
+      for (const row of preview.rows) {
+        if (row.status === "error" || !row.catalog_id || !row.title) { result.error_count++; result.errors.push({ row_number: row.row_number, error: row.errors.join("; ") }); continue; }
+        const existing = this.records.catalogItemByNumber(row.catalog_id);
+        if (existing) {
+          if (duplicateHandling === "skip") { result.skipped_count++; continue; }
+          this.records.updateCatalogItem(existing.id, { title: row.title, author: row.author || existing.author, publisher: row.publisher || existing.publisher, genre: row.genre || existing.genre, isbn: row.isbn || existing.isbn }); result.updated_count++;
+        } else {
+          this.records.addCatalogItem({ catalog_id: row.catalog_id, title: row.title, author: row.author, publisher: row.publisher, genre: row.genre, isbn: row.isbn, language: defaultLanguage }); result.success_count++;
+        }
+      }
+      return result;
+    });
+  }
+
+  getReport(request: ReportRequest): Report {
+    if (request.type === "patron") return this.patronHistory(request.patronId);
+    if (request.type === "yearly" && Number.isInteger(request.year) && request.year >= 1 && request.year <= 9999) return this.yearlyStatistics(request.year);
+    throw new LibraryError("ERR_INPUT", "Invalid report");
+  }
+  private patronHistory(id: string): Report {
+    const patron = this.records.patron(id); if (!patron) throw new LibraryError("ERR_NOT_FOUND", "Patron not found");
+    const loans = this.db.prepare(`SELECT l.loan_id, c.catalog_id, c.title, c.author, l.checkout_date, l.due_date, l.return_date, l.status FROM parity_loans l JOIN parity_catalog_items c ON c.id=l.catalog_item_id WHERE l.patron_id=? ORDER BY l.checkout_date DESC`).all(id) as unknown as { loan_id: string; catalog_id: string; title: string; author: string | null; checkout_date: string; due_date: string; return_date: string | null; status: LoanStatus }[];
+    return { type: "patron", patron_name: `${patron.first_name} ${patron.last_name}`, total_loans: loans.length, active_loans: loans.filter(l => isOpenLoan(l.status)).length, loans };
+  }
+  private yearlyStatistics(year: number): Report {
+    const prefix = String(year).padStart(4, "0");
+    const summary = this.db.prepare("SELECT COUNT(*) AS total_loans, COUNT(DISTINCT catalog_item_id) AS unique_books, COUNT(DISTINCT patron_id) AS unique_patrons FROM parity_loans WHERE substr(checkout_date,1,4)=?").get(prefix) as unknown as { total_loans: number; unique_books: number; unique_patrons: number };
+    const top_borrowed_books = this.db.prepare(`SELECT c.id AS item_id, c.catalog_id, c.title, c.author, COUNT(*) AS loan_count FROM parity_loans l JOIN parity_catalog_items c ON c.id=l.catalog_item_id WHERE substr(l.checkout_date,1,4)=? GROUP BY c.id ORDER BY loan_count DESC, c.id LIMIT 10`).all(prefix) as unknown as { item_id: string; title: string; loan_count: number }[];
+    const months = this.db.prepare("SELECT CAST(substr(checkout_date,6,2) AS INTEGER) AS month, COUNT(*) AS count FROM parity_loans WHERE substr(checkout_date,1,4)=? GROUP BY month").all(prefix) as unknown as { month: number; count: number }[];
+    return { type: "yearly", year, ...summary, top_borrowed_books, monthly_breakdown: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, count: months.find(m => m.month === i + 1)?.count ?? 0 })) };
+  }
+
+  /** Replaces all library records with a validated legacy export. Take a safety copy first. */
+  replaceLegacy(document: LegacyDocument): void {
+    this.records.transaction(() => {
+      this.db.exec("DELETE FROM parity_loans; DELETE FROM parity_display; DELETE FROM parity_catalog_items; DELETE FROM parity_patrons; DELETE FROM parity_settings;");
+      for (const item of document.data.catalog_items) this.records.addCatalogItem(item as unknown as CatalogRecord);
+      for (const patron of document.data.patrons) this.records.addPatron(patron as unknown as PatronRecord);
+      for (const loan of document.data.loans) this.records.addLoan(loan as unknown as LoanRecord);
+      const setting = this.db.prepare("INSERT INTO parity_settings(key,value,updated_at) VALUES (?,?,?)");
+      for (const row of document.data.app_settings) setting.run(row.key as string, row.value as string, row.updated_at as string);
+    });
+  }
+}
