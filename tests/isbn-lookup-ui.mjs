@@ -189,6 +189,70 @@ try {
   await button("Abbrechen");
   assert.equal(await count(), media, "cancelling stores nothing");
 
+  // Only the newest cover action takes effect. Files named "held" are decoded when the test lets them.
+  await page.evaluate(() => {
+    const decode = window.createImageBitmap.bind(window);
+    window.held = [];
+    window.createImageBitmap = async (source, options) => {
+      if (source.name?.startsWith("held")) await new Promise(resolve => window.held.push(resolve));
+      return decode(source, options);
+    };
+  });
+  const [large, small] = await Promise.all(["cover", "dnb-cover"].map(name => readFile(join(fixtures, `${name}.jpg`))));
+  const pick = async (name, buffer) => {
+    const waiting = await page.evaluate(() => window.held.length);
+    await page.getByLabel("Bilddatei als Cover").setInputFiles({ name, mimeType: "image/jpeg", buffer });
+    if (name.startsWith("held")) await page.waitForFunction(count => window.held.length > count, waiting);
+  };
+  /** Lets the oldest held file be decoded, and gives the form time to react. */
+  const release = async () => { await page.evaluate(() => window.held.shift()()); await page.waitForTimeout(500); };
+  const saveable = () => page.getByRole("button", { name: "Speichern", exact: true }).isEnabled();
+  const source = () => preview("Cover").getAttribute("src");
+  await add();
+  await pick("klein.jpg", small);
+  await preview("Cover").waitFor();
+  const newest = await source();
+  await pick("held-gross.jpg", large);
+  assert.equal(await saveable(), false, "no saving while a file is read");
+  await pick("klein.jpg", small);
+  await page.waitForTimeout(500);
+  assert.equal(await saveable(), true);
+  await release();
+  assert.equal(await source(), newest, "the later file stays");
+  await pick("held-gross.jpg", large);
+  await pick("held-zweites.jpg", small);
+  await release();
+  assert.equal(await saveable(), false, "the first file does not speak for the second");
+  await release();
+  assert.deepEqual([await saveable(), await source()], [true, newest]);
+  await pick("held-kaputt.jpg", Buffer.from([0xff, 0xd8, 0xff, 0x00]));
+  await pick("klein.jpg", small);
+  await release();
+  assert.equal(await page.getByRole("alert").count(), 0, "the replaced file is not complained about");
+  await pick("held-gross.jpg", large);
+  await button("Cover entfernen");
+  assert.equal(await saveable(), true);
+  await release();
+  assert.equal(await preview("Cover").count(), 0, "removed stays removed");
+  // A found cover does not take the place of a file that is being read, but taking it over does.
+  await pick("held-gross.jpg", large);
+  await field("ISBN").fill("9783423282383");
+  await lookUp();
+  await button("Cover übernehmen");
+  assert.equal(await saveable(), true);
+  await release();
+  assert.equal(await source(), "minibiblio://app/cover/dnb/9783423282383");
+  await button("Abbrechen");
+
+  // A cover chosen and removed again leaves nothing to ask about.
+  await add();
+  await pick("klein.jpg", small);
+  await preview("Cover").waitFor();
+  await button("Cover entfernen");
+  await page.keyboard.press("Control+f");
+  await page.locator(".search input").waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0, "nothing changed, so no question");
+
   // In English.
   await button("English");
   await page.locator(".catalog-top .primary").click();

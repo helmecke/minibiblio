@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ParityApi } from "../api";
 import { itemCover } from "../Cover";
 import { catalogStatuses, catalogTypes, type CatalogInput, type CatalogStatus, type CatalogType, type CoverInfo } from "../domain";
@@ -24,6 +24,8 @@ export default function CatalogEditor({ api, language, itemId, retired, onClose,
   /** The cover the medium has in the library. The draft holds only a change to it. */
   const [saved, setSaved] = useState<CoverInfo | undefined>();
   const [reading, setReading] = useState(false);
+  /** Raised by every cover action of staff, so that only the newest one takes effect. */
+  const coverAction = useRef(0);
   useUnsaved(edit, loaded);
   // A new item needs no load, so nothing can overwrite what is being typed.
   useLoaded(api, async source => itemId === "new" ? undefined : (await source.listCatalog()).find(entry => entry.id === itemId), item => {
@@ -37,9 +39,20 @@ export default function CatalogEditor({ api, language, itemId, retired, onClose,
   }, status.setError);
   const change = (values: Partial<CatalogInput>) => setEdit(current => current && { ...current, ...values });
   const hasCover = edit?.cover === undefined ? Boolean(saved) : edit.cover !== null;
-  const lookup = useLookup(edit ?? blankCatalog(), { hasCover, languagePreset: itemId === "new", fill: change });
+  // A file being read counts as a cover, so that a lookup only offers its own.
+  const lookup = useLookup(edit ?? blankCatalog(), { hasCover: hasCover || reading, languagePreset: itemId === "new", fill: values => {
+    if (values.cover) newCoverAction();
+    change(values);
+  } });
   const shown = edit?.cover ? previewAddress(edit.cover) : hasCover ? itemCover(itemId, saved) : undefined;
+  /** Drops the file that is still being read, and what was said about the last one. */
+  function newCoverAction() {
+    setReading(false);
+    status.setError(null);
+    return ++coverAction.current;
+  }
   function removeCover() {
+    newCoverAction();
     setEdit(current => {
       if (!current) return current;
       const { cover, ...rest } = current;
@@ -52,9 +65,10 @@ export default function CatalogEditor({ api, language, itemId, retired, onClose,
     // Choosing the same file again counts too.
     input.value = "";
     if (!file) return;
-    status.setError(null);
+    const own = newCoverAction();
     setReading(true);
     const image = await coverFromFile(file);
+    if (own !== coverAction.current) return;
     setReading(false);
     if (image === null) status.setError("coverUnusable");
     else change({ cover: { source: "file", image } });
