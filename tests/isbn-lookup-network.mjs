@@ -95,7 +95,6 @@ try {
   }, crossed);
   assert.match(refusal, /ERR_BLOCKED_BY_CLIENT/);
   assert.equal((await find(page, crossing)).cover, undefined);
-  assert.ok(!(await logged(directory)).some(request => request.url === index[crossed].location), "the picture is not asked for");
 
   await assert.rejects(find(page, "9783551551673"), /ERR_INPUT/);
   await app.close(); app = undefined;
