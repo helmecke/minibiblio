@@ -30,6 +30,8 @@ const api: DesktopLibraryApi = {
     addDonations: donations => ipcRenderer.invoke("acquisitions:addDonations", donations),
     updateDonation: donation => ipcRenderer.invoke("acquisitions:updateDonation", donation),
     removeDonation: itemId => ipcRenderer.invoke("acquisitions:removeDonation", itemId),
+    retire: retirement => ipcRenderer.invoke("acquisitions:retire", retirement),
+    undoRetirement: itemId => ipcRenderer.invoke("acquisitions:undoRetirement", itemId),
     saveMoney: entry => ipcRenderer.invoke("acquisitions:saveMoney", entry),
     deleteMoney: id => ipcRenderer.invoke("acquisitions:deleteMoney", id)
   },

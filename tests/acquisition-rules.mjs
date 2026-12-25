@@ -421,3 +421,72 @@ test("donation records can be changed and removed, and go with a deleted copy", 
     assert.deepEqual(acquisitions.overview().donations, []);
   } finally { close(); }
 });
+
+const retirement = (itemIds, extra = {}) => ({ itemIds, date: "2026-05-01", reason: "outdated", note: "", ...extra });
+const retirementRows = path => rows(path, ["acq_retirements"]).acq_retirements;
+
+test("several copies are retired at once, within the date range, all or none", () => {
+  const { path, library, acquisitions, first, second, close } = shelf();
+  try {
+    library.savePatron(person);
+    library.checkout(second, library.listPatrons()[0].id);
+    assert.throws(() => acquisitions.retire(retirement([first, second]), today), code("ERR_RETIRE_ON_LOAN"));
+    library.returnBook(second);
+    library.saveCatalog({ ...item, title: "Legacy borrowed" });
+    const legacy = library.listCatalog().find(entry => entry.title === "Legacy borrowed").id;
+    sql(path, db => db.prepare("UPDATE parity_catalog_items SET status='borrowed' WHERE id=?").run(legacy));
+    assert.throws(() => acquisitions.retire(retirement([first, legacy]), today), code("ERR_RETIRE_ON_LOAN"));
+    assert.throws(() => acquisitions.retire(retirement([first, "missing"]), today), code("ERR_NOT_FOUND"));
+    for (const date of ["1899-12-31", "2026-06-16", ""]) assert.throws(() => acquisitions.retire(retirement([first], { date }), today), code("ERR_DATE"));
+    for (const extra of [{ reason: "stolen" }, { itemIds: [] }, { itemIds: [first, first] }]) assert.throws(() => acquisitions.retire(retirement([first], extra), today), code("ERR_INPUT"));
+    assert.deepEqual(retirementRows(path), []);
+    acquisitions.retire(retirement([first, second], { note: "Fictional note" }), today);
+    for (const id of [first, second]) assert.deepEqual(library.listBooks().find(book => book.id === id).retirement, { date: "2026-05-01", reason: "outdated", note: "Fictional note" });
+    assert.throws(() => acquisitions.retire(retirement([first]), today), code("ERR_RETIRED"));
+    assert.equal(acquisitions.overview().balance, 0);
+    for (const date of ["1900-01-01", "2026-06-15"]) {
+      acquisitions.undoRetirement(first);
+      acquisitions.retire(retirement([first], { date, reason: "sold" }), today);
+    }
+  } finally { close(); }
+});
+
+test("a retired copy cannot circulate, keeps its details editable and returns unchanged", () => {
+  const { library, acquisitions, first, close } = shelf();
+  try {
+    library.savePatron(person);
+    const patron = library.listPatrons()[0].id;
+    library.checkout(first, patron);
+    library.returnBook(first);
+    acquisitions.saveInvoice(invoice([{ itemId: first, price: 100 }]), today);
+    library.saveCatalog({ ...item, title: "First", id: first, status: "damaged" });
+    const before = library.listBooks().find(book => book.id === first);
+    acquisitions.retire(retirement([first]), today);
+    assert.throws(() => library.checkout(first, patron), code("ERR_RETIRED"));
+    for (const status of ["available", "lost"]) assert.throws(() => library.saveCatalog({ ...item, id: first, status }), code("ERR_RETIRED"));
+    library.saveCatalog({ ...item, title: "Edited", id: first, status: "damaged" });
+    const number = library.listCatalog().find(entry => entry.id === first).catalog_id;
+    assert.equal(library.importCsv(Buffer.from(`title,catalog_id\nRenamed by CSV,${number}\n`), "update").updated_count, 1);
+    const retired = library.listBooks().find(book => book.id === first);
+    assert.deepEqual([retired.title, retired.status, Boolean(retired.retirement)], ["Renamed by CSV", "damaged", true]);
+    acquisitions.undoRetirement(first);
+    const restored = library.listBooks().find(book => book.id === first);
+    assert.equal(restored.retirement, undefined);
+    assert.deepEqual([restored.status, restored.origin, restored.history], [before.status, before.origin, before.history]);
+    assert.throws(() => acquisitions.undoRetirement(first), code("ERR_NOT_FOUND"));
+  } finally { close(); }
+});
+
+test("a lost copy stays current until retired, and deleting a copy removes its retirement", () => {
+  const { path, library, acquisitions, first, second, close } = shelf();
+  try {
+    library.saveCatalog({ ...item, title: "First", id: first, status: "lost" });
+    assert.equal(library.listBooks().find(book => book.id === first).retirement, undefined);
+    acquisitions.addDonations(donate([{ itemId: second }]), today);
+    acquisitions.retire(retirement([first, second], { reason: "lost" }), today);
+    library.deleteCatalog(first);
+    library.deleteCatalog(second);
+    assert.deepEqual(retirementRows(path), []);
+    assert.deepEqual(acquisitions.overview().donations, []);
+  } finally { close(); }
+});

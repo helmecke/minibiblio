@@ -158,6 +158,11 @@ export class Records {
     if (!this.catalogItem(loan.catalog_item_id) || !this.patron(loan.patron_id)) throw new LibraryError("ERR_NOT_FOUND", "Loan references missing record");
   }
 
+  /** The retirement date of a retired copy. */
+  retiredOn(catalogItemId: string): string | undefined {
+    return (this.db.prepare("SELECT retired_on AS date FROM acq_retirements WHERE catalog_item_id=?").get(catalogItemId) as { date: string } | undefined)?.date;
+  }
+
   setting(key: string): string | null {
     text(key, "key", 100);
     const row = this.db.prepare("SELECT value FROM parity_settings WHERE key=?").get(key) as { value: string } | undefined;

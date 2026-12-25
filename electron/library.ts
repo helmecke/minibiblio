@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Book, Loan, Patron as Borrower } from "../src/api";
-import type { Origin } from "../src/acquisitions";
+import type { Origin, Retirement } from "../src/acquisitions";
 import { addCalendarDays, defaultLoanPeriods, exceedsMaximum, extendedDueDate, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
 import type { Catalog, CsvPreview, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, Report, ReportRequest, Settings } from "../src/domain";
 import { previewCsv } from "./csv";
@@ -25,9 +25,11 @@ export class Library {
     const rows = this.db.prepare(`SELECT c.*, COALESCE(d.color,'blue') AS color FROM parity_catalog_items c LEFT JOIN parity_display d ON d.catalog_item_id=c.id ORDER BY c.rowid`).all() as unknown as (CatalogRecord & { color: string })[];
     const history = this.db.prepare(`SELECT p.first_name || ' ' || p.last_name AS patron, l.checkout_date AS checkoutAt, l.due_date AS dueDate, l.return_date AS returnedAt, l.status FROM parity_loans l JOIN parity_patrons p ON p.id=l.patron_id WHERE l.catalog_item_id=? ORDER BY l.checkout_date DESC, l.rowid DESC`);
     const origins = this.origins();
+    const retired = this.db.prepare("SELECT catalog_item_id AS itemId, retired_on AS date, reason, note FROM acq_retirements").all() as unknown as (Retirement & { itemId: string })[];
+    const retirements = new Map(retired.map(({ itemId, ...retirement }) => [itemId, retirement]));
     return rows.map(book => {
       const loans = (history.all(book.id) as unknown as Required<Loan>[]).map(loan => ({ ...loan, status: loanStatusAt(loan.status, loan.dueDate, now) }));
-      return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron, origin: origins.get(book.id) };
+      return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron, origin: origins.get(book.id), retirement: retirements.get(book.id) };
     });
   }
   private origins(): Map<string, Origin> {
@@ -48,6 +50,7 @@ export class Library {
     if (options && (typeof options.notes !== "string" || options.notes.length > 10000)) throw new LibraryError("ERR_INPUT", "Invalid notes");
     this.records.transaction(() => {
       const book = this.records.catalogItem(bookId), patron = this.records.patron(patronId);
+      if (book && this.records.retiredOn(book.id)) throw new LibraryError("ERR_RETIRED", "Retired items cannot be borrowed");
       if (!book || book.status !== "available") throw new LibraryError("ERR_UNAVAILABLE", "Item is not available");
       if (!patron || patron.status !== "active") throw new LibraryError("ERR_PATRON", "Patron is not active or does not exist");
       if (this.records.openLoans(bookId).length) throw new LibraryError("ERR_UNAVAILABLE", "Item already has an open loan");
@@ -88,6 +91,8 @@ export class Library {
       // "borrowed" is set by checkout. Legacy records already borrowed without a loan stay editable.
       if (c.status === "borrowed" && !(c.id && this.records.catalogItem(c.id)?.status === "borrowed")) throw new LibraryError("ERR_BORROWED", "Only checkout can mark an item borrowed");
       if (c.id) {
+        // Keeping the status is what makes undoing a retirement faithful.
+        if (this.records.retiredOn(c.id) && c.status !== this.records.catalogItem(c.id)?.status) throw new LibraryError("ERR_RETIRED", "The status of a retired item cannot change");
         if (c.status !== "borrowed" && this.records.openLoans(c.id).length) throw new LibraryError("ERR_ON_LOAN", "An item on loan must stay borrowed");
         this.records.updateCatalogItem(c.id, item);
       } else this.addItem(item);
@@ -106,6 +111,7 @@ export class Library {
       if (this.db.prepare("SELECT 1 FROM acq_invoice_items WHERE catalog_item_id=?").get(id)) throw new LibraryError("ERR_ACQUIRED", "Cannot delete catalog item on an invoice");
       if (this.records.hasLoans("catalog_item_id", id)) throw new LibraryError("ERR_HISTORY", "Cannot delete catalog item with loan history");
       this.db.prepare("DELETE FROM acq_donations WHERE catalog_item_id=?").run(id);
+      this.db.prepare("DELETE FROM acq_retirements WHERE catalog_item_id=?").run(id);
       this.records.removeCatalogItem(id);
     });
   }

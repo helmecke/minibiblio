@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { budget, isCounted, isRecordDate, MAX_CENTS, MAX_COPIES, moneyKinds } from "../src/acquisitions";
-import type { Donation, DonationChange, DonationInput, Invoice, InvoiceInput, InvoiceLine, MoneyEntry, MoneyInput, NewCopy, Overview } from "../src/acquisitions";
+import { budget, isCounted, isRecordDate, MAX_CENTS, MAX_COPIES, moneyKinds, retirementReasons } from "../src/acquisitions";
+import type { Donation, DonationChange, DonationInput, Invoice, InvoiceInput, InvoiceLine, MoneyEntry, MoneyInput, NewCopy, Overview, RetireInput } from "../src/acquisitions";
 import { LibraryError } from "../src/domain";
 import type { Library } from "./library";
 import { now as timestamp, oneOf, Records } from "./records";
@@ -89,7 +89,7 @@ export class Acquisitions {
   /** An existing copy can get an origin only while it has none and is not retired. */
   private requireEligible(itemId: string): void {
     if (!this.records.catalogItem(itemId)) throw new LibraryError("ERR_NOT_FOUND");
-    if (this.db.prepare("SELECT 1 FROM acq_retirements WHERE catalog_item_id=?").get(itemId)) throw new LibraryError("ERR_RETIRED");
+    if (this.records.retiredOn(itemId)) throw new LibraryError("ERR_RETIRED");
     if (this.db.prepare("SELECT 1 FROM acq_invoice_items WHERE catalog_item_id=? UNION ALL SELECT 1 FROM acq_donations WHERE catalog_item_id=?").get(itemId, itemId)) throw new LibraryError("ERR_ORIGIN");
   }
 
@@ -139,6 +139,30 @@ export class Acquisitions {
     const entry = this.money().find(row => row.id === id);
     if (!entry) throw new LibraryError("ERR_NOT_FOUND");
     return entry;
+  }
+
+  /** Retires all named copies or none. A copy is on loan with an open loan or the status "borrowed". */
+  retire(input: RetireInput, now = new Date()): void {
+    oneOf(input.reason, retirementReasons, "reason");
+    limited(input.note, "note", 10000);
+    if (!input.itemIds.length || input.itemIds.length > MAX_COPIES || new Set(input.itemIds).size !== input.itemIds.length) throw invalid("items");
+    recordDate(input.date, now);
+    this.records.transaction(() => {
+      const insert = this.db.prepare("INSERT INTO acq_retirements VALUES (?, ?, ?, ?, ?)");
+      for (const itemId of input.itemIds) {
+        const item = this.records.catalogItem(itemId);
+        if (!item) throw new LibraryError("ERR_NOT_FOUND");
+        if (this.records.retiredOn(itemId)) throw new LibraryError("ERR_RETIRED");
+        if (item.status === "borrowed" || this.records.openLoans(itemId).length) throw new LibraryError("ERR_RETIRE_ON_LOAN");
+        insert.run(itemId, input.date, input.reason, input.note, timestamp());
+      }
+    });
+  }
+  undoRetirement(itemId: string): void {
+    this.records.transaction(() => {
+      if (!this.records.retiredOn(itemId)) throw new LibraryError("ERR_NOT_FOUND");
+      this.db.prepare("DELETE FROM acq_retirements WHERE catalog_item_id=?").run(itemId);
+    });
   }
 
   /** Creates when `id` is absent. There is one opening balance, which alone may be zero or negative. */

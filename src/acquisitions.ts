@@ -21,6 +21,10 @@ export type Invoice = { id: string; supplier: string; date: string; shipping: nu
 export type DonationInput = { date: string; donor: string; items: ({ itemId: string } | { copy: NewCopy })[] };
 export type DonationChange = { itemId: string; date: string; donor: string };
 export type Donation = DonationChange & { catalogId: string; title: string };
+export const retirementReasons = ["worn_out", "outdated", "lost", "sold", "given_away", "other"] as const;
+export type RetirementReason = (typeof retirementReasons)[number];
+export type RetireInput = { itemIds: string[]; date: string; reason: RetirementReason; note: string };
+export type Retirement = { date: string; reason: RetirementReason; note: string };
 export type Overview = { balance: number; totals: Totals; money: MoneyEntry[]; invoices: Invoice[]; donations: Donation[] };
 /** The most lines of one invoice or copies of one action. */
 export const MAX_COPIES = 500;

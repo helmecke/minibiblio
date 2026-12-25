@@ -1,5 +1,5 @@
 import type { Catalog, CatalogStatus, CsvPreview, CsvResult, DuplicateHandling, ImportSummary, LoanStatus, Patron as PatronRecord, Report, ReportRequest, Settings } from "./domain";
-import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview } from "./acquisitions";
+import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
 
 export type Patron = { id: string; name: string };
 export type Loan = { patron: string; checkoutAt: string; returnedAt: string | null; dueDate?: string; status?: LoanStatus };
@@ -10,6 +10,8 @@ export type Book = {
   status?: CatalogStatus;
   /** Desktop only; absent while no origin is recorded. */
   origin?: Origin;
+  /** Desktop only; present while the copy is retired. */
+  retirement?: Retirement;
   history: Loan[];
 };
 export interface LibraryApi {
@@ -33,6 +35,8 @@ export interface AcquisitionsBridge {
   addDonations(donations: DonationInput): Promise<void>;
   updateDonation(donation: DonationChange): Promise<void>;
   removeDonation(itemId: string): Promise<void>;
+  retire(retirement: RetireInput): Promise<void>;
+  undoRetirement(itemId: string): Promise<void>;
   saveMoney(entry: MoneyInput): Promise<void>;
   deleteMoney(id: string): Promise<void>;
 }

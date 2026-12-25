@@ -9,7 +9,7 @@ import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
 import { isLoanDays, LibraryError } from "../src/domain";
 import type { Catalog, Patron, Settings, ReportRequest } from "../src/domain";
-import { MAX_COPIES, type DonationChange, type DonationInput, type InvoiceInput, type MoneyInput } from "../src/acquisitions";
+import { MAX_COPIES, type DonationChange, type DonationInput, type InvoiceInput, type MoneyInput, type RetireInput } from "../src/acquisitions";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "minibiblio", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.setName("MiniBiblio");
@@ -193,6 +193,12 @@ else {
       return acquisitions.updateDonation(donation as unknown as DonationChange);
     });
     register("acquisitions:removeDonation", 1, value => { id(value); return acquisitions.removeDonation(value); });
+    register("acquisitions:retire", 1, retirement => {
+      object(retirement, ["itemIds", "date", "reason", "note"]); stringFields(retirement, ["date", "reason", "note"]); list(retirement.itemIds);
+      for (const itemId of retirement.itemIds) id(itemId);
+      return acquisitions.retire(retirement as unknown as RetireInput);
+    });
+    register("acquisitions:undoRetirement", 1, value => { id(value); return acquisitions.undoRetirement(value); });
     register("acquisitions:saveMoney", 1, entry => {
       object(entry, ["id", "kind", "date", "amount", "donor", "note"]); stringFields(entry, ["id", "kind", "date", "donor", "note"], ["id"]); if (entry.id !== undefined) id(entry.id);
       cents(entry.amount);
