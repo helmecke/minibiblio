@@ -1,3 +1,75 @@
-.parity{--p-bg:#f8f8f7;--p-surface:#fff;--p-text:#26272b;--p-muted:#74757c;--p-border:#e9e9e7;--p-accent:#7059ad;display:flex;min-height:0;background:var(--p-bg);color:var(--p-text);font:14px Inter,"Segoe UI",sans-serif}
-.parity *{box-sizing:border-box}.parity button,.parity input,.parity select{font:inherit}.parity button{cursor:pointer;border:1px solid var(--p-border);border-radius:7px;background:var(--p-surface);color:var(--p-text);padding:9px 12px}.parity button:disabled{opacity:.55;cursor:not-allowed}.parity :focus-visible{outline:3px solid #a68afb;outline-offset:2px}.parity-workspace{min-width:0;flex:1}.parity h2{font-size:16px}.parity-message{background:#f4f1fb;border-radius:9px;padding:14px 16px}.parity-message{margin-bottom:16px}.parity-panel{background:var(--p-surface);border:1px solid var(--p-border);border-radius:10px;padding:22px}.parity-toolbar,.parity-actions{display:flex;align-items:end;justify-content:space-between;gap:10px;margin-bottom:16px}.parity-actions{justify-content:flex-end;margin:18px 0 0}.parity-actions button:last-child,.parity-toolbar>button{background:var(--p-accent);color:#fff;border-color:var(--p-accent)}.parity label{display:block;font-size:12px;font-weight:600}.parity input,.parity select,.parity textarea{font:inherit;display:block;width:100%;margin-top:7px;padding:9px;border:1px solid #dad9df;border-radius:7px;background:var(--p-surface);color:var(--p-text)}.parity-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}.parity-form{margin-top:24px;border-top:1px solid var(--p-border);padding-top:20px}.parity-panel.parity-form{margin-top:0;border:1px solid var(--p-border);padding:22px}.parity-table{overflow-x:auto;margin-top:18px}.parity table{width:100%;border-collapse:collapse;text-align:left}.parity th{color:var(--p-muted);background:#f8f7fa;font-size:11px;text-transform:uppercase;letter-spacing:.4px}.parity th,.parity td{padding:12px;border-bottom:1px solid var(--p-border);vertical-align:top}.parity td small{display:block;color:var(--p-muted);margin-top:4px}.parity td button{font-size:12px;padding:6px}.parity p,.parity li{line-height:1.6}.parity ul{padding-left:20px}.parity-stack{display:flex;flex-direction:column;gap:16px}.parity-stack[hidden]{display:none}.parity-toolbar h2{margin:0}.parity-tabs{display:flex;flex-wrap:wrap;gap:6px}.parity-tabs button[aria-pressed="true"]{border-color:var(--p-accent);font-weight:700}.parity fieldset{border:1px solid var(--p-border);border-radius:8px;margin:18px 0 0;padding:14px;min-width:0}.copy-line{display:flex;align-items:end;gap:12px;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--p-border)}.copy-line>strong{flex:1;align-self:center}.copy-line>.parity-grid{flex:1;margin:0;grid-template-columns:repeat(3,minmax(0,1fr))}.parity ul.copy-results{list-style:none;padding:0;margin:8px 0}.copy-results li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:4px 0}.parity dl.totals{display:grid;grid-template-columns:max-content max-content;gap:6px 24px;margin:14px 0 0}.parity dl.totals dt{color:var(--p-muted)}.parity dl.totals dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}.parity dl.totals .balance{font-weight:700;color:var(--p-text);border-top:1px solid var(--p-border);padding-top:6px}.budget-warning{border:1px solid #c99748;font-weight:600}
-@media(max-width:700px){.parity{display:block}.parity-grid{grid-template-columns:1fr}}
+/* Management screens, patrons and the catalog editor. */
+.parity { display: flex; min-height: 0; background: var(--bg); color: var(--text); font-size: 14px; }
+.parity-workspace { min-width: 0; flex: 1; }
+.parity-panel { background: var(--surface); border: solid var(--border); border-width: 0 0 1px; padding: 24px; }
+.parity-stack { display: flex; flex-direction: column; gap: 16px; }
+.parity-stack[hidden] { display: none; }
+.parity-stack .parity-stack .parity-panel { border-top-width: 1px; }
+.parity-message { background: var(--accent-bg); border-bottom: 1px solid var(--border); padding: 10px 24px; }
+.parity-message[role="alert"] { background: var(--overdue-bg); color: var(--overdue); }
+.parity-message.budget-warning { background: var(--loan-bg); color: var(--loan); border: 1px solid var(--loan); border-width: 1px 0; font-weight: 600; }
+
+.parity button, .parity input[type="file"]::file-selector-button { cursor: pointer; border: 1px solid var(--button-border); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 7px 12px; font-size: 13px; font-weight: 600; }
+.parity input[type="file"]::file-selector-button { margin-right: 10px; }
+.parity button:hover:not(:disabled) { background: var(--hover); }
+.parity button:disabled { opacity: .55; cursor: not-allowed; }
+.parity-actions button:last-child, .parity-toolbar > button { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.parity-actions button:last-child:hover:not(:disabled), .parity-toolbar > button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.parity-toolbar, .parity-actions { display: flex; align-items: end; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
+.parity-actions { justify-content: flex-end; margin: 18px 0 0; }
+/* Backup, restore and adding a copy line are not the save of this screen, and restore must not invite. */
+.parity .parity-actions.plain button:last-child { background: var(--surface); color: var(--text); border-color: var(--button-border); }
+.parity .parity-actions.plain button:last-child:hover:not(:disabled) { background: var(--hover); }
+.parity-toolbar h2 { margin: 0; }
+.parity-toolbar label { width: min(22rem, 100%); }
+/* The patron search is the catalog search field, not a labelled form field. */
+.parity label.search { display: flex; width: 290px; max-width: 100%; font-weight: 400; }
+.parity .search input { border: 0; margin: 0; padding: 0; background: transparent; }
+.parity-tabs { display: flex; flex-wrap: wrap; gap: 18px; padding: 8px 24px 0; }
+/* The tabs of style.css, not the management button above. */
+.parity .parity-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); padding: 7px 0 5px; }
+.parity .parity-tabs button:hover { color: var(--text); }
+.parity .parity-tabs button[aria-pressed="true"] { border-bottom-color: var(--accent); color: var(--accent); }
+
+.parity label { display: block; font-size: 13px; font-weight: 600; }
+.parity input, .parity select, .parity textarea { display: block; width: 100%; margin-top: 6px; padding: 7px 10px; font-weight: 400; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
+.parity input[type="checkbox"] { display: inline; width: 16px; height: 16px; margin: 0 8px 0 0; vertical-align: text-bottom; }
+.parity-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin-top: 16px; }
+.parity-form { margin-top: 32px; }
+.parity-panel > .parity-form:first-child { margin-top: 0; }
+/* The patron form opens between the search and the list. */
+.parity-toolbar + .parity-form { margin: 0 0 32px; }
+.parity .reading + h2, .parity .reading + .parity-table, .parity .parity-table + .reading { margin-top: 24px; }
+/* Forms stop at a reading width; tables beside them keep the whole panel. */
+.parity-panel form { max-width: 46rem; }
+.parity fieldset { border: 1px solid var(--border); border-radius: var(--radius); margin: 18px 0 0; padding: 14px; min-width: 0; }
+.parity legend { font-weight: 600; padding: 0 6px; }
+
+.parity-table { position: relative; overflow-x: auto; margin-top: 16px; }
+.parity table { width: 100%; border-collapse: collapse; text-align: left; }
+.parity th { color: var(--muted); text-transform: uppercase; border-top: 0; }
+.parity th, .parity td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: baseline; }
+.parity td { border-top: 0; white-space: normal; }
+.parity th:first-child, .parity td:first-child { padding-left: 0; }
+.parity td:last-child { padding-right: 0; padding-left: 12px; }
+.parity td small { display: block; color: var(--muted); margin-top: 3px; }
+.parity td button { font-size: 12px; padding: 4px 8px; }
+.parity p, .parity li { line-height: 1.6; }
+.parity ul { padding-left: 20px; }
+
+.copy-line { display: flex; align-items: end; gap: 12px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
+.copy-line > strong { flex: 1; align-self: center; }
+.copy-line > .parity-grid { flex: 1; margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.parity ul.copy-results { list-style: none; padding: 0; margin: 8px 0; }
+.copy-results li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0; }
+.parity dl.totals { display: grid; grid-template-columns: max-content max-content; gap: 6px 0; margin: 14px 0 0; }
+.parity dl.totals dt { color: var(--muted); padding-right: 24px; }
+.parity dl.totals dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.parity dl.totals .balance { font-weight: 700; color: var(--text); border-top: 1px solid var(--border); padding-top: 6px; }
+
+@media (max-width: 700px) {
+  .parity { display: block; }
+  .parity-grid { grid-template-columns: 1fr; }
+  .copy-line { flex-wrap: wrap; }
+  .copy-line > .parity-grid { flex-basis: 100%; grid-template-columns: 1fr; }
+}

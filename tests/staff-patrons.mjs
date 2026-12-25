@@ -41,7 +41,7 @@ try {
   await page.locator("tr", { hasText: "Disposable" }).waitFor({ state: "hidden" });
   await page.locator(".sidebar nav").getByRole("button", { name: /Catalog/ }).click();
   await page.getByRole("button", { name: /Fictional Book/ }).first().click();
-  assert.match(await page.locator(".detail-body").innerText(), /Fictional Reader/);
+  assert.match(await page.locator(".details").innerText(), /Fictional Reader/);
   console.log("Staff patrons: add, edit, validation, history restriction and shared data passed");
 } finally {
   await app.close();

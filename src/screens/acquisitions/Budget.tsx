@@ -3,6 +3,7 @@ import { amountText, FIRST_RECORD_DATE, formatAmount, moneyKinds, parseAmount, t
 import { localDate } from "../../domain";
 import { translate, type MessageKey } from "../../i18n";
 import { kindKeys } from "../../validation";
+import { useUnsaved } from "../../unsaved";
 import type { SectionProps } from "./section";
 
 type Draft = { id?: string; kind: MoneyKind; date: string; amount: string; donor: string; note: string };
@@ -12,9 +13,12 @@ export default function Budget({ api, overview, language, status, act }: Section
   const t = (key: MessageKey) => translate(language, key);
   const money = (cents: number) => formatAmount(cents, language);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [initial, setInitial] = useState<Draft | null>(null);
+  useUnsaved(draft, initial);
+  const start = (value: Draft) => { setInitial(value); setDraft(value); };
   const opening = overview.money.find(entry => entry.kind === "opening");
   const today = localDate(new Date());
-  const open = (entry?: MoneyEntry) => setDraft(entry ? { id: entry.id, kind: entry.kind, date: entry.date, amount: amountText(entry.amount, language), donor: entry.donor, note: entry.note } : { kind: "funding", date: today, amount: "", donor: "", note: "" });
+  const open = (entry?: MoneyEntry) => start(entry ? { id: entry.id, kind: entry.kind, date: entry.date, amount: amountText(entry.amount, language), donor: entry.donor, note: entry.note } : { kind: "funding", date: today, amount: "", donor: "", note: "" });
   function save(event: FormEvent, current: Draft) {
     event.preventDefault();
     const amount = parseAmount(current.amount);

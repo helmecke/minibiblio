@@ -138,6 +138,6 @@ try {
   await page.getByLabel("Medien suchen").fill("Grün");
   await page.getByRole("button", { name: /Wildes Grün Johanna/ }).click();
   await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();
-  assert.match(await page.locator(".panel-title").innerText(), /Verfügbar/);
+  assert.match(await page.locator(".detail-head .status").innerText(), /Verfügbar/);
   console.log(`Electron: checkout persisted in the on-loan view, renewal advanced the due date, and return/history persisted. Disposable DB: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }

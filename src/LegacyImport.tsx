@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ImportSummary } from "./domain";
 import { translate, type Language, type MessageKey } from "./i18n";
 import { legacyMessage } from "./validation";
+import { useUnsaved } from "./unsaved";
 
 export interface LegacyImportApi {
   chooseLegacyExport(): Promise<ImportSummary | null>;
@@ -16,6 +17,8 @@ export default function LegacyImport({ api, onImported, language }: { api: Legac
   const [complete, setComplete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  // A preview that can be imported, with or without consent, is work that leaving would drop.
+  useUnsaved(preview !== null && !preview.errors.length, false);
   async function choose() {
     setBusy(true); setError(""); setComplete(false); setConfirm(false);
     try { setPreview(await api.chooseLegacyExport()); }
@@ -28,7 +31,7 @@ export default function LegacyImport({ api, onImported, language }: { api: Legac
     catch { setError(t("importAborted")); }
     finally { setBusy(false); }
   }
-  return <section className="panel" aria-labelledby="migration-title">
+  return <section className="panel" aria-labelledby="migration-title"><div className="reading">
     <h2 id="migration-title">{t("importLibrary")}</h2>
     <p>{t("importFormatNotice")}</p>
     <p>{t("importPrivacyNotice")}</p>
@@ -45,5 +48,5 @@ export default function LegacyImport({ api, onImported, language }: { api: Legac
         <div><button className="primary" disabled={!confirm || busy} onClick={commit}>{t("confirmImport")}</button></div>
       </>}
     </div>}
-  </section>;
+  </div></section>;
 }

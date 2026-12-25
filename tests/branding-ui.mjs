@@ -22,7 +22,7 @@ try {
   await check();
   await page.getByRole("button", { name: "Ausgeliehen", exact: true }).click();
   await check();
-  for (const name of ["Personen", "Verwaltung", "Katalog"]) {
+  for (const name of ["Personen", "Einstellungen", "Katalog"]) {
     await page.locator(".sidebar nav").getByRole("button", { name }).click();
     await check();
   }
@@ -33,7 +33,7 @@ try {
   await check();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "English", exact: true }).click();
-  for (const name of ["Patrons", "Management", "Catalog"]) {
+  for (const name of ["Patrons", "Settings", "Catalog"]) {
     await page.locator(".sidebar nav").getByRole("button", { name }).click();
     await check();
   }

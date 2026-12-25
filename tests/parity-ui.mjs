@@ -26,15 +26,13 @@ try {
   await checkMainWidth();
   await page.getByRole("button", { name: "Ausgeliehen", exact: true }).click();
   await checkMainWidth();
-  await page.locator(".sidebar nav").getByRole("button", { name: /Verwaltung/ }).click();
-  await page.locator(".management-overview").getByRole("button", { name: "Migration" }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Migration" }).click();
   await page.getByRole("heading", { name: "Bibliothek importieren" }).waitFor();
   await page.getByText(/Der Export kann persönliche Daten enthalten/).waitFor();
   await checkMainWidth();
   await page.getByRole("button", { name: "English", exact: true }).click();
   async function openTool(name) {
-    await page.locator(".sidebar nav").getByRole("button", { name: /Management/ }).click();
-    await page.locator(".management-overview").getByRole("button", { name, exact: true }).click();
+    await page.locator(".sidebar nav").getByRole("button", { name: name, exact: true }).click();
   }
   await page.locator(".sidebar nav").getByRole("button", { name: /Catalog/ }).click();
   const ui = page.locator(".parity");
@@ -117,8 +115,7 @@ try {
   await ui.locator("tr", { hasText: "Éva" }).getByRole("button", { name: "Delete" }).click();
   await ui.getByText("Éva", { exact: true }).waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Deutsch", exact: true }).click();
-  await page.locator(".sidebar nav").getByRole("button", { name: /Verwaltung/ }).click();
-  await page.locator(".management-overview").getByRole("button", { name: "CSV-Import", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "CSV-Import" }).click();
   await ui.getByLabel("CSV-Datei").setInputFiles({ name: "invalid.csv", mimeType: "text/csv", buffer: Buffer.from("Titel;Inventarnr.\n;BROKEN\n") });
   await ui.getByRole("button", { name: "Vorschau", exact: true }).click();
   await ui.getByText("Titel ist erforderlich.", { exact: true }).waitFor();
