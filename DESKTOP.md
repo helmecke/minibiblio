@@ -37,6 +37,59 @@ directory; the app accepts `MINIBIBLIO_TEST_DIR` only within such a folder.
 Those test folders are left in place for inspection. Never point tests at a
 real library or backup.
 
+## Acquisitions
+
+The desktop application records invoices with their files, donated media, money
+entries with one dated opening balance, and retired copies. The Acquisitions
+tool under Management holds the budget, invoices, donated media, year closing
+and the yearly summary as PDF; copies are retired from the catalog. Browser mode
+has none of this. Closing a finished year locks its records and those of all
+earlier years and keeps the year's summary; only the latest closed year can be
+reopened. The summary names no donor and contains no notes or attached files.
+
+Money amounts are stored as integer cents. The rules live in
+`electron/acquisitions.ts`, the amount and balance calculation in
+`src/acquisitions.ts`. Check them with `npm run test:acquisitions` (headless,
+part of `npm test`) and `npm run test:acquisitions-ui` (Electron, isolated
+profile, manual).
+
+### Upgrade and rollback
+
+This version uses schema version 4, which only adds tables. At first start it
+copies the version 3 library to `MiniBiblio.sqlite.before-v4.bak` beside it and
+then upgrades. If that file already exists and no longer matches the library, a
+second copy named `.before-v4-<id>.bak` is written; no copy is overwritten.
+
+Earlier versions cannot open a version 4 library or restore a version 4 backup.
+To go back:
+
+1. Quit the application.
+2. Keep a copy of the current `MiniBiblio.sqlite` elsewhere.
+3. Find the copy written by the most recent upgrade. Among
+   `MiniBiblio.sqlite.before-v4.bak` and any
+   `MiniBiblio.sqlite.before-v4-<id>.bak`, it is the one with the newest
+   "Date modified". After an earlier rollback and a second upgrade it has
+   `<id>` in its name, and `.before-v4.bak` is the older state. The exception:
+   if you restored `.before-v4.bak` and upgraded again without entering
+   anything, that upgrade reused it and wrote no new copy.
+4. Install the earlier version and put a copy of that file in place of
+   `MiniBiblio.sqlite`.
+
+Everything entered after that upgrade is lost. This version restores version 3
+and 4 backups; a version 3
+backup leaves the acquisitions records empty. A legacy import removes all
+acquisitions records, invoice files, retirements and closed years, after its
+safety copy.
+
+### Attached files
+
+Files attached to invoices are stored inside the library. They make the
+library, every backup and every automatic safety copy larger by their size.
+Safety copies are never deleted automatically; the operator may remove old ones.
+To show an attachment, the app writes a copy into its own
+`minibiblio-files-*` folder under the system temp directory and clears that
+folder at start and quit.
+
 ## Windows development
 
 From the repository root in PowerShell, with Node.js 24+ and npm installed:
@@ -64,6 +117,7 @@ Open `http://127.0.0.1:5173/`. In a second terminal:
 npm run test:browser
 npm run test:desktop
 npm run test:initialization
+npm run test:acquisitions-ui
 npm run test:branding
 node tests/profile-isolation.mjs
 node tests/parity-ui.mjs

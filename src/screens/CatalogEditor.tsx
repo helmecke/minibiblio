@@ -8,7 +8,7 @@ const blankCatalog = (): Catalog => ({ title: "", author: "", isbn: "", publishe
 const textFields = ["title", "author", "isbn", "publisher", "year", "genre", "language", "location", "description"] as const;
 
 /** Adds a catalog item (`itemId` "new") or edits an existing one. */
-export default function CatalogEditor({ api, language, itemId, onClose, onChanged }: { api: ParityApi; language: Language; itemId: string; onClose: () => void; onChanged: () => void }) {
+export default function CatalogEditor({ api, language, itemId, retired, onClose, onChanged }: { api: ParityApi; language: Language; itemId: string; /** A retired copy keeps its status. */ retired: boolean; onClose: () => void; onChanged: () => void }) {
   const t = (key: MessageKey) => translate(language, key);
   const status = useScreenStatus(language);
   const [edit, setEdit] = useState<Catalog | null>(() => itemId === "new" ? blankCatalog() : null);
@@ -26,7 +26,7 @@ export default function CatalogEditor({ api, language, itemId, onClose, onChange
         <div className="parity-grid">
           {textFields.map(key => <label key={key}>{key === "isbn" ? "ISBN" : t(key)}<input required={key === "title"} type={key === "year" ? "number" : "text"} value={edit[key]} onChange={e => setEdit({ ...edit, [key]: e.target.value })}/></label>)}
           <label>{t("type")}<select value={edit.type} onChange={e => setEdit({ ...edit, type: e.target.value as CatalogType })}>{catalogTypes.map(v => <option key={v} value={v}>{t(v)}</option>)}</select></label>
-          <label>{t("status")}<select value={edit.status} onChange={e => setEdit({ ...edit, status: e.target.value as CatalogStatus })}>{catalogStatuses.filter(v => v !== "borrowed" || mayKeepBorrowed).map(v => <option key={v} value={v}>{t(v)}</option>)}</select></label>
+          <label>{t("status")}{retired ? <input readOnly value={t("retired")}/> : <select value={edit.status} onChange={e => setEdit({ ...edit, status: e.target.value as CatalogStatus })}>{catalogStatuses.filter(v => v !== "borrowed" || mayKeepBorrowed).map(v => <option key={v} value={v}>{t(v)}</option>)}</select>}</label>
         </div>
         <div className="parity-actions"><button type="button" onClick={onClose}>{t("cancel")}</button><button disabled={status.busy}>{t("save")}</button></div>
       </form>}

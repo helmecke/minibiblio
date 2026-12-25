@@ -23,6 +23,25 @@ const api: DesktopLibraryApi = {
     backup: () => ipcRenderer.invoke("library:backup"),
     restore: () => ipcRenderer.invoke("library:restore")
   },
+  acquisitions: {
+    overview: () => ipcRenderer.invoke("acquisitions:overview"),
+    saveInvoice: invoice => ipcRenderer.invoke("acquisitions:saveInvoice", invoice),
+    deleteInvoice: id => ipcRenderer.invoke("acquisitions:deleteInvoice", id),
+    addDonations: donations => ipcRenderer.invoke("acquisitions:addDonations", donations),
+    updateDonation: donation => ipcRenderer.invoke("acquisitions:updateDonation", donation),
+    removeDonation: itemId => ipcRenderer.invoke("acquisitions:removeDonation", itemId),
+    addFiles: invoiceId => ipcRenderer.invoke("acquisitions:addFiles", invoiceId),
+    openFile: fileId => ipcRenderer.invoke("acquisitions:openFile", fileId),
+    saveFile: fileId => ipcRenderer.invoke("acquisitions:saveFile", fileId),
+    deleteFile: fileId => ipcRenderer.invoke("acquisitions:deleteFile", fileId),
+    exportSummary: (year, language) => ipcRenderer.invoke("acquisitions:exportSummary", year, language),
+    closeYear: year => ipcRenderer.invoke("acquisitions:closeYear", year),
+    reopenYear: year => ipcRenderer.invoke("acquisitions:reopenYear", year),
+    retire: retirement => ipcRenderer.invoke("acquisitions:retire", retirement),
+    undoRetirement: itemId => ipcRenderer.invoke("acquisitions:undoRetirement", itemId),
+    saveMoney: entry => ipcRenderer.invoke("acquisitions:saveMoney", entry),
+    deleteMoney: id => ipcRenderer.invoke("acquisitions:deleteMoney", id)
+  },
   chooseLegacyExport: () => ipcRenderer.invoke("legacy:choose"),
   commitLegacyExport: () => ipcRenderer.invoke("legacy:commit")
 };

@@ -1,14 +1,17 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from "electron";
 import { mkdirSync, openSync, fstatSync, readSync, closeSync, existsSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { openLibrary } from "./database";
+import { clearFolder, readSelection, suggestedName, writeForOpening } from "./files";
+import { summaryHtml } from "./summary-html";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
 import { isLoanDays, LibraryError } from "../src/domain";
-import type { Catalog, Patron, Settings, ReportRequest } from "../src/domain";
+import type { Catalog, ErrorCode, Patron, Settings, ReportRequest } from "../src/domain";
+import { MAX_COPIES, MAX_FILE_BYTES, type DonationChange, type DonationInput, type InvoiceInput, type MoneyInput, type RetireInput } from "../src/acquisitions";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "minibiblio", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.setName("MiniBiblio");
@@ -27,6 +30,8 @@ if (testDir) {
 let database: ReturnType<typeof openLibrary> | undefined;
 let window: BrowserWindow | undefined;
 let selectedExport: { bytes: Buffer; hash: string } | undefined;
+/** The summary being printed, served from memory only while its hidden window loads it. */
+let summaryPage: string | undefined;
 const MAX_EXPORT = 64 * 1024 * 1024;
 const MAX_CSV = 16 * 1024 * 1024;
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -39,14 +44,28 @@ function object(value: unknown, fields: string[]): asserts value is Record<strin
 function stringFields(value: Record<string, unknown>, fields: string[], optional: string[] = []): void {
   for (const field of fields) if (!(optional.includes(field) && value[field] === undefined) && (typeof value[field] !== "string" || (value[field] as string).length > 1000000)) throw new LibraryError("ERR_INPUT");
 }
+function integer(value: unknown): asserts value is number {
+  if (!Number.isSafeInteger(value)) throw new LibraryError("ERR_INPUT");
+}
+function list(value: unknown): asserts value is unknown[] {
+  if (!Array.isArray(value) || value.length > MAX_COPIES) throw new LibraryError("ERR_INPUT");
+}
+/** A form line names an existing copy or describes a new one. */
+function copyReference(line: Record<string, unknown>): void {
+  if ((line.itemId === undefined) === (line.copy === undefined)) throw new LibraryError("ERR_INPUT");
+  if (line.copy === undefined) { id(line.itemId); return; }
+  const fields = ["title", "author", "type", "isbn", "language"];
+  object(line.copy, fields); stringFields(line.copy, fields);
+}
 function bytes(value: unknown): asserts value is Uint8Array {
   if (!(value instanceof Uint8Array) || value.byteLength > MAX_CSV) throw new LibraryError("ERR_INPUT");
 }
-function readBounded(path: string): Buffer {
+function readBounded(path: string, max = MAX_EXPORT, tooLarge: ErrorCode = "ERR_INPUT"): Buffer {
   const fd = openSync(path, "r");
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > MAX_EXPORT) throw new LibraryError("ERR_INPUT");
+    if (!stat.isFile()) throw new LibraryError("ERR_INPUT");
+    if (stat.size > max) throw new LibraryError(tooLarge);
     const result = Buffer.alloc(stat.size);
     let offset = 0;
     while (offset < result.length) { const count = readSync(fd, result, offset, result.length - offset, offset); if (!count) throw new LibraryError("ERR_INPUT"); offset += count; }
@@ -64,12 +83,27 @@ function checkpointForTests(checkpoint: string): void {
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
+  /** Copies written for opening. One folder per profile, so that each run clears only its own. */
+  const openedFiles = () => join(app.getPath("temp"), `minibiblio-files-${hash(Buffer.from(app.getPath("userData"))).slice(0, 16)}`);
+  /** Prints in a window of its own that runs no script and has no bridge. */
+  async function printPdf(html: string): Promise<Buffer> {
+    summaryPage = html;
+    const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+    try {
+      await printer.loadURL("minibiblio://app/summary.html");
+      return await printer.webContents.printToPDF({ pageSize: "A4", preferCSSPageSize: true });
+    } finally { summaryPage = undefined; printer.destroy(); }
+  }
   app.on("second-instance", () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
   app.whenReady().then(async () => {
     const root = resolve(app.getAppPath(), "dist");
     protocol.handle("minibiblio", request => {
       const url = new URL(request.url);
       if (url.hostname !== "app") return new Response("Not found", { status: 404 });
+      if (url.pathname === "/summary.html") {
+        return summaryPage === undefined ? new Response("Not found", { status: 404 })
+          : new Response(summaryPage, { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+      }
       const target = resolve(root, "." + decodeURIComponent(url.pathname));
       if (target !== root && !target.startsWith(root + sep)) return new Response("Forbidden", { status: 403 });
       return net.fetch(pathToFileURL(target === root ? join(root, "index.html") : target).toString());
@@ -77,6 +111,7 @@ else {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     const path = app.getPath("userData");
     mkdirSync(path, { recursive: true });
+    clearFolder(openedFiles());
     database = openLibrary(join(path, "MiniBiblio.sqlite"), testDir ? checkpointForTests : undefined, Boolean(testDir));
     window = new BrowserWindow({
       width: 1440, height: 900, show: true,
@@ -102,7 +137,7 @@ else {
         }
       });
     };
-    const library = database.library, backups = database.backups;
+    const library = database.library, backups = database.backups, acquisitions = database.acquisitions;
     register("library:listBooks", 0, () => library.listBooks());
     register("library:listPatrons", 0, () => library.listBorrowers());
     register("library:checkout", 3, (bookId, patronId, options) => {
@@ -161,6 +196,67 @@ else {
       if (result.canceled || result.filePaths.length !== 1) return false;
       backups.restoreFrom(result.filePaths[0], Boolean(testDir && process.env.MINIBIBLIO_TEST_FAIL_RESTORE === "1")); return true;
     });
+    register("acquisitions:overview", 0, () => acquisitions.overview());
+    register("acquisitions:saveInvoice", 1, invoice => {
+      object(invoice, ["id", "supplier", "date", "shipping", "note", "lines"]); stringFields(invoice, ["id", "supplier", "date", "note"], ["id"]); if (invoice.id !== undefined) id(invoice.id);
+      integer(invoice.shipping); list(invoice.lines);
+      for (const line of invoice.lines) { object(line, ["itemId", "copy", "price"]); copyReference(line); integer(line.price); }
+      return acquisitions.saveInvoice(invoice as unknown as InvoiceInput);
+    });
+    register("acquisitions:deleteInvoice", 1, value => { id(value); return acquisitions.deleteInvoice(value); });
+    register("acquisitions:addDonations", 1, donations => {
+      object(donations, ["date", "donor", "items"]); stringFields(donations, ["date", "donor"]); list(donations.items);
+      for (const item of donations.items) { object(item, ["itemId", "copy"]); copyReference(item); }
+      return acquisitions.addDonations(donations as unknown as DonationInput);
+    });
+    register("acquisitions:updateDonation", 1, donation => {
+      object(donation, ["itemId", "date", "donor"]); stringFields(donation, ["itemId", "date", "donor"]); id(donation.itemId);
+      return acquisitions.updateDonation(donation as unknown as DonationChange);
+    });
+    register("acquisitions:removeDonation", 1, value => { id(value); return acquisitions.removeDonation(value); });
+    register("acquisitions:retire", 1, retirement => {
+      object(retirement, ["itemIds", "date", "reason", "note"]); stringFields(retirement, ["date", "reason", "note"]); list(retirement.itemIds);
+      for (const itemId of retirement.itemIds) id(itemId);
+      return acquisitions.retire(retirement as unknown as RetireInput);
+    });
+    register("acquisitions:undoRetirement", 1, value => { id(value); return acquisitions.undoRetirement(value); });
+    register("acquisitions:saveMoney", 1, entry => {
+      object(entry, ["id", "kind", "date", "amount", "donor", "note"]); stringFields(entry, ["id", "kind", "date", "donor", "note"], ["id"]); if (entry.id !== undefined) id(entry.id);
+      integer(entry.amount);
+      return acquisitions.saveMoney(entry as unknown as MoneyInput);
+    });
+    register("acquisitions:deleteMoney", 1, value => { id(value); return acquisitions.deleteMoney(value); });
+    register("acquisitions:addFiles", 1, async invoiceId => {
+      id(invoiceId);
+      const result = await dialog.showOpenDialog(window!, { properties: ["openFile", "multiSelections"] });
+      if (result.canceled || !result.filePaths.length) return false;
+      acquisitions.addFiles(invoiceId, readSelection(result.filePaths, path => readBounded(path, MAX_FILE_BYTES, "ERR_FILE_SIZE")));
+      return true;
+    });
+    register("acquisitions:openFile", 1, async fileId => {
+      id(fileId);
+      const file = acquisitions.file(fileId);
+      // openPath reports failure as a non-empty string.
+      if (await shell.openPath(writeForOpening(openedFiles(), file.name, file.content))) throw new LibraryError("ERR_FILE_OPEN");
+    });
+    register("acquisitions:saveFile", 1, async fileId => {
+      id(fileId);
+      const file = acquisitions.file(fileId);
+      const result = await dialog.showSaveDialog(window!, { defaultPath: suggestedName(file.name) });
+      if (result.canceled || !result.filePath) return false;
+      backups.writeOutside(result.filePath, file.content); return true;
+    });
+    register("acquisitions:deleteFile", 1, value => { id(value); return acquisitions.deleteFile(value); });
+    register("acquisitions:exportSummary", 2, async (year, language) => {
+      integer(year);
+      if (language !== "de" && language !== "en") throw new LibraryError("ERR_INPUT");
+      const html = summaryHtml(acquisitions.summary(year), language);
+      const result = await dialog.showSaveDialog(window!, { defaultPath: `minibiblio-${year}.pdf`, filters: [{ name: "PDF", extensions: ["pdf"] }] });
+      if (result.canceled || !result.filePath) return false;
+      backups.writeOutside(result.filePath, await printPdf(html)); return true;
+    });
+    register("acquisitions:closeYear", 1, year => { integer(year); return acquisitions.closeYear(year); });
+    register("acquisitions:reopenYear", 1, year => { integer(year); return acquisitions.reopenYear(year); });
     register("legacy:choose", 0, async () => {
       selectedExport = undefined;
       const result = await dialog.showOpenDialog(window!, { properties: ["openFile"], filters: [{ name: "JSON", extensions: ["json"] }] });
@@ -191,5 +287,5 @@ else {
     app.quit();
   });
   app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", () => database?.close());
+  app.on("before-quit", () => { database?.close(); clearFolder(openedFiles()); });
 }

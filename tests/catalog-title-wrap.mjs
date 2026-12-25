@@ -17,8 +17,8 @@ try {
   await page.getByLabel("Medien suchen").waitFor();
   assert.ok(await page.getByRole("columnheader", { name: "Inventarnummer" }).isVisible());
   const fixture = page.locator("tbody tr").filter({ has: page.getByRole("button", { name: "Wildes Grün ansehen" }) });
-  assert.equal((await fixture.locator("td").nth(3).innerText()).trim(), "MB-00127");
-  assert.ok(await fixture.locator("td").nth(3).isVisible());
+  assert.equal((await fixture.locator("td").nth(4).innerText()).trim(), "MB-00127");
+  assert.ok(await fixture.locator("td").nth(4).isVisible());
   const originalId = await page.evaluate(async () => (await window.library.parity.listCatalog()).find(item => item.title === "Wildes Grün").catalog_id);
   assert.equal(originalId, "MB-00127");
   await page.evaluate(async titles => {
@@ -38,7 +38,7 @@ try {
     assert.equal((await strong.textContent()).replaceAll("\n", ""), title);
     assert.equal(await strong.evaluate(element => getComputedStyle(element).whiteSpace), "pre");
     assert.ok(await strong.isVisible());
-    assert.ok((await row.locator("td").nth(3).textContent()).trim(), "catalog ID is present");
+    assert.ok((await row.locator("td").nth(4).textContent()).trim(), "catalog ID is present");
   }
   const shortHeight = await page.locator("tbody tr").filter({ has: page.getByRole("button", { name: `${titles[0][0]} ansehen` }) }).locator("strong").evaluate(e => e.getBoundingClientRect().height);
   const longHeight = await page.locator("tbody tr").filter({ has: page.getByRole("button", { name: `${titles[1][0]} ansehen` }) }).locator("strong").evaluate(e => e.getBoundingClientRect().height);

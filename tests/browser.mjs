@@ -47,7 +47,7 @@ try {
   await page.locator(".sidebar nav").getByRole("button", { name: "Personen" }).click();
   await page.getByText("Personenverwaltung ist nur im Desktop verfügbar.").waitFor();
   await page.locator(".sidebar nav").getByRole("button", { name: "Verwaltung" }).click();
-  for (const label of ["Berichte", "CSV-Import", "Einstellungen", "Migration"]) {
+  for (const label of ["Berichte", "Erwerbung", "CSV-Import", "Einstellungen", "Migration"]) {
     await page.getByRole("button", { name: label, exact: true }).click();
     await page.getByText(/nur im Desktop verfügbar/).waitFor();
     await page.locator(".topbar").getByRole("button", { name: "Verwaltung" }).click();
@@ -55,6 +55,12 @@ try {
   await page.locator(".sidebar nav").getByRole("button", { name: "Katalog" }).click();
   assert.equal(await page.getByRole("button", { name: "Hinzufügen", exact: true }).count(), 0);
   assert.equal(await page.title(), "MiniBiblio");
+  // Retiring belongs to the desktop application: no selection, retire action or retired view here.
+  assert.equal(await page.locator("tbody input[type=checkbox]").count(), 0);
+  assert.equal(await page.getByRole("button", { name: /Ausgesondert|Aussondern/ }).count(), 0);
+  await page.locator("tbody .book-link").first().click();
+  assert.equal(await page.getByRole("button", { name: /Aussonder/ }).count(), 0);
+  await page.getByRole("button", { name: "Zurück zu Katalog" }).click();
   const catalogIds = await page.locator("tbody tr td:nth-child(4)").allTextContents();
   assert.equal(catalogIds.length, 56);
   assert.equal(new Set(catalogIds).size, 56);

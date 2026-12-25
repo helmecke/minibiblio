@@ -28,7 +28,7 @@ try {
   assert.ok(await page.locator(":focus").evaluate(el => parseFloat(getComputedStyle(el).outlineWidth)) >= 2.5);
   await page.keyboard.press("Enter");
   await page.locator(".management-overview").waitFor();
-  await tabTo(".management-overview button:nth-child(3)");
+  await tabTo(".management-overview button:nth-child(4)");
   await page.keyboard.press("Enter");
   await page.getByLabel("Katalognummernformat").waitFor();
   await tabTo(".parity-form label:first-child input");
@@ -84,6 +84,9 @@ try {
   assert.equal(await page.getByRole("checkbox", { name: "Nur verfügbare Medien" }).isChecked(), true);
   await tabTo(".search input");
   await page.keyboard.insertText("Wildes Grün");
+  // The list of all media offers a selection checkbox before each title.
+  await page.keyboard.press("Tab");
+  assert.equal(await page.getByRole("checkbox", { name: /^Wildes Grün .* auswählen$/ }).evaluate(el => el === document.activeElement), true);
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await tabTo(".detail-head button.primary");

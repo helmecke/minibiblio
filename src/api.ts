@@ -1,4 +1,5 @@
 import type { Catalog, CatalogStatus, CsvPreview, CsvResult, DuplicateHandling, ImportSummary, LoanStatus, Patron as PatronRecord, Report, ReportRequest, Settings } from "./domain";
+import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
 
 export type Patron = { id: string; name: string };
 export type Loan = { patron: string; checkoutAt: string; returnedAt: string | null; dueDate?: string; status?: LoanStatus };
@@ -7,6 +8,10 @@ export type Book = {
   catalogId?: string;
   isbn: string; color: string; description: string; patron?: string;
   status?: CatalogStatus;
+  /** Desktop only; absent while no origin is recorded. */
+  origin?: Origin;
+  /** Desktop only; present while the copy is retired. */
+  retirement?: Retirement;
   history: Loan[];
 };
 export interface LibraryApi {
@@ -18,8 +23,32 @@ export interface LibraryApi {
 }
 export interface DesktopLibraryApi extends LibraryApi {
   parity: ParityBridge;
+  acquisitions: AcquisitionsBridge;
   chooseLegacyExport(): Promise<ImportSummary | null>;
   commitLegacyExport(): Promise<ImportSummary>;
+}
+/** Acquisitions and retirement operations across the preload bridge. Save methods create when id is absent. */
+export interface AcquisitionsBridge {
+  overview(): Promise<Overview>;
+  saveInvoice(invoice: InvoiceInput): Promise<string>;
+  deleteInvoice(id: string): Promise<void>;
+  addDonations(donations: DonationInput): Promise<void>;
+  updateDonation(donation: DonationChange): Promise<void>;
+  removeDonation(itemId: string): Promise<void>;
+  /** Asks for files and attaches them; false when cancelled. */
+  addFiles(invoiceId: string): Promise<boolean>;
+  openFile(fileId: string): Promise<void>;
+  /** Asks where to save a copy; false when cancelled. */
+  saveFile(fileId: string): Promise<boolean>;
+  deleteFile(fileId: string): Promise<void>;
+  /** Asks where to save the year's PDF; false when cancelled. */
+  exportSummary(year: number, language: "de" | "en"): Promise<boolean>;
+  closeYear(year: number): Promise<void>;
+  reopenYear(year: number): Promise<void>;
+  retire(retirement: RetireInput): Promise<void>;
+  undoRetirement(itemId: string): Promise<void>;
+  saveMoney(entry: MoneyInput): Promise<void>;
+  deleteMoney(id: string): Promise<void>;
 }
 /** Management operations across the preload bridge. Save methods create when id is absent and update otherwise. */
 export interface ParityBridge {

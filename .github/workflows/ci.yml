@@ -39,6 +39,8 @@ jobs:
         run: npm run test:review
       - name: Verify library rules (headless)
         run: npm run test:rules
+      - name: Verify acquisition rules (headless)
+        run: npm run test:acquisitions
       - name: Verify profile isolation (headless)
         run: node tests/profile-isolation.mjs
       - name: Check installer safety configuration (static)

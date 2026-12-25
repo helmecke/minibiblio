@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { yearOf } from "../src/acquisitions";
 import { catalogStatuses, catalogTypes, isOpenLoan, LibraryError, loanStatuses, patronStatuses } from "../src/domain";
 import type { CatalogStatus, CatalogType, LoanStatus, PatronStatus } from "../src/domain";
 
@@ -156,6 +157,23 @@ export class Records {
   }
   private requireReferences(loan: LoanRecord): void {
     if (!this.catalogItem(loan.catalog_item_id) || !this.patron(loan.patron_id)) throw new LibraryError("ERR_NOT_FOUND", "Loan references missing record");
+  }
+
+  /** The latest closed year. It locks itself and all earlier years. */
+  closedThrough(): number | undefined {
+    return (this.db.prepare("SELECT MAX(year) AS year FROM acq_closed_years").get() as { year: number | null }).year ?? undefined;
+  }
+  isLocked(date: string): boolean {
+    const through = this.closedThrough();
+    return through !== undefined && yearOf(date) <= through;
+  }
+  /** Every change to an acquisitions record passes its old and its new date through here. */
+  assertOpen(date: string): void {
+    if (this.isLocked(date)) throw new LibraryError("ERR_YEAR_CLOSED", "The year is closed");
+  }
+  /** The retirement date of a retired copy. */
+  retiredOn(catalogItemId: string): string | undefined {
+    return (this.db.prepare("SELECT retired_on AS date FROM acq_retirements WHERE catalog_item_id=?").get(catalogItemId) as { date: string } | undefined)?.date;
   }
 
   setting(key: string): string | null {

@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { books, patrons } from "../src/fixtures";
 import type { Book } from "../src/api";
 import { snapshot } from "./backup";
@@ -16,10 +17,10 @@ function atomic(db: DatabaseSync, work: () => void): void {
   catch (error) { db.exec("ROLLBACK"); throw error; }
 }
 
-/** Brings the library at `path` to schema version 3, keeping a safety copy of every earlier state. */
+/** Brings the library at `path` to schema version 4, keeping a safety copy of every earlier state. */
 export function migrate(db: DatabaseSync, path: string, existing: boolean, { testCheckpoint, seedFixtures }: Options): void {
   const version = userVersion(db);
-  if (version > 3) throw new Error("The database was created by a newer version.");
+  if (version > 4) throw new Error("The database was created by a newer version.");
   if (version < 1) {
     if (existing) snapshot(db, `${path}.before-v1.bak`);
     atomic(db, () => { createV1(db, seedFixtures); db.exec("PRAGMA user_version=1"); });
@@ -36,6 +37,51 @@ export function migrate(db: DatabaseSync, path: string, existing: boolean, { tes
       db.exec("PRAGMA user_version=3");
     });
   }
+  if (version < 4) {
+    ensureV4SafetyCopy(db, `${path}.before-v4`);
+    atomic(db, () => {
+      createAcquisitions(db);
+      testCheckpoint?.("schema-v4-before-commit");
+      db.exec("PRAGMA user_version=4");
+    });
+  }
+}
+
+/** Version 4 only adds tables. Amounts are cents, dates local calendar days (YYYY-MM-DD). */
+function createAcquisitions(db: DatabaseSync): void {
+  db.exec(`CREATE TABLE acq_invoices (
+    id TEXT PRIMARY KEY NOT NULL, supplier TEXT NOT NULL, invoice_date TEXT NOT NULL,
+    shipping_cents INTEGER NOT NULL CHECK (shipping_cents BETWEEN 0 AND 1000000000), note TEXT NOT NULL,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE TABLE acq_invoice_items (
+    catalog_item_id TEXT PRIMARY KEY NOT NULL REFERENCES parity_catalog_items(id),
+    invoice_id TEXT NOT NULL REFERENCES acq_invoices(id),
+    price_cents INTEGER NOT NULL CHECK (price_cents BETWEEN 0 AND 1000000000)
+  );
+  CREATE INDEX acq_invoice_items_invoice ON acq_invoice_items(invoice_id);
+  CREATE TABLE acq_donations (
+    catalog_item_id TEXT PRIMARY KEY NOT NULL REFERENCES parity_catalog_items(id),
+    donated_on TEXT NOT NULL, donor TEXT NOT NULL
+  );
+  CREATE TABLE acq_money (
+    id TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('opening', 'funding', 'donation', 'refund')),
+    entry_date TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents BETWEEN -1000000000 AND 1000000000 AND (kind = 'opening' OR amount_cents > 0)),
+    donor TEXT NOT NULL, note TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX acq_one_opening ON acq_money(kind) WHERE kind = 'opening';
+  CREATE TABLE acq_retirements (
+    catalog_item_id TEXT PRIMARY KEY NOT NULL REFERENCES parity_catalog_items(id), retired_on TEXT NOT NULL,
+    reason TEXT NOT NULL CHECK (reason IN ('worn_out', 'outdated', 'lost', 'sold', 'given_away', 'other')),
+    note TEXT NOT NULL, created_at TEXT NOT NULL
+  );
+  CREATE TABLE acq_files (
+    id TEXT PRIMARY KEY NOT NULL, invoice_id TEXT NOT NULL REFERENCES acq_invoices(id), name TEXT NOT NULL,
+    size INTEGER NOT NULL CHECK (size >= 0), content BLOB NOT NULL, added_at TEXT NOT NULL
+  );
+  CREATE INDEX acq_files_invoice ON acq_files(invoice_id);
+  CREATE TABLE acq_closed_years (year INTEGER PRIMARY KEY, summary TEXT NOT NULL);`);
 }
 
 function createV1(db: DatabaseSync, seedFixtures: boolean): void {
@@ -95,19 +141,34 @@ function upgradeToV2(db: DatabaseSync): void {
   for (const l of oldLoans) records.addLoan({ id: `v1-${l.id}`, loan_id: `v1-${l.id}`, catalog_item_id: l.book_id, patron_id: l.patron_id, checkout_date: l.checkout_at, due_date: new Date(Date.parse(l.checkout_at) + 14 * 86400000).toISOString(), return_date: l.returned_at, status: l.returned_at ? "returned" : "active", notes: null, created_at: l.checkout_at, updated_at: l.returned_at ?? l.checkout_at });
 }
 
-/** An interrupted v3 upgrade leaves its safety copy behind; reuse it only if it still matches. */
-function ensureV3SafetyCopy(db: DatabaseSync, path: string): void {
-  if (!existsSync(path)) { snapshot(db, path); return; }
+/** Why the safety copy at `path` cannot stand in for the library at schema `version`; undefined if it can. */
+function copyMismatch(db: DatabaseSync, path: string, version: number): "is not valid" | "does not match the library" | undefined {
   const backup = new DatabaseSync(path, { readOnly: true });
   try {
     const integrity = backup.prepare("PRAGMA integrity_check").all().map(row => Object.values(row)[0]);
-    if (userVersion(backup) !== 2 || integrity.length !== 1 || integrity[0] !== "ok" || backup.prepare("PRAGMA foreign_key_check").all().length) {
-      throw new Error("Existing migration safety copy is not valid; migration aborted.");
-    }
+    if (userVersion(backup) !== version || integrity.length !== 1 || integrity[0] !== "ok" || backup.prepare("PRAGMA foreign_key_check").all().length) return "is not valid";
+    // Versions 2 and 3 hold the same tables.
     for (const table of ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"]) {
       const currentRows = db.prepare(`SELECT * FROM main."${table}"`).all().map(row => JSON.stringify(row)).sort();
       const backupRows = backup.prepare(`SELECT * FROM main."${table}"`).all().map(row => JSON.stringify(row)).sort();
-      if (JSON.stringify(currentRows) !== JSON.stringify(backupRows)) throw new Error("Existing migration safety copy does not match the library; migration aborted.");
+      if (JSON.stringify(currentRows) !== JSON.stringify(backupRows)) return "does not match the library";
     }
   } finally { backup.close(); }
+}
+
+/** An interrupted v3 upgrade leaves its safety copy behind; reuse it only if it still matches. */
+function ensureV3SafetyCopy(db: DatabaseSync, path: string): void {
+  if (!existsSync(path)) { snapshot(db, path); return; }
+  const mismatch = copyMismatch(db, path, 2);
+  if (mismatch) throw new Error(`Existing migration safety copy ${mismatch}; migration aborted.`);
+}
+
+/** After a rollback and further use, or a partly written copy, a second copy is taken. Nothing is overwritten. */
+function ensureV4SafetyCopy(db: DatabaseSync, stem: string): void {
+  const path = `${stem}.bak`;
+  if (!existsSync(path)) { snapshot(db, path); return; }
+  let matches = false;
+  // A file that cannot be read as a database is kept as it is.
+  try { matches = !copyMismatch(db, path, 3); } catch { /* copy again below */ }
+  if (!matches) snapshot(db, `${stem}-${randomUUID()}.bak`);
 }
