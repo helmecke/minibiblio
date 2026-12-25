@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { yearOf } from "../src/acquisitions";
 import { catalogStatuses, catalogTypes, isOpenLoan, LibraryError, loanStatuses, MAX_COVER_BYTES, patronStatuses } from "../src/domain";
 import type { CatalogStatus, CatalogType, CoverInfo, CoverInput, LoanStatus, PatronStatus } from "../src/domain";
+import { normalizeIsbn, toIsbn13 } from "../src/isbn-lookup";
 
 export interface CatalogRecord {
   id: string; catalog_id: string; type: CatalogType; title: string;
@@ -142,8 +143,10 @@ export class Records {
     oneOf(cover?.source, ["openlibrary", "file", "dnb"], "cover");
     let isbn: string | null = null, image: Buffer | null = null;
     if (cover.source === "dnb") {
-      if (typeof cover.isbn !== "string" || !/^(\d{13}|\d{9}[\dX])$/.test(cover.isbn)) throw invalid("cover");
-      isbn = cover.isbn;
+      const valid = typeof cover.isbn === "string" ? normalizeIsbn(cover.isbn) : undefined;
+      if (!valid) throw invalid("cover");
+      // The cover address of the German National Library accepts only the 13-digit form.
+      isbn = toIsbn13(valid);
     } else image = picture(cover.image);
     this.db.prepare("INSERT OR REPLACE INTO item_covers VALUES (?, ?, ?, ?, ?)").run(catalogItemId, cover.source, isbn, image, now());
   }
