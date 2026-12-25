@@ -54,6 +54,10 @@
 .parity td:last-child { padding-right: 0; padding-left: 12px; }
 .parity td small { display: block; color: var(--muted); margin-top: 3px; }
 .parity td button { font-size: 12px; padding: 4px 8px; }
+/* Long names and addresses wrap before the two buttons stack. */
+.parity td.buttons { white-space: nowrap; }
+/* A name opens the person page: text in the face of titles, not a button. */
+.parity td button.name-link { border: 0; background: none; padding: 0; text-align: left; font-family: var(--font-serif); font-size: 15px; }
 .parity p, .parity li { line-height: 1.6; }
 .parity ul { padding-left: 20px; }
 

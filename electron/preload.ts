@@ -6,7 +6,10 @@ const api: DesktopLibraryApi = {
   listPatrons: () => ipcRenderer.invoke("library:listPatrons"),
   checkout: (bookId, patronId, options) => ipcRenderer.invoke("library:checkout", bookId, patronId, options ?? null),
   returnBook: (bookId, notes) => ipcRenderer.invoke("library:returnBook", bookId, notes ?? ""),
+  undoReturn: returnId => ipcRenderer.invoke("library:undoReturn", returnId),
   extendLoan: bookId => ipcRenderer.invoke("library:extendLoan", bookId),
+  checkoutMany: (bookIds, patronId, options) => ipcRenderer.invoke("library:checkoutMany", bookIds, patronId, options),
+  listPatronLoans: patronId => ipcRenderer.invoke("library:listPatronLoans", patronId),
   parity: {
     listCatalog: () => ipcRenderer.invoke("parity:listCatalog"),
     saveCatalog: item => ipcRenderer.invoke("parity:saveCatalog", item),

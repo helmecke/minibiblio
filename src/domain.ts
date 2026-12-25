@@ -67,6 +67,8 @@ export type CsvPreviewRow = { row_number: number; title?: string | null; author?
 export type CsvPreview = { total_rows: number; valid_rows: number; warning_rows: number; error_rows: number; columns_detected: string[]; has_author_column?: boolean; has_publisher_column?: boolean; rows: CsvPreviewRow[] };
 export type CsvResult = { success_count: number; skipped_count: number; updated_count: number; error_count: number; errors: { row_number: number; error: string }[] };
 export type Settings = LoanPeriods & { format: string; last_number: number; last_year: number };
+/** One loan of a patron, with the medium it is about. */
+export type PatronLoan = { itemId: string; loan_id: string; catalog_id: string; title: string; author: string | null; checkout_date: string; due_date: string; return_date: string | null; status: LoanStatus };
 export type ReportRequest = { type: "patron"; patronId: string } | { type: "yearly"; year: number };
 export type Report = { type: "patron"; patron_name: string; total_loans: number; active_loans: number; loans: { loan_id: string; catalog_id: string; title: string; checkout_date: string; due_date: string; return_date: string | null; status: LoanStatus }[] } | { type: "yearly"; year: number; total_loans: number; unique_books: number; unique_patrons: number; monthly_breakdown: { month: number; count: number }[]; top_borrowed_books: { item_id: string; title: string; loan_count: number }[] };
 
@@ -79,7 +81,7 @@ export type ImportSummary = { revision: string; counts: Record<LegacyTable, numb
 /** Stable codes are the only error detail that crosses the IPC boundary. */
 export const errorCodes = [
   "ERR_REQUEST", "ERR_INPUT", "ERR_HISTORY", "ERR_FORMAT", "ERR_CSV", "ERR_DUPLICATE", "ERR_NOT_FOUND",
-  "ERR_UNAVAILABLE", "ERR_PATRON", "ERR_NO_LOAN", "ERR_ON_LOAN", "ERR_BORROWED", "ERR_PERIOD",
+  "ERR_UNAVAILABLE", "ERR_PATRON", "ERR_NO_LOAN", "ERR_UNDO", "ERR_ON_LOAN", "ERR_BORROWED", "ERR_PERIOD",
   "ERR_BACKUP_TARGET", "ERR_BACKUP_INVALID", "ERR_DATE", "ERR_OPENING", "ERR_ORIGIN", "ERR_RETIRED", "ERR_ACQUIRED", "ERR_RETIRE_ON_LOAN",
   "ERR_YEAR_CLOSED", "ERR_YEAR_ORDER", "ERR_OPENING_LOCKED",
   "ERR_FILE_SIZE", "ERR_FILE_TYPE", "ERR_FILE_OPEN", "ERR_SAVE_TARGET", "ERR_FILE_READ", "ERR_FILE_WRITE"

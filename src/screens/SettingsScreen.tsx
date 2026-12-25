@@ -8,7 +8,7 @@ import { Screen, useLoaded, useScreenStatus } from "./Screen";
 const numberFields = [["last_number", "lastNumber", 0], ["last_year", "lastYear", 0], ["default_period", "defaultPeriod", 1], ["extension_period", "extension", 1]] as const;
 
 /** Catalog numbering and loan periods, plus backup and restore. */
-export default function SettingsScreen({ api, language }: { api: ParityApi; language: Language }) {
+export default function SettingsScreen({ api, language, onRestored }: { api: ParityApi; language: Language; onRestored: () => void }) {
   const t = (key: MessageKey) => translate(language, key);
   const status = useScreenStatus(language);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -34,7 +34,7 @@ export default function SettingsScreen({ api, language }: { api: ParityApi; lang
   const backup = () => void status.run(async () => { if (await api.backup()) status.setNotice("backupDone"); });
   const restore = () => {
     if (window.confirm(t("restoreConfirm"))) void status.run(async () => {
-      if (await api.restore()) { show(await api.getSettings()); status.setNotice("restoreDone"); }
+      if (await api.restore()) { onRestored(); show(await api.getSettings()); status.setNotice("restoreDone"); }
     });
   };
   return <Screen language={language} status={status}>

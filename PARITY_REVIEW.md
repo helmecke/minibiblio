@@ -12,12 +12,16 @@ in Git history, not runnable files or current dependencies.
   management screens expose these operations and fields. Deletes with linked
   loans are rejected rather than cascading. `tests/parity-ui.mjs` exercises
   create/edit/delete through the renderer and bridge; `tests/keyboard-ui.mjs`
-  creates both using the keyboard.
+  creates both using the keyboard. A name in Patrons opens the person page.
 - **Circulation:** historical `api/routers/loans.py` provided checkout, return, extension,
   dates and notes. Desktop checkout, return and extension use transactions and
   retain notes and history. `tests/migrated.mjs` covers the real bridge with an
   exported fictional PostgreSQL fixture and restarts. The legacy and desktop
-  screen layouts differ.
+  screen layouts differ. Desktop lists open loans under Loans, records a return
+  without a confirmation and can undo it while the application stays open, shows
+  a person's current and past loans, and lends several media to one person in
+  one transaction; the borrower is chosen by typing. `tests/loans-ui.mjs` covers
+  these.
 - **CSV:** historical legacy `api/routers/import_router.py` detected duplicates only
   by `catalog_id`; `create` fell through to insertion **with the same ID**.
   Historical `alembic/versions/d5f9316aa91f_create_catalog_items_table.py` made

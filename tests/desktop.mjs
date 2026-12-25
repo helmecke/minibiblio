@@ -92,7 +92,8 @@ try {
   await page.getByLabel("Medien suchen").fill("Grün");
   await page.getByRole("button", { name: /Wildes Grün Johanna/ }).click();
   await page.getByRole("button", { name: /Medium ausleihen/ }).click();
-  await page.getByLabel("Person").selectOption("p2");
+  await page.getByRole("combobox", { name: "Person" }).fill("Max");
+  await page.getByRole("option", { name: /Max Muster/ }).click();
   await page.getByRole("button", { name: "Ausleihe bestätigen" }).click();
   await page.getByText("Max Muster", { exact: false }).first().waitFor();
   await mkdir("evidence", { recursive: true });
@@ -110,11 +111,10 @@ try {
   console.log("Electron: sandbox and isolation enabled; duplicate loan and unknown patron rejected");
   await app.close();
   ({ app, page: globalThis.page } = await open());
-  const loans = page.getByRole("button", { name: "Ausgeliehen", exact: true });
-  const allMedia = page.getByRole("button", { name: "Alle Medien", exact: true });
+  const loans = page.locator(".sidebar nav").getByRole("button", { name: "Ausleihen", exact: true });
   await loans.click();
-  assert.equal(await page.locator(".sidebar nav").getByRole("button", { name: /Katalog/ }).getAttribute("aria-current"), "page");
-  await page.getByLabel("Medien suchen").fill("Grün");
+  assert.equal(await loans.getAttribute("aria-current"), "page");
+  await page.getByLabel("Ausleihen suchen").fill("Grün");
   await page.getByRole("cell", { name: "Max Muster", exact: true }).waitFor();
   await page.getByRole("button", { name: /Wildes Grün Johanna/ }).click();
   await page.getByText("Aktuell ausgeliehen an").waitFor();
@@ -126,12 +126,11 @@ try {
   await page.getByRole("status").getByText("Die Ausleihe wurde verlängert.").waitFor();
   assert.ok(Date.parse(await readDueDate()) > Date.parse(beforeRenewal));
   await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
-  await page.getByRole("button", { name: "Rückgabe bestätigen" }).click();
   await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();
   await page.getByRole("button", { name: "Zurück zu Ausleihen" }).click();
-  assert.equal(await loans.getAttribute("aria-pressed"), "true");
+  assert.equal(await loans.getAttribute("aria-current"), "page");
   assert.equal(await page.locator("tbody tr").count(), 0);
-  await allMedia.click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Katalog", exact: true }).click();
   await page.getByRole("button", { name: /Wildes Grün Johanna/ }).waitFor();
   await app.close();
   ({ app, page: globalThis.page } = await open());
@@ -139,5 +138,5 @@ try {
   await page.getByRole("button", { name: /Wildes Grün Johanna/ }).click();
   await page.getByText("Max Muster · Zurückgegeben", { exact: false }).waitFor();
   assert.match(await page.locator(".detail-head .status").innerText(), /Verfügbar/);
-  console.log(`Electron: checkout persisted in the on-loan view, renewal advanced the due date, and return/history persisted. Disposable DB: ${directory}`);
+  console.log(`Electron: checkout persisted in Loans, renewal advanced the due date, and return/history persisted. Disposable DB: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }

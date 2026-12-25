@@ -41,6 +41,10 @@ try {
     await acquisitions.addDonations({ date: day, donor: "Fiktiver Spender", items: [{ copy: { title: "Fiktive Buchspende", author: "Test", type: "book", isbn: "", language: "German" } }] });
     const old = (await window.library.listBooks()).find(book => book.title === "Fiktion Alte Karten");
     await acquisitions.retire({ itemIds: [old.id], date: day, reason: "worn_out", note: "Fiktiv" });
+    // A past loan beside the fixture's current one, for the person page.
+    const stars = (await window.library.listBooks()).find(book => book.title === "Fiktion Sterne");
+    await window.library.checkout(stars.id, "p1");
+    await window.library.returnBook(stars.id);
   });
   await page.reload();
   await page.locator("tbody tr").first().waitFor();
@@ -75,8 +79,9 @@ try {
     if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
     await nav("Katalog");
     await shot("01-media-all");
-    await view("Ausgeliehen");
-    await shot("02-media-on-loan");
+    await nav("Ausleihen");
+    await shot("02-loans");
+    await nav("Katalog");
     await view("Ausgesondert");
     await shot("03-media-retired");
 
@@ -85,6 +90,11 @@ try {
     await button("Medium ausleihen");
     await page.getByRole("dialog").waitFor();
     await shot("05-dialog-checkout");
+    await page.getByRole("combobox", { name: "Person" }).fill("a");
+    await page.locator(".suggestion").first().waitFor();
+    await shot("05b-dialog-checkout-suggestions");
+    await page.keyboard.press("Escape");
+    await page.locator(".suggestion").first().waitFor({ state: "hidden" });
     await closeDialog();
     await button("Aussondern");
     await page.getByRole("dialog").waitFor();
@@ -97,13 +107,24 @@ try {
     await open("Zwischen den Zeilen");
     await shot("08-item-overdue");
     await button("Rückgabe erfassen");
-    await page.getByRole("dialog").waitFor();
-    await shot("09-dialog-return");
-    await closeDialog();
+    await page.locator(".return-notice").waitFor();
+    await shot("09-return-notice");
+    // Taken back, so that the other theme finds the loan as it was.
+    await page.locator(".return-notice").getByRole("button", { name: "Rückgängig" }).click();
+    await page.locator(".return-notice").waitFor({ state: "hidden" });
 
     await nav("Personen");
     await page.locator(".parity-table tbody tr").first().waitFor();
     await shot("10-patrons");
+    await button("Anna Beispiel");
+    await page.locator(".person .catalog-panel tbody tr").first().waitFor();
+    await pages("10b-person");
+    const search = page.getByLabel("Medium zum Ausleihen suchen");
+    await search.fill("Fiktion");
+    await button("Hinzufügen: Fiktion Wolken");
+    await button("Hinzufügen: Fiktion Wellen");
+    await pages("10c-person-lending");
+    await nav("Personen");
     await button("Hinzufügen");
     await pages("11-patron-form");
 

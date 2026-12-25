@@ -1,7 +1,8 @@
-import type { Catalog, CatalogStatus, CsvPreview, CsvResult, DuplicateHandling, ImportSummary, LoanStatus, Patron as PatronRecord, Report, ReportRequest, Settings } from "./domain";
+import type { Catalog, CatalogStatus, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
 
-export type Patron = { id: string; name: string };
+/** A borrower to choose; the membership number tells equal names apart. */
+export type Patron = { id: string; name: string; membershipId: string };
 export type Loan = { patron: string; checkoutAt: string; returnedAt: string | null; dueDate?: string; status?: LoanStatus };
 export type Book = {
   id: string; title: string; author: string; category: string; year: string;
@@ -12,16 +13,25 @@ export type Book = {
   origin?: Origin;
   /** Desktop only; present while the copy is retired. */
   retirement?: Retirement;
+  /** Present while the latest return of this medium can be undone. */
+  undoReturn?: string;
   history: Loan[];
 };
+/** The medium that stopped lending several at once, and why. */
+export type LendingRefusal = { itemId: string; code: ErrorCode };
 export interface LibraryApi {
   listBooks(): Promise<Book[]>;
   listPatrons(): Promise<Patron[]>;
   checkout(bookId: string, patronId: string, options?: { dueDays: number; notes: string }): Promise<void>;
-  returnBook(bookId: string, notes?: string): Promise<void>;
+  /** Returns the id under which `undoReturn` reverses this return. */
+  returnBook(bookId: string, notes?: string): Promise<string>;
+  undoReturn(returnId: string): Promise<void>;
   extendLoan(bookId: string): Promise<void>;
 }
 export interface DesktopLibraryApi extends LibraryApi {
+  /** Lends all media or none; resolves to the medium that stopped it, if one did. */
+  checkoutMany(bookIds: string[], patronId: string, options: { dueDays: number; notes: string }): Promise<LendingRefusal | undefined>;
+  listPatronLoans(patronId: string): Promise<PatronLoan[]>;
   parity: ParityBridge;
   acquisitions: AcquisitionsBridge;
   chooseLegacyExport(): Promise<ImportSummary | null>;

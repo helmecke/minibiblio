@@ -97,7 +97,8 @@ try {
   await page.getByText(item.catalog_id, { exact: true }).waitFor();
   await page.locator("tbody .book-link").first().click();
   await page.getByRole("button", { name: /Medium ausleihen/ }).click();
-  await page.getByLabel("Person").selectOption(patron.id);
+  await page.getByRole("combobox", { name: "Person" }).fill(patron.membership_id);
+  await page.locator(".suggestion").click();
   await page.getByLabel("Leihfrist").selectOption("21");
   await page.getByLabel("Notizen").fill("Fiktion: Äpfel & Öl");
   await page.getByRole("button", { name: "Ausleihe bestätigen" }).click();
@@ -122,9 +123,8 @@ try {
   assert.equal(books.find(x => x.id === item.id).patron, `${patron.first_name} ${patron.last_name}`);
   await page.getByLabel("Medien suchen").fill(item.title);
   await page.locator("tbody .book-link").first().click();
+  await page.getByLabel("Rückgabenotiz").fill("Zurück: Grüße");
   await page.getByRole("button", { name: /Rückgabe erfassen/ }).click();
-  await page.getByLabel("Notizen").fill("Zurück: Grüße");
-  await page.getByRole("button", { name: "Rückgabe bestätigen" }).click();
   await page.getByText("wurde zurückgegeben", { exact: false }).first().waitFor();
   await app.close();
   ({ app, page } = await open());

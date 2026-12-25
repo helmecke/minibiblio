@@ -1,6 +1,6 @@
 import type { Book, Patron } from "./api";
 export const patrons: Patron[] = [
-  { id: "p1", name: "Anna Beispiel" }, { id: "p2", name: "Max Muster" }, { id: "p3", name: "Lea Fantasie" }
+  { id: "p1", name: "Anna Beispiel", membershipId: "LIB-0001" }, { id: "p3", name: "Lea Fantasie", membershipId: "LIB-0003" }, { id: "p2", name: "Max Muster", membershipId: "LIB-0002" }
 ];
 export const books: Omit<Book, "history" | "patron">[] = [
   { id: "MB-00142", title: "Der Duft der kleinen Dinge", author: "Mara Winter", category: "Roman", year: "2023", isbn: "978-3-000-00142-1", color: "rose", description: "Eine Geschichte über Neuanfänge, unerwartete Begegnungen und die kleinen Dinge, die bleiben." },
