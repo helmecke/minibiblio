@@ -1,0 +1,113 @@
+import { DatabaseSync } from "node:sqlite";
+import { existsSync } from "node:fs";
+import { books, patrons } from "../src/fixtures";
+import type { Book } from "../src/api";
+import { snapshot } from "./backup";
+import { Records } from "./records";
+
+type OldBook = Omit<Book, "history" | "patron">;
+type OldLoan = { id: number; book_id: string; patron_id: string; checkout_at: string; returned_at: string | null };
+type Options = { testCheckpoint?: (checkpoint: string) => void; seedFixtures: boolean };
+
+const userVersion = (db: DatabaseSync) => Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
+function atomic(db: DatabaseSync, work: () => void): void {
+  db.exec("BEGIN IMMEDIATE");
+  try { work(); db.exec("COMMIT"); }
+  catch (error) { db.exec("ROLLBACK"); throw error; }
+}
+
+/** Brings the library at `path` to schema version 3, keeping a safety copy of every earlier state. */
+export function migrate(db: DatabaseSync, path: string, existing: boolean, { testCheckpoint, seedFixtures }: Options): void {
+  const version = userVersion(db);
+  if (version > 3) throw new Error("The database was created by a newer version.");
+  if (version < 1) {
+    if (existing) snapshot(db, `${path}.before-v1.bak`);
+    atomic(db, () => { createV1(db, seedFixtures); db.exec("PRAGMA user_version=1"); });
+  }
+  if (version < 2) {
+    snapshot(db, `${path}.before-v2.bak`);
+    atomic(db, () => { upgradeToV2(db); db.exec("PRAGMA user_version=2"); });
+  }
+  if (version < 3) {
+    ensureV3SafetyCopy(db, `${path}.before-v3.bak`);
+    atomic(db, () => {
+      db.exec("ALTER TABLE parity_catalog_items ADD COLUMN condition_notes TEXT NOT NULL DEFAULT ''");
+      testCheckpoint?.("schema-v3-before-commit");
+      db.exec("PRAGMA user_version=3");
+    });
+  }
+}
+
+function createV1(db: DatabaseSync, seedFixtures: boolean): void {
+  db.exec(`CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, category TEXT NOT NULL, year TEXT NOT NULL, isbn TEXT NOT NULL, color TEXT NOT NULL, description TEXT NOT NULL);
+    CREATE TABLE patrons (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE loans (id INTEGER PRIMARY KEY, book_id TEXT NOT NULL REFERENCES books(id), patron_id TEXT NOT NULL REFERENCES patrons(id), checkout_at TEXT NOT NULL, returned_at TEXT);
+    CREATE UNIQUE INDEX one_active_loan ON loans(book_id) WHERE returned_at IS NULL;`);
+  if (!seedFixtures) return;
+  const addBook = db.prepare("INSERT INTO books VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+  for (const b of books) addBook.run(b.id, b.title, b.author, b.category, b.year, b.isbn, b.color, b.description);
+  const addPatron = db.prepare("INSERT INTO patrons VALUES (?, ?)");
+  for (const p of patrons) addPatron.run(p.id, p.name);
+  const loan = db.prepare("INSERT INTO loans(book_id, patron_id, checkout_at, returned_at) VALUES (?, ?, ?, ?)");
+  loan.run("MB-00138", "p1", "2026-01-01T10:00:00.000Z", null);
+  loan.run("MB-00105", "p2", "2026-01-02T10:00:00.000Z", null);
+  loan.run("MB-00127", "p3", "2025-11-01T10:00:00.000Z", "2025-11-15T10:00:00.000Z");
+}
+
+/** Creates the v2 tables and copies the v1 records into them; the v1 tables stay untouched. */
+function upgradeToV2(db: DatabaseSync): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS parity_catalog_items (
+    id TEXT PRIMARY KEY NOT NULL, catalog_id TEXT NOT NULL UNIQUE, type TEXT NOT NULL,
+    title TEXT NOT NULL, author TEXT, isbn TEXT, publisher TEXT, year INTEGER,
+    description TEXT, genre TEXT, language TEXT NOT NULL, location TEXT, status TEXT NOT NULL,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS parity_patrons (
+    id TEXT PRIMARY KEY NOT NULL, membership_id TEXT NOT NULL UNIQUE, first_name TEXT NOT NULL,
+    last_name TEXT NOT NULL, email TEXT, phone TEXT, address TEXT, birthdate TEXT,
+    status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS parity_loans (
+    id TEXT PRIMARY KEY NOT NULL, loan_id TEXT NOT NULL UNIQUE, catalog_item_id TEXT NOT NULL
+      REFERENCES parity_catalog_items(id), patron_id TEXT NOT NULL REFERENCES parity_patrons(id),
+    checkout_date TEXT NOT NULL, due_date TEXT NOT NULL, return_date TEXT, status TEXT NOT NULL,
+    notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS parity_loans_patron ON parity_loans(patron_id);
+  CREATE INDEX IF NOT EXISTS parity_loans_catalog ON parity_loans(catalog_item_id);
+  CREATE TABLE IF NOT EXISTS parity_settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL);`);
+  db.exec(`CREATE TABLE parity_display (catalog_item_id TEXT PRIMARY KEY REFERENCES parity_catalog_items(id), color TEXT NOT NULL);
+    CREATE UNIQUE INDEX parity_one_open_loan ON parity_loans(catalog_item_id) WHERE status IN ('active', 'overdue');`);
+  const records = new Records(db);
+  const oldBooks = db.prepare("SELECT * FROM books ORDER BY rowid").all() as unknown as OldBook[];
+  const oldPatrons = db.prepare("SELECT * FROM patrons ORDER BY rowid").all() as unknown as { id: string; name: string }[];
+  const oldLoans = db.prepare("SELECT * FROM loans ORDER BY id").all() as unknown as OldLoan[];
+  const open = new Set(oldLoans.filter(l => !l.returned_at).map(l => l.book_id));
+  const display = db.prepare("INSERT INTO parity_display VALUES (?, ?)");
+  for (const b of oldBooks) {
+    records.addCatalogItem({ id: b.id, catalog_id: b.id, title: b.title, author: b.author || null, isbn: b.isbn || null, genre: b.category || null, year: b.year ? Number(b.year) : null, description: b.description || null, status: open.has(b.id) ? "borrowed" : "available" });
+    display.run(b.id, b.color);
+  }
+  for (const p of oldPatrons) {
+    const parts = p.name.trim().split(/\s+/), first_name = parts.shift() || "?", last_name = parts.join(" ") || "?";
+    records.addPatron({ id: p.id, membership_id: p.id, first_name, last_name });
+  }
+  for (const l of oldLoans) records.addLoan({ id: `v1-${l.id}`, loan_id: `v1-${l.id}`, catalog_item_id: l.book_id, patron_id: l.patron_id, checkout_date: l.checkout_at, due_date: new Date(Date.parse(l.checkout_at) + 14 * 86400000).toISOString(), return_date: l.returned_at, status: l.returned_at ? "returned" : "active", notes: null, created_at: l.checkout_at, updated_at: l.returned_at ?? l.checkout_at });
+}
+
+/** An interrupted v3 upgrade leaves its safety copy behind; reuse it only if it still matches. */
+function ensureV3SafetyCopy(db: DatabaseSync, path: string): void {
+  if (!existsSync(path)) { snapshot(db, path); return; }
+  const backup = new DatabaseSync(path, { readOnly: true });
+  try {
+    const integrity = backup.prepare("PRAGMA integrity_check").all().map(row => Object.values(row)[0]);
+    if (userVersion(backup) !== 2 || integrity.length !== 1 || integrity[0] !== "ok" || backup.prepare("PRAGMA foreign_key_check").all().length) {
+      throw new Error("Existing migration safety copy is not valid; migration aborted.");
+    }
+    for (const table of ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"]) {
+      const currentRows = db.prepare(`SELECT * FROM main."${table}"`).all().map(row => JSON.stringify(row)).sort();
+      const backupRows = backup.prepare(`SELECT * FROM main."${table}"`).all().map(row => JSON.stringify(row)).sort();
+      if (JSON.stringify(currentRows) !== JSON.stringify(backupRows)) throw new Error("Existing migration safety copy does not match the library; migration aborted.");
+    }
+  } finally { backup.close(); }
+}

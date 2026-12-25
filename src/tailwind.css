@@ -30,11 +30,8 @@
 .field textarea { @apply mt-2 block w-full rounded-[7px] border border-[var(--border)] bg-[var(--surface)] p-2 text-[var(--text)]; }
 .field + .field { @apply mt-3; }
 .field textarea:focus-visible { @apply outline-[3px] outline-offset-[3px] outline-[#a68afb]; }
-.parity-content { width: 100%; padding: 24px 0 0; }
+.parity-content { width: 100%; padding: 0; }
 .app[data-theme="dark"] .parity { --p-bg:#19191d; --p-surface:#222227; --p-text:#eeedf1; --p-muted:#a19fa9; --p-border:#36353c; --p-accent:#a78bdd; }
-.app[data-theme="dark"] .parity-sidebar { background:#1d1d21; }
-.app[data-theme="dark"] .parity-sidebar nav button.selected,
-.app[data-theme="dark"] .parity-banner,
 .app[data-theme="dark"] .parity-message { background:#373044; color:#e8e0fa; }
 .app[data-theme="dark"] .parity th { background:#2b2a30; }
 .app[data-theme="dark"] .parity input,

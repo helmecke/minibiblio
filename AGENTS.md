@@ -16,7 +16,7 @@ Use English for all development work, including code, identifiers, comments, doc
 
 - `npm run build` type-checks before bundling the renderer and Electron. `npm run test:desktop` builds first; other Electron UI scripts require a current build (for example, `node tests/catalog-title-wrap.mjs`).
 - For `npm run test:browser`, first start `npm run dev` on `127.0.0.1:5173`. The test defaults to Windows Edge; set `BROWSER_PATH` for another Chromium executable.
-- `npm test` runs only database initialization, legacy-import validation, and signing-mode checks. Windows CI also runs `node tests/profile-isolation.mjs` and `npm run test:installer-safety`; GUI and installed-app acceptance are manual. See `DESKTOP.md` for focused checks and `PARITY_REVIEW.md` before claiming legacy workflow parity.
+- `npm test` runs headless checks only: database initialization, legacy-import validation, signing mode, review regressions, and library rules. Windows CI also runs `node tests/profile-isolation.mjs` and `npm run test:installer-safety`; GUI and installed-app acceptance are manual. See `DESKTOP.md` for focused checks and `PARITY_REVIEW.md` before claiming legacy workflow parity.
 
 ## Legacy data and releases
 

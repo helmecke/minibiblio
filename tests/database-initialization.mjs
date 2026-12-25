@@ -11,7 +11,12 @@ await mkdir(join(tmpdir(), "opencode"), { recursive: true });
 const directory = await mkdtemp(join(tmpdir(), "opencode", "minibiblio-test-init-"));
 const out = join(directory, "database.cjs");
 await build({ entryPoints: ["electron/database.ts"], outfile: out, platform: "node", format: "cjs", bundle: true });
-const { LibraryDatabase } = createRequire(import.meta.url)(out);
+const { openLibrary } = createRequire(import.meta.url)(out);
+function loanCount(path) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try { return db.prepare("SELECT COUNT(*) AS n FROM parity_loans").get().n; }
+  finally { db.close(); }
+}
 const tables = ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
 function snapshot(path) {
   const db = new DatabaseSync(path, { readOnly: true });
@@ -24,47 +29,53 @@ function snapshot(path) {
 }
 
 const normalPath = join(directory, "normal.sqlite");
-let library = new LibraryDatabase(normalPath);
+let opened = openLibrary(normalPath);
+let library = opened.library;
 try {
   assert.deepEqual(await library.listBooks(), []);
-  assert.deepEqual(await library.listPatrons(), []);
+  assert.deepEqual(library.listBorrowers(), []);
   assert.deepEqual(library.listCatalog(), []);
-  assert.deepEqual(library.listParityPatrons(), []);
-  assert.deepEqual(library.parity.listLoans(), []);
-} finally { library.close(); }
+  assert.deepEqual(library.listPatrons(), []);
+  assert.equal(loanCount(normalPath), 0);
+} finally { opened.close(); }
 for (const rows of Object.values(snapshot(normalPath))) assert.deepEqual(rows, []);
 
 // Even explicit test mode must not seed an already initialized empty library.
-library = new LibraryDatabase(normalPath, undefined, true);
-try { assert.deepEqual(await library.listBooks(), []); } finally { library.close(); }
+opened = openLibrary(normalPath, undefined, true);
+library = opened.library;
+try { assert.deepEqual(await library.listBooks(), []); } finally { opened.close(); }
 for (const rows of Object.values(snapshot(normalPath))) assert.deepEqual(rows, []);
 
 // Normal user records survive reopening, with no fixture records added.
-library = new LibraryDatabase(normalPath);
+opened = openLibrary(normalPath);
+library = opened.library;
 try {
-  library.parity.createCatalogItem({ id: "real-book", catalog_id: "1/26", title: "User-owned book" });
-  library.parity.createPatron({ id: "real-patron", membership_id: "USER-1", first_name: "User", last_name: "Record" });
-  await library.checkout("real-book", "real-patron");
-} finally { library.close(); }
+  library.saveCatalog({ title: "User-owned book", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: "English", location: "", type: "book", status: "available" });
+  library.savePatron({ first_name: "User", last_name: "Record", email: "", phone: "", address: "", birthdate: "", status: "active" });
+  library.checkout(library.listCatalog()[0].id, library.listBorrowers()[0].id);
+} finally { opened.close(); }
 const userRecords = snapshot(normalPath);
-library = new LibraryDatabase(normalPath);
+opened = openLibrary(normalPath);
+library = opened.library;
 try {
   assert.equal((await library.listBooks()).length, 1);
-  assert.equal((await library.listPatrons()).length, 1);
-} finally { library.close(); }
+  assert.equal((library.listBorrowers()).length, 1);
+} finally { opened.close(); }
 assert.deepEqual(snapshot(normalPath), userRecords);
 
 // Isolated test fixtures retain their catalog, patrons, and loan history.
 const fixturePath = join(directory, "fixtures.sqlite");
-library = new LibraryDatabase(fixturePath, undefined, true);
+opened = openLibrary(fixturePath, undefined, true);
+library = opened.library;
 try {
   assert.ok((await library.listBooks()).length > 0);
-  assert.ok((await library.listPatrons()).length > 0);
-  assert.equal(library.parity.listLoans().length, 3);
-} finally { library.close(); }
+  assert.ok((library.listBorrowers()).length > 0);
+  assert.equal(loanCount(fixturePath), 3);
+} finally { opened.close(); }
 const fixtureRecords = snapshot(fixturePath);
-library = new LibraryDatabase(fixturePath);
-library.close();
+opened = openLibrary(fixturePath);
+library = opened.library;
+opened.close();
 assert.deepEqual(snapshot(fixturePath), fixtureRecords);
 
 // Existing v1 databases migrate their own records rather than losing or reseeding them.
@@ -82,13 +93,14 @@ try {
     PRAGMA user_version=1;
   `);
 } finally { legacy.close(); }
-library = new LibraryDatabase(legacyPath);
+opened = openLibrary(legacyPath);
+library = opened.library;
 try {
   assert.equal((await library.listBooks())[0].title, "Existing book");
   assert.equal((await library.listBooks()).length, 1);
-  assert.deepEqual(await library.listPatrons(), [{ id: "legacy-patron", name: "Existing Patron" }]);
-  assert.equal(library.parity.listLoans().length, 1);
-} finally { library.close(); }
+  assert.deepEqual(library.listBorrowers(), [{ id: "legacy-patron", name: "Existing Patron" }]);
+  assert.equal(loanCount(legacyPath), 1);
+} finally { opened.close(); }
 const migrated = snapshot(legacyPath);
 assert.equal(migrated.books.length, 1);
 assert.equal(migrated.patrons.length, 1);

@@ -19,8 +19,8 @@ await mkdir(oldProfile, { recursive: true });
 const require = createRequire(import.meta.url);
 const databaseBundle = join(directory, "database.cjs");
 await build({ entryPoints: ["electron/database.ts"], outfile: databaseBundle, bundle: true, platform: "node", format: "cjs" });
-const { LibraryDatabase } = require(databaseBundle);
-const oldDatabase = new LibraryDatabase(join(oldProfile, "fictional-library.sqlite"), undefined, true);
+const { openLibrary } = require(databaseBundle);
+const oldDatabase = openLibrary(join(oldProfile, "fictional-library.sqlite"), undefined, true);
 oldDatabase.close();
 async function manifest(path) {
   return Promise.all((await readdir(path)).sort().map(async name => {
@@ -67,6 +67,7 @@ async function launch(testDir) {
       window = this;
       this.webContents = { mainFrame: { url: "minibiblio://app/index.html" }, setWindowOpenHandler() {}, on() {} };
     }
+    setMenu(menu) { assert.equal(menu, null); }
     async loadURL() { started(); }
   }
   const electron = {
@@ -93,9 +94,9 @@ assert.equal(app.paths.userData, finalProfile);
 assert.deepEqual(await app.invoke("library:listBooks"), []);
 app.close();
 assert.ok(fs.existsSync(join(finalProfile, "MiniBiblio.sqlite")));
-let library = new LibraryDatabase(join(finalProfile, "MiniBiblio.sqlite"));
-library.parity.createCatalogItem({ id: "staff-book", catalog_id: "1/26", title: "Fictional retained staff book" });
-library.close();
+const staff = openLibrary(join(finalProfile, "MiniBiblio.sqlite"));
+staff.library.saveCatalog({ title: "Fictional retained staff book", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: "English", location: "", type: "book", status: "available" });
+staff.close();
 app = await launch();
 assert.equal((await app.invoke("library:listBooks"))[0].title, "Fictional retained staff book");
 app.close();
