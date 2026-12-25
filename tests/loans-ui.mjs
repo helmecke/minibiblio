@@ -650,6 +650,13 @@ async function personPage() {
   assert.equal(await listSearch.inputValue(), "Liste");
   assert.equal(await position(), 250);
 
+  // A name opens its page also while a form is open above the list.
+  await page.locator(".parity-toolbar > button").click();
+  await openPerson("Liste Person 01");
+  assert.equal(await page.locator(".parity form").count(), 0);
+  await backToPatrons.click();
+  assert.equal(await page.locator(".parity form").count(), 0);
+
   // Details, current loans by due date, past loans newest first; only this person's.
   await listSearch.fill("Pia");
   await openPerson("Pia Prüfer", pia);

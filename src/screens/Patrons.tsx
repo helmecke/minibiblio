@@ -39,6 +39,8 @@ export default function Patrons({ api, language, people, onPeople, books, revisi
   const found = patrons.filter(p => `${p.first_name} ${p.last_name} ${p.email} ${p.membership_id ?? ""}`.toLocaleLowerCase().includes(term));
   const open = (patron: Patron | null) => { status.setError(null); status.setNotice(null); setEdit(patron); setInitial(patron); setOpened(count => count + 1); };
   const person = patrons.find(patron => patron.id === people.person);
+  // A form open above the list is dropped, as on leaving for another screen.
+  const show = (id: string) => { setEdit(null); onOpenPerson(id); };
   async function remove(id: string, deleted?: () => void) {
     if (!window.confirm(t("confirmDelete"))) return;
     await status.run(async () => { await api.deletePatron(id); deleted?.(); setPatrons(await api.listPatrons()); onChanged(); });
@@ -64,7 +66,7 @@ export default function Patrons({ api, language, people, onPeople, books, revisi
       </form>}
       {!person && <><div className="parity-table"><table>
         <thead><tr><th>{t("first_name")}</th><th>{t("last_name")}</th><th>{t("email")}</th><th>{t("status")}</th><th>{t("details")}</th></tr></thead>
-        <tbody>{found.map(p => <tr key={p.id}><td><button className="name-link" tabIndex={-1} onClick={() => onOpenPerson(p.id!)}>{p.first_name}</button></td><td><button className="name-link" aria-label={`${p.first_name} ${p.last_name}`} onClick={() => onOpenPerson(p.id!)}>{p.last_name}</button><small>{p.membership_id}</small></td><td>{p.email}</td><td>{t(p.status)}</td><td className="buttons"><button onClick={() => open({ ...p })}>{t("edit")}</button> <button disabled={status.busy || !p.id} onClick={() => void remove(p.id!)}>{t("remove")}</button></td></tr>)}</tbody>
+        <tbody>{found.map(p => <tr key={p.id}><td><button className="name-link" tabIndex={-1} onClick={() => show(p.id!)}>{p.first_name}</button></td><td><button className="name-link" aria-label={`${p.first_name} ${p.last_name}`} onClick={() => show(p.id!)}>{p.last_name}</button><small>{p.membership_id}</small></td><td>{p.email}</td><td>{t(p.status)}</td><td className="buttons"><button onClick={() => open({ ...p })}>{t("edit")}</button> <button disabled={status.busy || !p.id} onClick={() => void remove(p.id!)}>{t("remove")}</button></td></tr>)}</tbody>
       </table></div>
       {found.length === 0 && <p>{t("noEntries")}</p>}</>}
     </section>
