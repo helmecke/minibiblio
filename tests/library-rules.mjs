@@ -424,6 +424,68 @@ test("restore accepts a complete backup and rejects incompatible ones before cha
 const loanRow = (path, loanId) => loans(path).find(row => row.id === loanId);
 /** A loan row without the one column that every write renews. */
 const unstamped = ({ updated_at, ...row }) => row;
+const covers = path => tableRows(path, ["item_covers"]).item_covers;
+const picture = Uint8Array.from({ length: 4096 }, (_, n) => (n < 3 ? [0xff, 0xd8, 0xff][n] : (n * 31) % 256));
+/** A library with a cover of every source. */
+function coveredLibrary() {
+  const opened = library();
+  const file = addItem(opened.library, "Own picture"), dnb = addItem(opened.library, "National Library");
+  sql(opened.path, db => {
+    const insert = db.prepare("INSERT INTO item_covers VALUES (?, ?, ?, ?, ?)");
+    insert.run(opened.bookId, "openlibrary", null, picture, "2026-01-01T00:00:00.000Z");
+    insert.run(file, "file", null, picture.slice(0, 100), "2026-01-02T00:00:00.000Z");
+    insert.run(dnb, "dnb", "9783551551672", null, "2026-01-03T00:00:00.000Z");
+  });
+  return opened;
+}
+
+test("backup and restore bring back identical covers, and earlier backups restore without covers", () => {
+  const { path, backups, close } = coveredLibrary();
+  try {
+    const before = covers(path);
+    assert.equal(before.length, 3);
+    const backup = join(directory, `covers-${sequence}.sqlite`);
+    backups.saveTo(backup);
+    sql(path, db => db.exec("DELETE FROM item_covers"));
+    backups.restoreFrom(backup);
+    assert.deepEqual(covers(path), before);
+    for (const [version, drop] of [[4, "DROP TABLE item_covers"], [3, dropAcquisitions]]) {
+      const earlier = join(directory, `version${version}-${sequence}.sqlite`);
+      backups.saveTo(earlier);
+      sql(earlier, db => db.exec(`${drop}; PRAGMA user_version=${version}`));
+      backups.restoreFrom(earlier);
+      assert.deepEqual(covers(path), [], `version ${version}`);
+      assert.equal(userVersion(path), 5);
+      backups.restoreFrom(backup);
+    }
+  } finally { close(); }
+});
+
+test("a damaged or unknown cover backup is refused before anything changes", () => {
+  const { path, backups, close } = coveredLibrary();
+  try {
+    const before = covers(path);
+    const damages = {
+      unknown: "PRAGMA user_version=6",
+      table: "DROP TABLE item_covers",
+      column: "ALTER TABLE item_covers ADD COLUMN extra TEXT",
+      reference: "PRAGMA foreign_keys=OFF; UPDATE item_covers SET catalog_item_id='missing' WHERE source='dnb'"
+    };
+    for (const [name, damage] of Object.entries(damages)) {
+      const broken = join(directory, `broken-cover-${name}-${sequence}.sqlite`);
+      backups.saveTo(broken);
+      sql(broken, db => db.exec(damage));
+      assert.throws(() => backups.restoreFrom(broken), code("ERR_BACKUP_INVALID"), name);
+    }
+    // A foreign file without the table's checks cannot bring a stored picture of the German National Library.
+    const forged = join(directory, `forged-${sequence}.sqlite`);
+    backups.saveTo(forged);
+    sql(forged, db => db.exec("PRAGMA ignore_check_constraints=ON; UPDATE item_covers SET image=x'ffd8ff' WHERE source='dnb'"));
+    assert.throws(() => backups.restoreFrom(forged));
+    assert.deepEqual(covers(path), before);
+  } finally { close(); }
+});
+
 const offered = (rules, bookId) => rules.listBooks().find(book => book.id === bookId).undoReturn;
 /** Refused: nothing offered, the code reported, and neither loans nor media changed. */
 function assertRefused(path, rules, bookId, returnId, label) {
