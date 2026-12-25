@@ -214,8 +214,9 @@ network restrictions, the connections over a local server, the catalog form,
 the re-encoding of pictures, and the display and storage of covers. New copies
 on invoices and donations are covered by `npm run test:acquisitions-ui`.
 
-Checking against the real services is a manual step in an isolated profile
-(`npm run desktop:isolated`), with a few public ISBNs.
+Checking against the real services is a manual step with a few public ISBNs, on
+a disposable Windows account or VM with its normal, still empty profile. A test
+profile, also the one of `npm run desktop:isolated`, never uses the network.
 
 ## Windows development
 
