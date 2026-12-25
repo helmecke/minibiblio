@@ -70,6 +70,9 @@ function App() {
   const actionButton = useRef<HTMLButtonElement>(null);
   const appElement = useRef<HTMLDivElement>(null);
   const book = books.find((item) => item.id === selected);
+  const searchInput = useRef<HTMLInputElement>(null);
+  // Only at start: coming back to the list later must not move the focus.
+  useEffect(() => { searchInput.current?.focus(); }, []);
   const main = useRef<HTMLElement>(null);
   /** Where the list was left for a record or the editor; `#main` scrolls all of them. */
   const listScroll = useRef<number | null>(null);
@@ -284,7 +287,7 @@ function App() {
               <label className="search">
                 <Search size={18} aria-hidden="true"/>
                 <span className="sr-only">{t("searchItems")}</span>
-                <input value={query} onChange={event => setQuery(event.target.value)} placeholder={t("searchPlaceholder")} />
+                <input ref={searchInput} value={query} onChange={event => setQuery(event.target.value)} placeholder={t("searchPlaceholder")} />
               </label>
             </div>
             {selectable && <div ref={selectionBar} tabIndex={-1} className="selection-bar" role="group" aria-label={t("selection")}>

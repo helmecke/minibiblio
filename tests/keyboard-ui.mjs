@@ -14,16 +14,16 @@ try {
     window.setSize(900, 700);
     window.webContents.setZoomFactor(1.5);
   });
-  async function tabTo(selector) {
+  async function tabTo(selector, key = "Tab") {
     const target = page.locator(selector);
     for (let i = 0; i < 80; i++) {
       if (await target.evaluate(el => el === document.activeElement)) return;
-      await page.keyboard.press("Tab");
+      await page.keyboard.press(key);
     }
     throw new Error(`Not keyboard reachable: ${selector}; active element: ${await page.locator(":focus").evaluate(el => el.outerHTML)}`);
   }
-  await page.keyboard.press("Tab");
-  assert.equal(await page.locator(".skip").evaluate(el => el === document.activeElement), true);
+  assert.equal(await page.locator(".search input").evaluate(el => el === document.activeElement), true, "the search has focus at start");
+  await tabTo(".skip", "Shift+Tab");
   await tabTo("nav[aria-label='Hauptnavigation'] button:has-text('Einstellungen')");
   assert.ok(await page.locator(":focus").evaluate(el => parseFloat(getComputedStyle(el).outlineWidth)) >= 2.5);
   await page.keyboard.press("Enter");

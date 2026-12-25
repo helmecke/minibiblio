@@ -138,7 +138,8 @@ try {
   await page.getByRole("button", { name: /Katalog/ }).first().click();
   await page.reload();
   await page.locator("tbody tr").first().waitFor();
-  await page.keyboard.press("Tab");
+  assert.equal(await page.getByLabel("Medien suchen").evaluate(el => el === document.activeElement), true, "the search has focus at start");
+  for (let i = 0; i < 30 && !await page.locator("a.skip").evaluate(el => el === document.activeElement); i++) await page.keyboard.press("Shift+Tab");
   assert.equal(await page.locator("a.skip").evaluate(el => el === document.activeElement), true);
   await tabTo(".search input");
   assert.equal(await page.getByLabel("Medien suchen").evaluate(el => el === document.activeElement), true);

@@ -465,8 +465,23 @@ async function returnToList() {
   await filter.uncheck();
 }
 
+/** The application starts in the catalog search; coming back to the list later leaves the focus alone. */
+async function startsInSearch() {
+  const search = page.getByLabel("Medien suchen");
+  const focused = () => search.evaluate(element => element === document.activeElement);
+  assert.ok(await focused(), "the search has focus at start");
+  await page.keyboard.type("Wildes");
+  assert.equal(await search.inputValue(), "Wildes");
+  assert.equal(await page.locator("tbody tr").count(), 1);
+  await search.fill("");
+  await nav("Personen");
+  await nav("Katalog");
+  assert.ok(!await focused(), "only the start focuses the search");
+}
+
 try {
   await open();
+  await startsInSearch();
   await typefaces();
   await readableActions();
   await paperLook();
@@ -479,5 +494,5 @@ try {
   await patronForm();
   await languageIcon();
   await returnToList();
-  console.log(`Workspace UI: bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed, as did tabs and borders, category spines, the patron form, the language icon and returning to the list. Disposable profile: ${directory}`);
+  console.log(`Workspace UI: start in the search, bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed, as did tabs and borders, category spines, the patron form, the language icon and returning to the list. Disposable profile: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }
