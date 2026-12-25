@@ -75,7 +75,9 @@ export function useLookup(draft: LookupDraft, options: Options) {
     }
   }
   return {
-    busy, messages, offers, find,
+    busy, offers, find,
+    // Offers stand beside their fields, which the status does not reach by itself.
+    messages: Object.values(offers).some(Boolean) ? [...messages, "lookupOffers" as const] : messages,
     /** Staff changed the language themselves. */
     touchLanguage: () => setPreset(false),
     take(key: keyof Found) {
@@ -91,7 +93,8 @@ export function IsbnField({ language, value, onChange, lookup }: { language: Lan
   return <div className="isbn-field">
     <div className="isbn-row">
       <label>ISBN<input value={value} onChange={event => onChange(event.target.value)}/></label>
-      <button type="button" disabled={lookup.busy} onClick={() => void lookup.find()}>{translate(language, "lookupButton")}</button>
+      {/* Not disabled, which would drop the focus. */}
+      <button type="button" aria-disabled={lookup.busy} onClick={() => { if (!lookup.busy) void lookup.find(); }}>{translate(language, "lookupButton")}</button>
     </div>
     <div className="lookup-status" role="status">{lookup.messages.map(key => <p key={key}>{translate(language, key)}</p>)}</div>
   </div>;
@@ -103,7 +106,11 @@ export function Offer({ language, field, current, lookup }: { language: Language
   if (!value || value === current) return null;
   return <p className="offer">
     <span>{translate(language, "offered", { value })}</span>
-    <button type="button" aria-label={translate(language, "takeField", { field: translate(language, field), value })} onClick={() => lookup.take(field)}>{translate(language, "take")}</button>
+    <button type="button" aria-label={translate(language, "takeField", { field: translate(language, field), value })} onClick={event => {
+      // The offer goes away, so the focus moves to the field it filled.
+      event.currentTarget.closest(".offer")!.parentElement!.querySelector("input")!.focus();
+      lookup.take(field);
+    }}>{translate(language, "take")}</button>
   </p>;
 }
 
@@ -125,15 +132,24 @@ type PreviewProps = {
 export function CoverPreview({ language, url, color, notStored, onRemove, lookup }: PreviewProps) {
   const t = (key: MessageKey) => translate(language, key);
   const offered = lookup.offers.cover;
-  return <div className="cover-previews">
+  const previews = useRef<HTMLDivElement>(null);
+  /** A cover action removes the button that did it. */
+  const acted = useRef(false);
+  useEffect(() => {
+    if (!acted.current) return;
+    acted.current = false;
+    // Another cover button, else the file field, else (a new copy) the lookup that can find a cover again.
+    (previews.current!.querySelector("button") ?? previews.current!.parentElement!.querySelector<HTMLElement>('input[type="file"], .isbn-row button'))!.focus();
+  });
+  return <div ref={previews} className="cover-previews">
     {url && <div>
       <Cover url={url} color={color} alt={t("cover")}/>
-      <button type="button" onClick={onRemove}>{t("removeCover")}</button>
+      <button type="button" onClick={() => { acted.current = true; onRemove(); }}>{t("removeCover")}</button>
       {notStored && <p>{t("coverNotStored")}</p>}
     </div>}
     {offered && <div>
       <Cover url={previewAddress(offered)} color={color} alt={t("foundCover")}/>
-      <button type="button" onClick={() => lookup.take("cover")}>{t("takeCover")}</button>
+      <button type="button" onClick={() => { acted.current = true; lookup.take("cover"); }}>{t("takeCover")}</button>
       {offered.source === "dnb" && <p>{t("coverNotStored")}</p>}
     </div>}
   </div>;

@@ -402,6 +402,7 @@ const messages = {
   lookupUnreachable: ["Die Kataloge sind nicht erreichbar. Prüfe die Internetverbindung.", "The catalogues could not be reached. Check the internet connection."],
   lookupIncomplete: ["Eine Quelle war nicht erreichbar. Eine neue Suche kann mehr finden.", "One source could not be reached. Looking up again may find more."],
   lookupSeveral: ["Unter dieser ISBN sind mehrere Titel verzeichnet. Bitte prüfe die Angaben.", "Several titles are listed under this ISBN. Please check the details."],
+  lookupOffers: ["Abweichende Angaben werden zur Übernahme angeboten.", "Differing values are offered for you to use."],
   invalidIsbn: ["Die ISBN ist nicht gültig.", "The ISBN is not valid."],
   offered: ["Gefunden: {value}", "Found: {value}"],
   take: ["Übernehmen", "Use"],

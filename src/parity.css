@@ -11,8 +11,8 @@
 
 .parity button, .parity input[type="file"]::file-selector-button { cursor: pointer; border: 1px solid var(--button-border); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 7px 12px; font-size: 13px; font-weight: 600; }
 .parity input[type="file"]::file-selector-button { margin-right: 10px; }
-.parity button:hover:not(:disabled) { background: var(--hover); }
-.parity button:disabled { opacity: .55; cursor: not-allowed; }
+.parity button:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover); }
+.parity button:disabled, .parity button[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
 .parity-actions button:last-child, .parity-toolbar > button { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .parity-actions button:last-child:hover:not(:disabled), .parity-toolbar > button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 .parity-toolbar, .parity-actions { display: flex; align-items: end; justify-content: space-between; gap: 10px; margin-bottom: 16px; }

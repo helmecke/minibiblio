@@ -250,6 +250,8 @@ async function lookups() {
   await field(copy(1), "ISBN").fill("9783551551672");
   await button(copy(1), "Angaben suchen").click();
   await copy(1).getByText("Angaben gefunden.").waitFor();
+  const focused = () => page.evaluate(() => document.activeElement.closest("[role=group]")?.getAttribute("aria-label") + " " + document.activeElement.textContent);
+  assert.equal(await focused(), "Medium 1 Angaben suchen");
   assert.deepEqual(await values(copy(1)), found);
   assert.deepEqual(await values(copy(2)), ["", "", "", "", "German"], "only the looked-up copy is filled");
   assert.deepEqual([await field(copy(1), "Preis inkl. MwSt. (€)").inputValue(), await field(copy(2), "Preis inkl. MwSt. (€)").inputValue()], ["9,99", "5"]);
@@ -271,6 +273,7 @@ async function lookups() {
   await copy(2).locator(".cover.shown").waitFor();
   await button(copy(2), "Cover entfernen").click();
   assert.equal(await copy(2).locator("img").count(), 0);
+  assert.equal(await focused(), "Medium 2 Angaben suchen");
   // A removed line drops its running lookup.
   await button(form, "Neues Medium").click();
   await field(copy(3), "ISBN").fill("9780141439518");
