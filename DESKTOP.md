@@ -47,6 +47,29 @@ backups and legacy imports do not carry them. A new profile starts in German
 with the light theme. Both typefaces ship with the application, with their
 licences in `licenses/` inside it.
 
+## Lending and returning
+
+Loans, between Catalog and Patrons in the sidebar, lists every open loan by due
+date, overdue ones first, with Extend and Return in each row. Catalog has views
+for all media and retired media only.
+
+A return takes effect at once, without a confirmation. A notice then offers
+Undo until it is dismissed or another return replaces it, and the item page
+keeps offering "Undo return". Undo restores the same loan with its due date and
+notes. It is refused once the medium has been lent again, retired or marked
+otherwise, the loan has changed, or the borrower's status differs. Returns can
+be undone only while the application stays open and not after a restore or
+legacy import. A return note is typed on the item page before returning.
+
+Selecting a name in Patrons opens that person's page with their details, current
+loans and past loans. From there staff lend several media at once, with one loan
+period and note: if one of them cannot be lent, none are, and the page names it.
+The borrower of a single medium is chosen by typing a name or membership number;
+nobody is preselected.
+
+Browser mode has Loans and returns, but no person page and no lending of several
+media. `node tests/loans-ui.mjs` checks all of this in the desktop application.
+
 ## Acquisitions
 
 The desktop application records invoices with their files, donated media, money
@@ -138,6 +161,7 @@ node tests/keyboard-ui.mjs
 node tests/backup-restore-ui.mjs
 node tests/crash-recovery.mjs
 node tests/workspace-ui.mjs
+node tests/loans-ui.mjs
 node tests/screenshots-ui.mjs
 ```
 
