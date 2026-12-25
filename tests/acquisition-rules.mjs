@@ -291,7 +291,7 @@ function shelf() {
   const id = title => opened.library.listCatalog().find(entry => entry.title === title).id;
   return { ...opened, first: id("First"), second: id("Second") };
 }
-const copy = title => ({ title, author: "", type: "book", isbn: "", language: "German" });
+const copy = title => ({ title, author: "", type: "book", isbn: "", publisher: "", year: "", language: "German" });
 const invoice = (lines, extra = {}) => ({ supplier: "Fictional Books", date: "2026-03-01", shipping: 0, note: "", lines, ...extra });
 const invoiceRows = path => rows(path, ["acq_invoices", "acq_invoice_items", "parity_catalog_items", "parity_settings"]);
 const retire = (path, itemId, date = "2026-05-01") => sql(path, db => db.prepare("INSERT INTO acq_retirements VALUES (?, ?, 'outdated', '', ?)").run(itemId, date, "2026-05-01T00:00:00Z"));
@@ -404,6 +404,43 @@ test("donated copies need no origin and leave the balance alone", () => {
     for (const date of ["1899-12-31", "2026-06-16"]) assert.throws(() => acquisitions.addDonations(donate([{ copy: copy("Not created") }], { date }), today), code("ERR_DATE"));
     assert.throws(() => acquisitions.addDonations(donate([]), today), code("ERR_INPUT"));
     assert.deepEqual(invoiceRows(path), before);
+  } finally { close(); }
+});
+
+const picture = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
+const found = (title, cover) => ({ ...copy(title), author: "Fictional Author", isbn: "9783551551672", publisher: "Fictional Press", year: "1998", ...(cover && { cover }) });
+const details = entry => [entry.author, entry.isbn, entry.publisher, entry.year, entry.language, entry.cover?.source];
+const covers = path => sql(path, db => db.prepare("SELECT source, isbn, hex(image) AS image FROM item_covers ORDER BY rowid").all().map(row => ({ ...row })));
+
+test("invoices and donations create complete copies with their covers", () => {
+  const { path, library, acquisitions, close } = shelf();
+  try {
+    acquisitions.saveInvoice(invoice([{ copy: found("Bought", { source: "openlibrary", image: picture.toString("base64") }), price: 100 }]), today);
+    acquisitions.addDonations(donate([{ copy: found("Given", { source: "dnb", isbn: "9783551551672" }) }, { copy: found("Given without cover") }]), today);
+    const entry = title => library.listCatalog().find(one => one.title === title);
+    const expected = ["Fictional Author", "9783551551672", "Fictional Press", "1998", "German"];
+    assert.deepEqual(details(entry("Bought")), [...expected, "openlibrary"]);
+    assert.deepEqual(details(entry("Given")), [...expected, "dnb"]);
+    assert.deepEqual(details(entry("Given without cover")), [...expected, undefined]);
+    assert.equal(library.listBooks().find(book => book.title === "Given").origin.type, "donation");
+    assert.deepEqual(covers(path), [{ source: "openlibrary", isbn: null, image: picture.toString("hex").toUpperCase() }, { source: "dnb", isbn: "9783551551672", image: "" }]);
+  } finally { close(); }
+});
+
+test("a rejected invoice or donation stores no copy and no cover", () => {
+  const { path, acquisitions, first, close } = shelf();
+  try {
+    const before = invoiceRows(path);
+    const line = { copy: found("Not created", { source: "file", image: picture.toString("base64") }), price: 100 };
+    const bad = change => ({ copy: { ...found("Bad"), ...change }, price: 1 });
+    for (const [second, expected] of [[bad({ cover: { source: "file", image: "no picture" } }), "ERR_INPUT"], [bad({ year: "19x8" }), "ERR_INPUT"], [{ itemId: "missing", price: 1 }, "ERR_NOT_FOUND"]]) {
+      assert.throws(() => acquisitions.saveInvoice(invoice([line, second]), today), code(expected));
+    }
+    assert.throws(() => acquisitions.addDonations(donate([{ copy: line.copy }, { itemId: "missing" }]), today), code("ERR_NOT_FOUND"));
+    assert.deepEqual(invoiceRows(path), before);
+    assert.deepEqual(covers(path), []);
+    acquisitions.saveInvoice(invoice([{ itemId: first, price: 1 }]), today);
+    assert.equal(acquisitions.overview().invoices.length, 1);
   } finally { close(); }
 });
 

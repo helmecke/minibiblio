@@ -1,5 +1,5 @@
 /** Money, date and balance rules of the acquisitions records, shared by the main process and the renderer. */
-import { localDate, type CatalogType } from "./domain";
+import { localDate, type CatalogType, type CoverInput } from "./domain";
 import type { Language } from "./i18n";
 
 /** 10,000,000.00 euro, the largest amount of one entry. */
@@ -19,7 +19,7 @@ export type MoneyEntry = MoneyInput & { id: string; counted: boolean; locked: bo
 export type Totals = { funding: number; donation: number; refund: number; invoices: number };
 /** Where a copy came from. */
 export type Origin = { type: "purchase"; supplier: string; date: string; price: number } | { type: "donation"; date: string; donor: string };
-export type NewCopy = { title: string; author: string; type: CatalogType; isbn: string; language: string };
+export type NewCopy = { title: string; author: string; type: CatalogType; isbn: string; publisher: string; year: string; language: string; cover?: CoverInput };
 /** A line names an existing copy or describes one to be added to the catalog. */
 export type LineInput = ({ itemId: string } | { copy: NewCopy }) & { price: number };
 export type InvoiceInput = { id?: string; supplier: string; date: string; shipping: number; note: string; lines: LineInput[] };

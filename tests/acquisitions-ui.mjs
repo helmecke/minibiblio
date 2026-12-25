@@ -557,7 +557,7 @@ async function summaries() {
   await page.evaluate(async ([moneyOn, donatedOn, retiredOn]) => {
     const api = window.library.acquisitions;
     await api.saveMoney({ kind: "donation", date: moneyOn, amount: 1234, donor: "GEHEIM-Geldspender", note: "GEHEIM-Geldnotiz" });
-    await api.addDonations({ date: donatedOn, donor: "GEHEIM-Medienspender", items: [{ copy: { title: "Gespendeter Atlas", author: "", type: "book", isbn: "", language: "German" } }] });
+    await api.addDonations({ date: donatedOn, donor: "GEHEIM-Medienspender", items: [{ copy: { title: "Gespendeter Atlas", author: "", type: "book", isbn: "", publisher: "", year: "", language: "German" } }] });
     const [invoice] = (await api.overview()).invoices;
     await api.saveInvoice({ id: invoice.id, supplier: invoice.supplier, date: invoice.date, shipping: invoice.shipping, note: "GEHEIM-Rechnungsnotiz", lines: invoice.lines.map(line => ({ itemId: line.itemId, price: line.price })) });
     const lost = (await window.library.listBooks()).find(entry => entry.title === "Gespendeter Atlas");
@@ -598,7 +598,7 @@ async function yearClosing() {
   const last = thisYear - 1;
   const source = join(dir, "beleg.pdf");
   await writeFile(source, "%PDF-1.4 fictional receipt");
-  const copy = title => ({ title, author: "", type: "book", isbn: "", language: "German" });
+  const copy = title => ({ title, author: "", type: "book", isbn: "", publisher: "", year: "", language: "German" });
   await page.evaluate(async ({ last, copy }) => {
     const api = window.library.acquisitions;
     await api.saveMoney({ kind: "funding", date: `${last}-03-01`, amount: 5000, donor: "", note: "Altes Geld" });

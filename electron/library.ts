@@ -18,6 +18,12 @@ type ReturnReceipt = {
   loanCount: number; patronStatus: PatronRecord["status"];
 };
 
+/** The stored form of a year as typed. */
+export function yearValue(year: string): number | null {
+  if (typeof year !== "string" || (year !== "" && !/^\d{1,4}$/.test(year))) throw new LibraryError("ERR_INPUT", "Invalid year");
+  return year ? Number(year) : null;
+}
+
 /** Circulation, catalog, patron, settings and report rules of one open library. Every change is atomic. */
 export class Library {
   private readonly db: DatabaseSync;
@@ -143,8 +149,8 @@ export class Library {
   }
   /** Creates with the next free catalog ID when `id` is absent. */
   saveCatalog(c: CatalogInput): void {
-    if (!c || typeof c !== "object" || typeof c.year !== "string" || (c.year !== "" && !/^\d{1,4}$/.test(c.year))) throw new LibraryError("ERR_INPUT", "Invalid catalog item");
-    const item = { title: c.title, author: c.author || null, isbn: c.isbn || null, publisher: c.publisher || null, year: c.year ? Number(c.year) : null, description: c.description || null, genre: c.genre || null, language: c.language, location: c.location || null, type: c.type, status: c.status };
+    if (!c || typeof c !== "object") throw new LibraryError("ERR_INPUT", "Invalid catalog item");
+    const item = { title: c.title, author: c.author || null, isbn: c.isbn || null, publisher: c.publisher || null, year: yearValue(c.year), description: c.description || null, genre: c.genre || null, language: c.language, location: c.location || null, type: c.type, status: c.status };
     this.records.transaction(() => {
       // "borrowed" is set by checkout. Legacy records already borrowed without a loan stay editable.
       if (c.status === "borrowed" && !(c.id && this.records.catalogItem(c.id)?.status === "borrowed")) throw new LibraryError("ERR_BORROWED", "Only checkout can mark an item borrowed");

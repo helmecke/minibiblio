@@ -61,8 +61,9 @@ function coverFields(value: unknown): void {
 function copyReference(line: Record<string, unknown>): void {
   if ((line.itemId === undefined) === (line.copy === undefined)) throw new LibraryError("ERR_INPUT");
   if (line.copy === undefined) { id(line.itemId); return; }
-  const fields = ["title", "author", "type", "isbn", "language"];
-  object(line.copy, fields); stringFields(line.copy, fields);
+  const fields = ["title", "author", "type", "isbn", "publisher", "year", "language"];
+  object(line.copy, [...fields, "cover"]); stringFields(line.copy, fields);
+  if (line.copy.cover !== undefined) coverFields(line.copy.cover);
 }
 function bytes(value: unknown): asserts value is Uint8Array {
   if (!(value instanceof Uint8Array) || value.byteLength > MAX_CSV) throw new LibraryError("ERR_INPUT");

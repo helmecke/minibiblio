@@ -41,6 +41,6 @@ export default function CopyLines({ books, language, lines, onChange, priced = f
       <button type="button" aria-label={`${book.title} ${t("addCopy")}`} onClick={() => { onChange([...lines, { key: book.id, itemId: book.id, label: `${book.catalogId} · ${book.title}`, price: "" }]); setQuery(""); }}>{t("add")}</button>
     </li>)}</ul>}
     {query.trim() && found.length === 0 && <p>{t("noEligibleCopies")}</p>}
-    <div className="parity-actions plain"><button type="button" onClick={() => onChange([...lines, { key: crypto.randomUUID(), price: "", copy: { title: "", author: "", type: "book", isbn: "", language: language === "de" ? "German" : "English" } }])}>{t("newCopy")}</button></div>
+    <div className="parity-actions plain"><button type="button" onClick={() => onChange([...lines, { key: crypto.randomUUID(), price: "", copy: { title: "", author: "", type: "book", isbn: "", publisher: "", year: "", language: language === "de" ? "German" : "English" } }])}>{t("newCopy")}</button></div>
   </fieldset>;
 }
