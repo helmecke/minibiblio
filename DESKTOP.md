@@ -27,6 +27,16 @@ named local backup, then replaces catalog, patrons, loans and settings in one
 transaction. The selected export is previewed and validated in the main
 process before confirmation. This is not a complete recovery strategy.
 
+MiniBiblio uses `%APPDATA%\MiniBiblio\MiniBiblio.sqlite` for the current
+Windows account. This is separate from the old Preview profile at
+`%APPDATA%\minibiblio-circulation-preview\fictional-library.sqlite`.
+A fresh normal profile is empty. Preview data is not automatically moved;
+restore a verified SQLite backup through Settings when appropriate.
+Tests create uniquely named `minibiblio-test-*` folders under the OS temp
+directory; the app accepts `MINIBIBLIO_TEST_DIR` only within such a folder.
+Those test folders are left in place for inspection. Never point tests at a
+real library or backup.
+
 ## Acquisitions
 
 The desktop application records invoices with their files, donated media, money
@@ -51,9 +61,22 @@ then upgrades. If that file already exists and no longer matches the library, a
 second copy named `.before-v4-<id>.bak` is written; no copy is overwritten.
 
 Earlier versions cannot open a version 4 library or restore a version 4 backup.
-To go back, quit the application, install the earlier version and put the
-`.before-v4.bak` copy in place of `MiniBiblio.sqlite`. Everything entered since
-the upgrade is lost. This version restores version 3 and 4 backups; a version 3
+To go back:
+
+1. Quit the application.
+2. Keep a copy of the current `MiniBiblio.sqlite` elsewhere.
+3. Find the copy written by the most recent upgrade. Among
+   `MiniBiblio.sqlite.before-v4.bak` and any
+   `MiniBiblio.sqlite.before-v4-<id>.bak`, it is the one with the newest
+   "Date modified". After an earlier rollback and a second upgrade it has
+   `<id>` in its name, and `.before-v4.bak` is the older state. The exception:
+   if you restored `.before-v4.bak` and upgraded again without entering
+   anything, that upgrade reused it and wrote no new copy.
+4. Install the earlier version and put a copy of that file in place of
+   `MiniBiblio.sqlite`.
+
+Everything entered after that upgrade is lost. This version restores version 3
+and 4 backups; a version 3
 backup leaves the acquisitions records empty. A legacy import removes all
 acquisitions records, invoice files, retirements and closed years, after its
 safety copy.
@@ -66,16 +89,6 @@ Safety copies are never deleted automatically; the operator may remove old ones.
 To show an attachment, the app writes a copy into its own
 `minibiblio-files-*` folder under the system temp directory and clears that
 folder at start and quit.
-
-MiniBiblio uses `%APPDATA%\MiniBiblio\MiniBiblio.sqlite` for the current
-Windows account. This is separate from the old Preview profile at
-`%APPDATA%\minibiblio-circulation-preview\fictional-library.sqlite`.
-A fresh normal profile is empty. Preview data is not automatically moved;
-restore a verified SQLite backup through Settings when appropriate.
-Tests create uniquely named `minibiblio-test-*` folders under the OS temp
-directory; the app accepts `MINIBIBLIO_TEST_DIR` only within such a folder.
-Those test folders are left in place for inspection. Never point tests at a
-real library or backup.
 
 ## Windows development
 
