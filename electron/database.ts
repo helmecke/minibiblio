@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { books, patrons } from "../src/fixtures";
 import type { Book, Loan } from "../src/api";
-import type { Catalog, Patron as UiPatron, Settings } from "../src/Parity";
+import type { Catalog, Patron as UiPatron, Settings } from "../src/domain";
 import { createParitySchema, ParityDatabase } from "./parity";
 import type { CatalogItem, LegacyLoan, Patron } from "./parity";
 import type { LegacyDocument } from "./legacy";

@@ -1,11 +1,7 @@
 import { useState } from "react";
+import type { ImportSummary } from "./domain";
 import { legacyMessage } from "./validation";
 
-export type ImportSummary = {
-  revision: string;
-  counts: { catalog_items: number; patrons: number; loans: number; app_settings: number };
-  errors: string[];
-};
 export interface LegacyImportApi {
   chooseLegacyExport(): Promise<ImportSummary | null>;
   commitLegacyExport(): Promise<ImportSummary>;

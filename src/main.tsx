@@ -7,8 +7,10 @@ import "./tailwind.css";
 import type { Book, Patron, LibraryApi } from "./api";
 import { browserApi } from "./browser-api";
 import { translate, type Language } from "./i18n";
-import { csvMessage } from "./validation";
-import Parity, { type ParityApi } from "./Parity";
+import { csvMessage, errorMessage, localized, type Message } from "./validation";
+import { defaultLoanPeriods, type CatalogStatus } from "./domain";
+import type { ParityApi } from "./api";
+import Parity from "./Parity";
 import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
 import { wrapTitle } from "./wrap-title";
 import { searchMedia } from "./media-search";
@@ -17,6 +19,9 @@ const unavailable = async (): Promise<never> => { throw new Error("Desktop bridg
 const missingBridge: LibraryApi = { listBooks: unavailable, listPatrons: unavailable, checkout: unavailable, returnBook: unavailable, extendLoan: unavailable };
 const browserMode = import.meta.env.DEV && !window.library;
 const api = window.library ?? (import.meta.env.DEV ? browserApi : missingBridge);
+const loadFailed: Message = ["Bibliothek konnte nicht geladen werden. Die Desktop-Verbindung ist möglicherweise nicht verfügbar.", "Could not load the library. The desktop connection may be unavailable."];
+const loanFailed: Message = ["Die Aktion konnte nicht abgeschlossen werden. Bitte aktualisieren und erneut versuchen.", "The action failed. Refresh and try again."];
+const deleteFailed: Message = ["Die Aktion ist fehlgeschlagen.", "The action failed."];
 type View = "catalog" | "patrons" | "manage";
 type MediaView = "all" | "on-loan";
 type Tool = "reports" | "csv" | "settings" | "migration";
@@ -37,16 +42,16 @@ function App() {
   const [action, setAction] = useState<"checkout" | "return" | null>(null);
   const [patron, setPatron] = useState("");
   const [dueDays, setDueDays] = useState(14);
-  const [periods, setPeriods] = useState([7, 14, 21, 28]);
+  const [periods, setPeriods] = useState(() => defaultLoanPeriods().available_periods);
   const [loanNotes, setLoanNotes] = useState("");
   const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
   const actionButton = useRef<HTMLButtonElement>(null);
   const appElement = useRef<HTMLDivElement>(null);
   const book = books.find((item) => item.id === selected);
   useEffect(() => { document.documentElement.lang = language; }, [language]);
-  useEffect(() => { setError(""); }, [view, mediaView, tool, selected, catalogEditor]);
+  useEffect(() => { setError(null); }, [view, mediaView, tool, selected, catalogEditor]);
   // The adapter must keep its identity across language changes: a new one reloads Parity and drops unsaved edits.
   const languageRef = useRef(language);
   languageRef.current = language;
@@ -65,26 +70,26 @@ function App() {
   useEffect(() => {
     Promise.all([api.listBooks(), api.listPatrons()]).then(([items, people]) => {
       setBooks(items); setPatrons(people); setPatron(people[0]?.id ?? "");
-    }).catch(() => setError("Bibliothek konnte nicht geladen werden. Die Desktop-Verbindung ist möglicherweise nicht verfügbar."));
+    }).catch(() => setError(loadFailed));
   }, []);
   const filtered = searchMedia(books.filter(item =>
     (!onLoan || item.patron) && (!onlyAvailable || mediaStatus(item) === "available")
   ), query);
   function navigate(next: View) {
-    setView(next); setTool(null); setCatalogEditor(null); setSelected(null); setQuery(""); setNotice(""); setError("");
+    setView(next); setTool(null); setCatalogEditor(null); setSelected(null); setQuery(""); setNotice(""); setError(null);
     if (next === "catalog") {
       setMediaView("all");
       setOnlyAvailable(false);
       void Promise.all([api.listBooks(), api.listPatrons()]).then(([items, people]) => {
         setBooks(items); setPatrons(people);
         setPatron(current => people.some(person => person.id === current) ? current : (people[0]?.id ?? ""));
-      }).catch(() => setError("Bibliothek konnte nicht geladen werden. Die Desktop-Verbindung ist möglicherweise nicht verfügbar."));
+      }).catch(() => setError(loadFailed));
     }
   }
-  function closeDialog() { setAction(null); setError(""); }
+  function closeDialog() { setAction(null); setError(null); }
   async function save() {
     if (!book || !action) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(null);
     try {
       if (action === "checkout") await api.checkout(book.id, patron, { dueDays, notes: loanNotes });
       else await api.returnBook(book.id, loanNotes);
@@ -94,18 +99,18 @@ function App() {
         ? (action === "checkout" ? `„${book.title}“ wurde an ${person} ausgeliehen.` : `„${book.title}“ wurde zurückgegeben.`)
         : (action === "checkout" ? `“${book.title}” was checked out to ${person}.` : `“${book.title}” was returned.`));
       closeDialog();
-    } catch { setError("Die Aktion konnte nicht abgeschlossen werden. Bitte aktualisieren und erneut versuchen."); }
+    } catch (e) { setError(errorMessage(e, loanFailed)); }
     finally { setBusy(false); }
   }
   async function beginAction() {
     if (!book) return;
-    setError(""); setLoanNotes("");
+    setError(null); setLoanNotes("");
     if (!book.patron && window.library) {
       try {
         const settings = await window.library.parity.getSettings();
         setPeriods(settings.available_periods); setDueDays(settings.default_period);
       } catch {
-        setError("Bibliothek konnte nicht geladen werden. Die Desktop-Verbindung ist möglicherweise nicht verfügbar.");
+        setError(loadFailed);
         return;
       }
     }
@@ -113,12 +118,12 @@ function App() {
   }
   async function extend() {
     if (!book) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(null);
     try {
       await api.extendLoan(book.id);
       setBooks(await api.listBooks());
       setNotice(language === "de" ? "Die Ausleihe wurde verlängert." : "The loan was extended.");
-    } catch { setError("Die Aktion konnte nicht abgeschlossen werden. Bitte aktualisieren und erneut versuchen."); }
+    } catch (e) { setError(errorMessage(e, loanFailed)); }
     finally { setBusy(false); }
   }
   async function deleteCatalog(id: string) {
@@ -128,9 +133,7 @@ function App() {
       setBooks(await api.listBooks());
       setSelected(null);
     } catch (e) {
-      setError(e instanceof Error && e.message.includes("ERR_HISTORY")
-        ? (language === "de" ? "Einträge mit Ausleihverlauf können nicht gelöscht werden." : "Entries with loan history cannot be deleted.")
-        : (language === "de" ? "Die Aktion ist fehlgeschlagen." : "The action failed."));
+      setError(errorMessage(e, deleteFailed));
     }
   }
   return <div ref={appElement} className="app" data-theme={theme}>
@@ -148,7 +151,7 @@ function App() {
     <div className="workspace">
       <header className="topbar"><div><span className="breadcrumb">{t("Bibliothek")}</span><ChevronRight size={14}/>{view === "manage" && tool ? <><button className="breadcrumb" onClick={() => setTool(null)}>{language === "de" ? "Verwaltung" : "Management"}</button><ChevronRight size={14}/><strong>{({ reports: language === "de" ? "Berichte" : "Reports", csv: language === "de" ? "CSV-Import" : "CSV import", settings: language === "de" ? "Einstellungen" : "Settings", migration: "Migration" })[tool]}</strong></> : <strong>{view === "manage" ? (language === "de" ? "Verwaltung" : "Management") : view === "patrons" ? (language === "de" ? "Personen" : "Patrons") : t("Katalog")}</strong>}{book && <><ChevronRight size={14}/><span>{book.title}</span></>}</div>{browserMode && <div className="top-right"><span className="demo-dot"/> {t("Browsermodus")}</div>}</header>
       <main id="main">
-        {error && <div className="notice" role="alert">{t(error)}</div>}
+        {error && <div className="notice" role="alert">{localized(error, language)}</div>}
         {notice && <div className="notice" role="status"><Check size={17}/>{notice}<button aria-label={t("Meldung schließen")} onClick={() => setNotice("")}><X size={16}/></button></div>}
         {view === "manage" ? (!tool ? <div className="management-overview">{(["reports", "csv", "settings", "migration"] as Tool[]).map(item => <button key={item} onClick={() => setTool(item)}>{({ reports: language === "de" ? "Berichte" : "Reports", csv: language === "de" ? "CSV-Import" : "CSV import", settings: language === "de" ? "Einstellungen" : "Settings", migration: "Migration" })[item]}</button>)}</div> : tool === "migration" ? (window.library ? <LegacyImport lang={language} api={window.library as LegacyImportApi} onImported={() => { void api.listBooks().then(setBooks); void api.listPatrons().then(setPatrons); }} /> : <p>{language === "de" ? "Migration ist nur im Desktop verfügbar." : "Migration is available in the desktop app."}</p>) : parityApi ? <Parity key={tool} api={parityApi} lang={language} view={tool}/> : <p>{language === "de" ? "Verwaltung ist nur im Desktop verfügbar." : "Management is available in the desktop app."}</p>) : view === "patrons" ? (parityApi ? <Parity key="patrons" api={parityApi} lang={language} view="patrons"/> : <p>{language === "de" ? "Personenverwaltung ist nur im Desktop verfügbar." : "Patron management is available in the desktop app."}</p>) : catalogEditor && parityApi ? <Parity key="catalog-editor" api={parityApi} lang={language} view="catalog" catalogEditor={catalogEditor} onCatalogClose={() => setCatalogEditor(null)} onCatalogChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
           <button className="back" onClick={() => setSelected(null)}><ArrowLeft size={16}/> {t("Zurück zu")} {t(onLoan ? "Ausleihen" : "Katalog")}</button>
@@ -190,7 +193,7 @@ function App() {
       <Dialog.Title>{t(action === "checkout" ? "Medium ausleihen" : "Rückgabe erfassen")}</Dialog.Title><Dialog.Description>{t(action === "checkout" ? "Wähle eine Person für diese Ausleihe aus." : "Dieses Medium wieder als verfügbar markieren?")}</Dialog.Description><div className="dialog-book"><BookOpen size={19}/><div><strong>{book.title}</strong><small>{book.author} · {book.catalogId ?? book.id}</small></div></div>
       {action === "checkout" ? <><label className="field">{t("Person")}<select value={patron} onChange={(e) => setPatron(e.target.value)}>{patrons.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label className="field">{t("Leihfrist")}<select value={dueDays} onChange={event => setDueDays(Number(event.target.value))}>{periods.map(days => <option key={days} value={days}>{days} {t("Tage")}</option>)}</select></label></> : <p>{t("Ausgeliehen an")} <strong>{book.patron}</strong></p>}
       <label className="field">{t("Notizen")}<textarea value={loanNotes} maxLength={10000} onChange={event => setLoanNotes(event.target.value)}/></label>
-      {error && <div role="alert">{t(error)}</div>}
+      {error && <div role="alert">{localized(error, language)}</div>}
       {browserMode && <div className="dialog-note">{t("Nur Testdaten: Diese Aktion verändert keine echten Bibliotheksdaten.")}</div>}<div className="dialog-actions"><button className="secondary" onClick={closeDialog}>{t("Abbrechen")}</button><button className="primary" disabled={busy || (action === "checkout" && !patrons.some(p => p.id === patron))} onClick={save}>{t(action === "checkout" ? "Ausleihe bestätigen" : "Rückgabe bestätigen")}</button></div>
     </Dialog.Popup>}
     </Dialog.Viewport>
@@ -198,13 +201,13 @@ function App() {
     </Dialog.Root>
   </div>;
 }
-function mediaStatus(book: Book) {
+function mediaStatus(book: Book): CatalogStatus {
   return book.status ?? (book.patron ? "borrowed" : "available");
 }
 
 function Status({book, language}: {book: Book; language: Language}) {
-  const labels = { available: "Verfügbar", borrowed: "Ausgeliehen", reserved: "Reserviert", damaged: "Beschädigt", lost: "Verloren" } as const;
   const status = mediaStatus(book);
+  const labels: Record<CatalogStatus, string> = { available: "Verfügbar", borrowed: "Ausgeliehen", reserved: "Reserviert", damaged: "Beschädigt", lost: "Verloren" };
   return <span className={`status ${status !== "available" ? "on-loan" : ""}`}><span/> {translate(language, labels[status])}</span>;
 }
 

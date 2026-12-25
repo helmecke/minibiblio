@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { LibraryDatabase } from "./database";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
-import type { Catalog, Patron, Settings, ReportRequest } from "../src/Parity";
+import type { Catalog, Patron, Settings, ReportRequest } from "../src/domain";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "minibiblio", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.setName("MiniBiblio");

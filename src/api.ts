@@ -1,10 +1,12 @@
+import type { Catalog, CatalogStatus, CsvPreview, CsvResult, DuplicateHandling, ImportSummary, LoanStatus, Patron as PatronRecord, Report, ReportRequest, Settings } from "./domain";
+
 export type Patron = { id: string; name: string };
-export type Loan = { patron: string; checkoutAt: string; returnedAt: string | null; dueDate?: string; status?: "active" | "returned" | "overdue" | "lost" };
+export type Loan = { patron: string; checkoutAt: string; returnedAt: string | null; dueDate?: string; status?: LoanStatus };
 export type Book = {
   id: string; title: string; author: string; category: string; year: string;
   catalogId?: string;
   isbn: string; color: string; description: string; patron?: string;
-  status?: "available" | "borrowed" | "reserved" | "damaged" | "lost";
+  status?: CatalogStatus;
   history: Loan[];
 };
 export interface LibraryApi {
@@ -16,11 +18,30 @@ export interface LibraryApi {
 }
 export interface DesktopLibraryApi extends LibraryApi {
   parity: ParityBridge;
-  chooseLegacyExport(): Promise<import("./LegacyImport").ImportSummary | null>;
-  commitLegacyExport(): Promise<import("./LegacyImport").ImportSummary>;
+  chooseLegacyExport(): Promise<ImportSummary | null>;
+  commitLegacyExport(): Promise<ImportSummary>;
 }
-export interface ParityBridge extends Omit<import("./Parity").ParityApi, "previewCsv" | "importCsv"> {
-  previewCsv(bytes: Uint8Array): Promise<import("./Parity").CsvPreview>;
-  importCsv(bytes: Uint8Array, options: { duplicate_handling: import("./Parity").DuplicateHandling; default_language: string }): Promise<import("./Parity").CsvResult>;
+/** Management operations across the preload bridge. Save methods create when id is absent and update otherwise. */
+export interface ParityBridge {
+  listCatalog(): Promise<Catalog[]>;
+  saveCatalog(item: Catalog): Promise<void>;
+  deleteCatalog(id: string): Promise<void>;
+  listPatrons(): Promise<PatronRecord[]>;
+  savePatron(patron: PatronRecord): Promise<void>;
+  deletePatron(id: string): Promise<void>;
+  previewCsv(bytes: Uint8Array): Promise<CsvPreview>;
+  importCsv(bytes: Uint8Array, options: CsvImportOptions): Promise<CsvResult>;
+  getReport(request: ReportRequest): Promise<Report>;
+  getSettings(): Promise<Settings>;
+  saveSettings(settings: Settings): Promise<void>;
+  previewCatalogId(settings: Settings): Promise<{ next_id: string; current_number: number; current_year: number }>;
+  backup(): Promise<boolean>;
+  restore(): Promise<boolean>;
+}
+export type CsvImportOptions = { duplicate_handling: DuplicateHandling; default_language: string };
+/** Renderer adapter: the bridge takes CSV bytes, the views hand over the selected File. */
+export interface ParityApi extends Omit<ParityBridge, "previewCsv" | "importCsv"> {
+  previewCsv(file: File): Promise<CsvPreview>;
+  importCsv(file: File, options: CsvImportOptions): Promise<CsvResult>;
 }
 declare global { interface Window { library?: DesktopLibraryApi } }

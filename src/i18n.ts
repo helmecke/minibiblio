@@ -77,9 +77,7 @@ const en: Record<string, string> = {
   "Beschädigt": "Damaged",
   "Verloren": "Lost",
   "Überfällig": "Overdue",
-  "Fällig": "Due",
-  "Bibliothek konnte nicht geladen werden. Die Desktop-Verbindung ist möglicherweise nicht verfügbar.": "Could not load the library. The desktop connection may be unavailable.",
-  "Die Aktion konnte nicht abgeschlossen werden. Bitte aktualisieren und erneut versuchen.": "The action failed. Refresh and try again."
+  "Fällig": "Due"
 };
 export function translate(language: Language, text: string): string {
   return language === "en" ? (en[text] ?? text) : text;
