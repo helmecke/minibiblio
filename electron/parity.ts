@@ -135,10 +135,12 @@ function parseCsv(content: string): string[][] {
   if (row.length || cell || closed) { row.push(cell); rows.push(row); }
   return rows;
 }
+// Windows-1252 differs from Latin-1 only in 0x80-0x9F. Mapped here so no runtime ICU variant matters.
+const windows1252 = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
 function decodeCsv(input: string | Uint8Array): string {
   if (typeof input === "string") return input.replace(/^\uFEFF/, "");
   try { return new TextDecoder("utf-8", { fatal: true }).decode(input).replace(/^\uFEFF/, ""); }
-  catch { return Array.from(input, byte => String.fromCharCode(byte)).join(""); }
+  catch { return Array.from(input, byte => byte >= 0x80 && byte <= 0x9f ? windows1252[byte - 0x80] : String.fromCharCode(byte)).join(""); }
 }
 
 /** Synchronous local service. Call createParitySchema once before use. No IPC or automatic data migration. */
@@ -188,6 +190,8 @@ export class ParityDatabase {
   deleteCatalogItem(id: string): void {
     this.transaction(() => {
       if (this.db.prepare("SELECT 1 FROM parity_loans WHERE catalog_item_id=? LIMIT 1").get(id)) throw new Error("Cannot delete catalog item with loan history");
+      // The display row is presentation-only; a later failure rolls its removal back.
+      this.db.prepare("DELETE FROM parity_display WHERE catalog_item_id=?").run(id);
       if (!this.db.prepare("DELETE FROM parity_catalog_items WHERE id=?").run(id).changes) throw new Error("Catalog item not found");
     });
   }
@@ -280,9 +284,14 @@ export class ParityDatabase {
     if (!Number.isInteger(year) || year < 0 || year > 9999) throw new Error("Invalid year");
     const config = draft ?? this.getCatalogIdConfig(), current_year = year % 100;
     this.validateIdConfig(config);
-    const current_number = config.last_year === current_year ? config.last_number + 1 : 1;
-    const next_id = config.format.replace(/\{number(?::(0?)([1-9]\d?)d)?\}/g, (_match, zero: string | undefined, width: string | undefined) => width ? String(current_number).padStart(Number(width), zero ? "0" : " ") : String(current_number)).replaceAll("{year}", String(current_year));
-    text(next_id, "catalog_id", 20); return { next_id, current_number, current_year };
+    // Only a format naming the year restarts yearly. A four-digit last_year counts like its two-digit form.
+    let current_number = !config.format.includes("{year}") || config.last_year % 100 === current_year ? config.last_number + 1 : 1;
+    const taken = this.db.prepare("SELECT 1 FROM parity_catalog_items WHERE catalog_id=?");
+    for (;; current_number++) {
+      const next_id = config.format.replace(/\{number(?::(0?)([1-9]\d?)d)?\}/g, (_match, zero: string | undefined, width: string | undefined) => width ? String(current_number).padStart(Number(width), zero ? "0" : " ") : String(current_number)).replaceAll("{year}", String(current_year));
+      text(next_id, "catalog_id", 20);
+      if (!taken.get(next_id)) return { next_id, current_number, current_year };
+    }
   }
   reserveCatalogId(): string {
     return this.transaction(() => {
@@ -342,7 +351,7 @@ export class ParityDatabase {
   patronLoanHistory(id: string) {
     const patron = this.getPatron(id); if (!patron) throw new Error("Patron not found");
     const loans = this.db.prepare(`SELECT l.loan_id, c.catalog_id, c.title, c.author, l.checkout_date, l.due_date, l.return_date, l.status FROM parity_loans l JOIN parity_catalog_items c ON c.id=l.catalog_item_id WHERE l.patron_id=? ORDER BY l.checkout_date DESC`).all(id) as unknown as { loan_id: string; catalog_id: string; title: string; author: string | null; checkout_date: string; due_date: string; return_date: string | null; status: LoanStatus }[];
-    return { patron_id: patron.id, membership_id: patron.membership_id, patron_name: `${patron.first_name} ${patron.last_name}`, total_loans: loans.length, active_loans: loans.filter(l => l.status === "active").length, loans };
+    return { patron_id: patron.id, membership_id: patron.membership_id, patron_name: `${patron.first_name} ${patron.last_name}`, total_loans: loans.length, active_loans: loans.filter(l => l.status === "active" || l.status === "overdue").length, loans };
   }
   bookLoanHistory(id: string) {
     const item = this.getCatalogItem(id); if (!item) throw new Error("Catalog item not found");
