@@ -115,10 +115,11 @@ export class Records {
     const updated = { ...item, ...changes, id: item.id, created_at: item.created_at, updated_at: now() };
     validateCatalog(updated); this.replace("parity_catalog_items", catalogFields, updated);
   }
-  /** Removes the presentation-only display row too. Fails on loan references. */
+  /** Removes the presentation-only display row and the cover too. Fails on loan references. */
   removeCatalogItem(id: string): void {
     this.transaction(() => {
       this.db.prepare("DELETE FROM parity_display WHERE catalog_item_id=?").run(id);
+      this.db.prepare("DELETE FROM item_covers WHERE catalog_item_id=?").run(id);
       if (!this.db.prepare("DELETE FROM parity_catalog_items WHERE id=?").run(id).changes) throw new LibraryError("ERR_NOT_FOUND", "Catalog item not found");
     });
   }

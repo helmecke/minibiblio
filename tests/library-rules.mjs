@@ -486,6 +486,17 @@ test("a damaged or unknown cover backup is refused before anything changes", () 
   } finally { close(); }
 });
 
+test("a cover goes with its deleted medium and with a legacy import", () => {
+  const { path, library: rules, close, bookId } = coveredLibrary();
+  try {
+    rules.deleteCatalog(bookId);
+    assert.deepEqual(covers(path).map(cover => cover.source).sort(), ["dnb", "file"]);
+    rules.replaceLegacy({ data: { catalog_items: [], patrons: [], loans: [], app_settings: [] } });
+    assert.deepEqual(covers(path), []);
+    assert.deepEqual(rules.listCatalog(), []);
+  } finally { close(); }
+});
+
 const offered = (rules, bookId) => rules.listBooks().find(book => book.id === bookId).undoReturn;
 /** Refused: nothing offered, the code reported, and neither loans nor media changed. */
 function assertRefused(path, rules, bookId, returnId, label) {

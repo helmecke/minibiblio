@@ -297,7 +297,7 @@ export class Library {
   replaceLegacy(document: LegacyDocument): void {
     this.records.transaction(() => {
       this.db.exec("DELETE FROM acq_files; DELETE FROM acq_invoice_items; DELETE FROM acq_invoices; DELETE FROM acq_donations; DELETE FROM acq_money; DELETE FROM acq_retirements; DELETE FROM acq_closed_years;");
-      this.db.exec("DELETE FROM parity_loans; DELETE FROM parity_display; DELETE FROM parity_catalog_items; DELETE FROM parity_patrons; DELETE FROM parity_settings;");
+      this.db.exec("DELETE FROM item_covers; DELETE FROM parity_loans; DELETE FROM parity_display; DELETE FROM parity_catalog_items; DELETE FROM parity_patrons; DELETE FROM parity_settings;");
       for (const item of document.data.catalog_items) this.records.addCatalogItem(item as unknown as CatalogRecord);
       for (const patron of document.data.patrons) this.records.addPatron(patron as unknown as PatronRecord);
       for (const loan of document.data.loans) this.records.addLoan(loan as unknown as LoanRecord);

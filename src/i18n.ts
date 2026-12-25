@@ -263,7 +263,7 @@ const messages = {
   sourceRevision: ["Quellrevision", "Source revision"],
   items: ["Medien", "Items"],
   cannotImport: ["Import nicht möglich", "Cannot import"],
-  replacementNotice: ["Der Import ersetzt die Daten der aktuellen Bibliothek. Dabei werden alle Erwerbungsdaten, Rechnungsdateien, Aussonderungen und abgeschlossenen Jahre entfernt. Vorher wird eine lokale Sicherung erstellt. Die Quelldatei und alte Bibliothek bleiben unverändert.", "Import replaces the current library. All acquisitions data, invoice files, retirements and closed years are removed. A local backup is made first. The source export and old library are unchanged."],
+  replacementNotice: ["Der Import ersetzt die Daten der aktuellen Bibliothek. Dabei werden alle Erwerbungsdaten, Rechnungsdateien, Aussonderungen, abgeschlossenen Jahre und Titelbilder entfernt. Vorher wird eine lokale Sicherung erstellt. Die Quelldatei und alte Bibliothek bleiben unverändert.", "Import replaces the current library. All acquisitions data, invoice files, retirements, closed years and covers are removed. A local backup is made first. The source export and old library are unchanged."],
   replacementConsent: ["Ich habe die Vorschau geprüft und möchte die aktuelle Bibliothek ersetzen.", "I reviewed the preview and want to replace the current library."],
   confirmImport: ["Import verbindlich durchführen", "Confirm import"],
   row: ["Zeile", "row"],

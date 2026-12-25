@@ -845,7 +845,7 @@ async function languages() {
   await chooseFiles([exported]);
   await button(page, translate("de", "chooseExport")).click();
   await page.getByText(translate("de", "replacementNotice")).waitFor();
-  for (const loss of ["Erwerbungsdaten", "Rechnungsdateien", "Aussonderungen", "abgeschlossenen Jahre"]) assert.ok(translate("de", "replacementNotice").includes(loss), loss);
+  for (const loss of ["Erwerbungsdaten", "Rechnungsdateien", "Aussonderungen", "abgeschlossenen Jahre", "Titelbilder"]) assert.ok(translate("de", "replacementNotice").includes(loss), loss);
   await shot("legacy-warning-de");
   await button(page, "English").click();
   await page.getByText(translate("en", "replacementNotice")).waitFor();
