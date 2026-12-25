@@ -106,7 +106,7 @@ Every form already holds its input as one draft object. A small hook, `useUnsave
 | Settings | `settings` and the periods text | the last loaded, saved, or restored values |
 | CSV import | file chosen, duplicate handling, language | nothing chosen and the defaults; clean again after an import |
 | Money, invoice, and donation forms | `draft`, including copy lines | the value when the form opened; hidden sections count |
-| Legacy migration | preview loaded and consent | nothing chosen |
+| Legacy migration | a preview that can be imported, and consent; a rejected one does not count | nothing chosen |
 
 Search and picker texts, report options, and the summary year are not input that would be saved, so they do not count. Listening for DOM `input` events was rejected: it misses button changes and cannot tell when input is back to its original value.
 

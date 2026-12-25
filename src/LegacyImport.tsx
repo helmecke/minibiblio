@@ -17,8 +17,8 @@ export default function LegacyImport({ api, onImported, language }: { api: Legac
   const [complete, setComplete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  // A loaded preview, with or without consent, is work that leaving would drop.
-  useUnsaved(preview !== null, false);
+  // A preview that can be imported, with or without consent, is work that leaving would drop.
+  useUnsaved(preview !== null && !preview.errors.length, false);
   async function choose() {
     setBusy(true); setError(""); setComplete(false); setConfirm(false);
     try { setPreview(await api.chooseLegacyExport()); }

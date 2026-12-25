@@ -680,7 +680,16 @@ async function unsavedInput() {
     counts: { catalog_items: 1, patrons: 0, loans: 0, app_settings: 0 },
     data: { catalog_items: [{ id: "11111111-1111-4111-8111-111111111111", catalog_id: "1/26", type: "book", title: "Fiktives Altbuch", author: "Test", isbn: null, publisher: null, year: 2020, description: null, genre: null, language: "German", location: null, status: "available", created_at: stamp, updated_at: stamp }], patrons: [], loans: [], app_settings: [] }
   }));
-  await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, exportFile);
+  // A rejected preview cannot be imported, so leaving it loses nothing.
+  const rejected = join(directory, "rejected-export.json");
+  await writeFile(rejected, JSON.stringify({ ...JSON.parse(await readFile(exportFile, "utf8")), counts: { catalog_items: 2, patrons: 0, loans: 0, app_settings: 0 } }));
+  const choose = path => app.evaluate(({ dialog }, chosen) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosen] }); }, path);
+  await choose(rejected);
+  await nav("Migration");
+  await press(page, "Exportdatei auswählen");
+  await page.getByRole("heading", { name: "Import nicht möglich" }).waitFor();
+  await jumps("rejected migration preview");
+  await choose(exportFile);
   const consent = page.getByLabel(/Ich habe die Vorschau geprüft/);
   await check("migration", {
     open: async () => { await nav("Migration"); await page.getByRole("button", { name: "Exportdatei auswählen" }).waitFor(); },
