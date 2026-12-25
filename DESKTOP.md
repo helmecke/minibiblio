@@ -93,7 +93,9 @@ copies the version 3 library to `MiniBiblio.sqlite.before-v4.bak` beside it and
 then upgrades. If that file already exists and no longer matches the library, a
 second copy named `.before-v4-<id>.bak` is written; no copy is overwritten.
 
-Earlier versions cannot open a version 4 library or restore a version 4 backup.
+This upgrade ships with application version 0.4.0. Builds without it, among them
+0.3.0 builds from before acquisitions, cannot open a version 4 library or restore
+a version 4 backup.
 To go back:
 
 1. Quit the application.
@@ -223,7 +225,7 @@ not offered. Known validation categories are localized; unexpected errors show
 a generic localized message rather than raw backend details. The bounded
 workflow and accessibility comparison is in `PARITY_REVIEW.md`.
 
-For an **unsigned local build**, not release distribution:
+For an **unsigned build**, for local tests and the one library PC (see below):
 `package:win` is an explicit alias for `package:win:unsigned`; it overrides
 `signAndEditExecutable` and `forceCodeSigning` to false. It does not inspect
 signing variables and never claims the resulting installer is signed.
@@ -238,6 +240,20 @@ signing. Run installer acceptance only on a disposable Windows VM; do not
 replace or uninstall an existing Preview. MiniBiblio has a distinct installer
 identity and uses a separate data profile. Artifacts are in `release/`,
 ignored by Git.
+
+### Unsigned installer on the library PC
+
+The operator accepts an unsigned installer for the single library PC, provided
+they install it themselves. It must not be passed on or published; any other
+distribution needs the signed build below. Before copying the installer, note
+its hash, and compare it on the library PC before starting it:
+
+```powershell
+Get-FileHash '.\MiniBiblio Setup 0.4.0.exe' -Algorithm SHA256
+```
+
+Windows may show a SmartScreen warning because the publisher is unknown. Continue
+only if the hash matches.
 
 ### Authorized signed Windows release build
 
@@ -271,7 +287,7 @@ packaged executable signatures and expected publisher:
 ```powershell
 $expectedPublisher = 'CN=<authorized publisher subject>'
 $paths = @(
-  '.\release\MiniBiblio Setup 0.3.0.exe',
+  '.\release\MiniBiblio Setup 0.4.0.exe',
   '.\release\win-unpacked\MiniBiblio.exe'
 )
 foreach ($path in $paths) {
@@ -285,19 +301,24 @@ Get-FileHash $paths -Algorithm SHA256
 Install that signed package as a standard user, then also run
 `Get-AuthenticodeSignature` on the installed app and its `Uninstall MiniBiblio.exe`.
 Verify the expected publisher and `Valid` status.
-Then run the backup/restore and v2→v3 upgrade checks against disposable data
-with egress still disabled. Preserve signature status, publisher and SHA-256
+Then run the backup/restore, v3→v4 upgrade and rollback checks against disposable
+data with egress still disabled. Preserve signature status, publisher and SHA-256
 output with the test record. This repository has no trusted signer configured,
 so no signed artifact or signature claim is included here.
 
 ## Outstanding release and acceptance work
 
-- Test broader legacy datasets and revisions; the exporter currently supports
-  only merged Alembic revision `a55cdc127c38`. Compare counts and records with
-  a staff member before any cutover.
-- Run the documented signed install, launch, version/schema upgrade, offline
-  operation and signature checks on a clean Windows 11 x64 VM using an
-  authorized signing identity. Do not distribute the unsigned test installer.
+- The operator reports a successful migration rehearsal with an authorized copy
+  of the legacy database. At cutover, compare the counts and records of the
+  final export with a staff member again. The exporter supports only merged
+  Alembic revision `a55cdc127c38`.
+- At cutover, import the legacy export before entering any acquisitions: the
+  import removes them (see "Upgrade and rollback").
+- Run install, launch, version/schema upgrade, uninstall and offline operation
+  with the unsigned installer on a clean Windows 11 x64 VM before using it on the
+  library PC.
+- Before any wider distribution, repeat this with a signed build and check its
+  signatures, using an authorized signing identity.
 - Recheck backup/restore and schema-upgrade behavior on a clean Windows 11 x64
   VM, including ACLs and abrupt power/process interruption. The process-kill
   checkpoints tested locally do not prove hardware power-loss recovery.

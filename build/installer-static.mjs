@@ -18,7 +18,7 @@ const guid = UUID.v5("org.minibiblio.desktop", UUID.parse("50e065bc-3134-11e6-9b
 assert.equal(pkg.name, "minibiblio-circulation");
 assert.equal(lock.name, pkg.name);
 assert.equal(lock.packages[""].name, pkg.name);
-assert.equal(pkg.version, "0.3.0");
+assert.equal(pkg.version, "0.4.0");
 assert.equal(lock.version, pkg.version);
 assert.equal(lock.packages[""].version, pkg.version);
 assert.equal(pkg.build.appId, "org.minibiblio.desktop");
