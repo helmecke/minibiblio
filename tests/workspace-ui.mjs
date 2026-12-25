@@ -652,6 +652,13 @@ async function unsavedInput() {
   await shortcut();
   await page.getByRole("button", { name: "Verwerfen" }).click();
   await page.getByRole("dialog").waitFor({ state: "hidden" });
+  // Adding a copy line must not look like saving the form.
+  for (const [name, opener] of [["Rechnungen", "Neue Rechnung"], ["Gespendete Medien", "Spende erfassen"]]) {
+    await section(name);
+    await press(page, opener);
+    const add = page.getByRole("button", { name: "Neues Medium", exact: false });
+    assert.notEqual(await add.evaluate(element => getComputedStyle(element).backgroundColor), paper.light.accent, `${name}: the added copy is a secondary action`);
+  }
   await check("invoice form", {
     open: async () => { await section("Rechnungen"); await press(page, "Neue Rechnung"); },
     change: async () => {
