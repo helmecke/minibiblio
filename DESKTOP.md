@@ -201,13 +201,15 @@ recorded answers is noted in `lookup-requests.log` in the test profile.
 npm run test:isbn
 npm run build
 node tests/isbn-lookup-network.mjs
+node tests/isbn-lookup-connections.mjs
 node tests/isbn-lookup-ui.mjs
 node tests/cover-picture-ui.mjs
 node tests/covers-ui.mjs
 ```
 
 `test:isbn` is headless and part of `npm test` and Windows CI. The others run
-Electron and need a current build: the network restrictions, the catalog form,
+Electron and need a current build (the connection test bundles its own): the
+network restrictions, the connections over a local server, the catalog form,
 the re-encoding of pictures, and the display and storage of covers. New copies
 on invoices and donations are covered by `npm run test:acquisitions-ui`.
 

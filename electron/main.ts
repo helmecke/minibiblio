@@ -10,6 +10,7 @@ import { summaryHtml } from "./summary-html";
 import { allowedAddress, createLookup, type Fetch } from "./lookup";
 import { createDnbPictures, pictureType } from "./covers";
 import { recordedAnswers } from "./recorded-lookup";
+import { sessionFetch } from "./session-fetch";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
 import { isLoanDays, LibraryError, MAX_COVER_BYTES } from "../src/domain";
@@ -118,7 +119,7 @@ function lookupFetch(): Fetch {
       }
     });
   }
-  return (url, { signal }) => network.fetch(url, { signal, credentials: "omit", cache: "no-store" });
+  return sessionFetch(network);
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {

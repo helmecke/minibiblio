@@ -25,27 +25,33 @@ export const addresses = {
 
 /** One request within the lookup's deadline. Null means the service does not have it (404); every other problem throws. */
 async function request(fetch: Fetch, url: string, limit: number, signal: AbortSignal): Promise<Uint8Array | null> {
-  let abort = () => {};
+  // Only aborting the request closes its connection; in Electron, cancelling the body leaves it waiting to be read.
+  const own = new AbortController();
+  let abort = () => {}, complete = false;
   const expired = new Promise<never>((_resolve, reject) => {
-    abort = () => reject(new Error("The lookup took too long."));
+    abort = () => { own.abort(); reject(new Error("The lookup took too long.")); };
     if (signal.aborted) abort(); else signal.addEventListener("abort", abort);
   });
   const load = async () => {
-    const response = await fetch(url, { signal });
-    if (response.status === 404) { await response.body?.cancel(); return null; }
+    const response = await fetch(url, { signal: own.signal });
+    if (response.status === 404) return null;
     if (!response.ok || !response.body) throw new Error(`The service answered ${response.status}.`);
     const reader = response.body.getReader(), chunks: Uint8Array[] = [];
     let size = 0;
     for (;;) {
       const { done, value } = await Promise.race([reader.read(), expired]);
-      if (done) return Buffer.concat(chunks);
+      if (done) { complete = true; return Buffer.concat(chunks); }
       size += value.length;
-      if (size > limit) { await reader.cancel(); throw new Error("The answer is too large."); }
+      if (size > limit) throw new Error("The answer is too large.");
       chunks.push(value);
     }
   };
   try { return await Promise.race([load(), expired]); }
-  finally { signal.removeEventListener("abort", abort); }
+  finally {
+    signal.removeEventListener("abort", abort);
+    // Whatever was not read to its end is abandoned: 404, another refusal and too large an answer.
+    if (!complete) own.abort();
+  }
 }
 async function data(fetch: Fetch, url: string, signal: AbortSignal): Promise<string> {
   const body = await request(fetch, url, DATA_LIMIT, signal);
