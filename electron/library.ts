@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Book, Loan, Patron as Borrower } from "../src/api";
-import { defaultLoanPeriods, exceedsMaximum, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
+import { defaultLoanPeriods, exceedsMaximum, extendedDueDate, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
 import type { Catalog, CsvPreview, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, Report, ReportRequest, Settings } from "../src/domain";
 import { previewCsv } from "./csv";
 import type { LegacyDocument } from "./legacy";
@@ -56,10 +56,10 @@ export class Library {
       this.records.updateCatalogItem(bookId, { status: "available" });
     });
   }
-  extendLoan(bookId: string): void {
+  extendLoan(bookId: string, now = new Date()): void {
     this.records.transaction(() => {
       const loan = this.openLoan(bookId);
-      this.records.updateLoan(loan.id, { due_date: addDays(loan.due_date, this.loanPeriods().extension_period) });
+      this.records.updateLoan(loan.id, { due_date: extendedDueDate(loan.due_date, this.loanPeriods().extension_period, now) });
     });
   }
   private openLoan(bookId: string): LoanRecord {

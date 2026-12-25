@@ -4,7 +4,7 @@
 
 - [x] 1.1 Add the shared overdue rule and local due-date formatting described in design.md; verify with headless checks run by CI covering due yesterday, today and tomorrow, times just before and after local midnight, a missing due date, and returned and lost loans.
 - [x] 1.2 Apply the rule to desktop item history and patron report reads and count all open loans as active; verify headlessly that imported `active` and `overdue` loans with past and future due dates report the correct state and that stored rows are unchanged.
-- [ ] 1.3 Apply the extension rule to desktop extension; verify with headless checks run by CI, each with at least two period lengths, that a late loan (by less and by more than the period) gets today plus the period and is not overdue, and that loans due today and not yet due get the period added to the existing due date.
+- [x] 1.3 Apply the extension rule to desktop extension; verify with headless checks run by CI, each with at least two period lengths, that a late loan (by less and by more than the period) gets today plus the period and is not overdue, and that loans due today and not yet due get the period added to the existing due date.
 
 ## 2. Staff views
 

@@ -17,6 +17,16 @@ export function localDate(value: string | Date): string {
 }
 /** A loan is late from local midnight after its due date. */
 const isPastDue = (dueDate: string | undefined, now: Date): boolean => Boolean(dueDate) && localDate(now) > localDate(dueDate!);
+const addDays = (value: string, days: number) => new Date(Date.parse(value) + days * 86400000).toISOString();
+/** A late loan is extended from today, any other from its due date. */
+export function extendedDueDate(dueDate: string, days: number, now: Date): string {
+  if (!isPastDue(dueDate, now)) return addDays(dueDate, days);
+  const due = new Date(now);
+  // Local noon keeps the calendar date clear of daylight saving changes.
+  due.setDate(due.getDate() + days);
+  due.setHours(12, 0, 0, 0);
+  return due.toISOString();
+}
 /** The status to show: for open loans the due date alone decides, whatever is stored. Never store the result. */
 export function loanStatusAt(status: LoanStatus, dueDate: string | undefined, now: Date): LoanStatus {
   if (!isOpenLoan(status)) return status;

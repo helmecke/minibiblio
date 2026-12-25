@@ -14,7 +14,7 @@ await build({ entryPoints: ["electron/database.ts"], outfile, platform: "node", 
 const { openLibrary } = createRequire(import.meta.url)(outfile);
 const domainFile = join(directory, "domain.cjs");
 await build({ entryPoints: ["src/domain.ts"], outfile: domainFile, platform: "node", format: "cjs", bundle: true });
-const { loanStatusAt, localDate } = createRequire(import.meta.url)(domainFile);
+const { extendedDueDate, loanStatusAt, localDate } = createRequire(import.meta.url)(domainFile);
 
 let sequence = 0;
 const nextPath = () => join(directory, `library-${++sequence}.sqlite`);
@@ -78,6 +78,49 @@ test("an open loan is overdue from local midnight after its due date", () => inT
 test("due dates are formatted as local calendar dates", () => inTimeZones(zone => {
   for (const hour of [0, 23]) assert.equal(localDate(local(2026, 3, 29, hour, 30).toISOString()), "2026-03-29", zone);
 }));
+
+test("extension counts from today for late loans and from the due date otherwise", () => inTimeZones(zone => {
+  for (const [year, month, day] of dueDates) {
+    for (const period of [3, 7, 28]) {
+      const now = local(year, month, day, 23, 30);
+      const label = `${zone} ${year}-${month}-${day} +${period}`;
+      // Late by less and by more than the period.
+      for (const late of [1, period + 10]) {
+        const next = extendedDueDate(local(year, month, day - late).toISOString(), period, now);
+        assert.equal(localDate(next), localDate(local(year, month, day + period)), `${label}: ${late} days late`);
+        assert.equal(loanStatusAt("active", next, now), "active", label);
+      }
+      // Due today (even earlier in the day) and not yet due.
+      for (const ahead of [0, 5]) {
+        const due = local(year, month, day + ahead, 0, 15).toISOString();
+        assert.equal(Date.parse(extendedDueDate(due, period, now)) - Date.parse(due), period * 86400000, `${label}: due in ${ahead}`);
+      }
+    }
+  }
+}));
+
+test("extending a loan applies the configured period to the desktop library", () => {
+  for (const period of [3, 21]) {
+    const { path, library: rules, close, bookId, patronId } = library();
+    try {
+      rules.saveSettings({ ...rules.getSettings(), extension_period: period });
+      rules.checkout(bookId, patronId, { dueDays: 7, notes: "" });
+      const due = () => loans(path)[0].due_date;
+      const original = new Date(due());
+      const dayAfter = offset => new Date(original.getFullYear(), original.getMonth(), original.getDate() + offset, 12);
+      // Due today: added to the due date.
+      rules.extendLoan(bookId, dayAfter(0));
+      assert.equal(days(original.toISOString(), due()), period);
+      // Late by more than the period: counted from today, and no longer overdue.
+      const late = dayAfter(period * 3);
+      assert.equal(rules.listBooks(late)[0].history[0].status, "overdue");
+      rules.extendLoan(bookId, late);
+      assert.equal(localDate(due()), localDate(dayAfter(period * 4)));
+      assert.equal(rules.listBooks(late)[0].history[0].status, "active");
+      assert.equal(loans(path)[0].status, "active");
+    } finally { close(); }
+  }
+});
 
 test("item history and patron report derive overdue for imported loans without changing them", () => inTimeZones(zone => {
   const { path, library: rules, close } = library();
