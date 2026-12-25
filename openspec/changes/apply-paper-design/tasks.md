@@ -40,7 +40,7 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 
 - [x] 5.1 Complete "Interface design" in `AGENTS.md` (one theme file and fonts, no Management overview, `useUnsaved` for new forms; the width line is done in 3.1) and the affected statements in `DESKTOP.md` and `PARITY_REVIEW.md`; verify each statement against the running application.
 - [x] 5.2 Add `tests/screenshots-ui.mjs`, which captures every screen and dialog in light and dark into `evidence/screenshots/`: all, on-loan, and retired media, item page, catalog editor, checkout, return, and retirement dialogs, patron list and form, each acquisitions section, reports, CSV import, settings, and migration. Run it at 1366 by 688, look at every image for unthemed areas, clipping, and overflow, fix what is found, and report the file list. (AC1)
-- [ ] 5.3 Run `npm run build`, `npm test`, `npm run test:browser`, `npm run test:behavior`, `node tests/profile-isolation.mjs`, `npm run test:installer-safety`, and every Electron UI script; for `migrated`, `preview-backup-restore`, and `installed`, run them if their fictional inputs or disposable VM exist and otherwise report them as not run. Review `git diff main -- tests` and confirm each changed assertion traces to a spec delta. (AC16)
+- [x] 5.3 Run `npm run build`, `npm test`, `npm run test:browser`, `npm run test:behavior`, `node tests/profile-isolation.mjs`, `npm run test:installer-safety`, and every Electron UI script; for `migrated`, `preview-backup-restore`, and `installed`, run them if their fictional inputs or disposable VM exist and otherwise report them as not run. Review `git diff main -- tests` and confirm each changed assertion traces to a spec delta. (AC16)
 
 ## Workflow follow-up
 
