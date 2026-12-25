@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { budget, isCounted, isRecordDate, MAX_CENTS, MAX_COPIES, moneyKinds, retirementReasons } from "../src/acquisitions";
-import type { Donation, DonationChange, DonationInput, Invoice, InvoiceInput, InvoiceLine, MoneyEntry, MoneyInput, NewCopy, Overview, RetireInput } from "../src/acquisitions";
+import { budget, isCounted, isRecordDate, MAX_CENTS, MAX_COPIES, MAX_FILE_BYTES, moneyKinds, retirementReasons } from "../src/acquisitions";
+import type { Donation, DonationChange, DonationInput, Invoice, InvoiceFile, InvoiceInput, InvoiceLine, MoneyEntry, MoneyInput, NewCopy, Overview, RetireInput } from "../src/acquisitions";
 import { LibraryError } from "../src/domain";
 import type { Library } from "./library";
 import { now as timestamp, oneOf, Records } from "./records";
@@ -75,9 +75,11 @@ export class Acquisitions {
   private invoices(): Omit<Invoice, "counted">[] {
     const invoices = this.db.prepare("SELECT id, supplier, invoice_date AS date, shipping_cents AS shipping, note FROM acq_invoices ORDER BY invoice_date DESC, created_at DESC, id").all() as unknown as Omit<Invoice, "counted" | "total" | "lines">[];
     const lines = this.db.prepare("SELECT l.catalog_item_id AS itemId, c.catalog_id AS catalogId, c.title, l.price_cents AS price FROM acq_invoice_items l JOIN parity_catalog_items c ON c.id=l.catalog_item_id WHERE l.invoice_id=? ORDER BY l.rowid");
+    // Contents are selected only to open or save one file.
+    const files = this.db.prepare("SELECT id, name, size FROM acq_files WHERE invoice_id=? ORDER BY rowid");
     return invoices.map(invoice => {
       const own = lines.all(invoice.id) as unknown as InvoiceLine[];
-      return { ...invoice, lines: own, total: own.reduce((sum, line) => sum + line.price, invoice.shipping) };
+      return { ...invoice, lines: own, total: own.reduce((sum, line) => sum + line.price, invoice.shipping), files: files.all(invoice.id) as unknown as InvoiceFile[] };
     });
   }
   private invoiceDate(id: string): string {
@@ -123,6 +125,30 @@ export class Acquisitions {
   }
   private addCopy(copy: NewCopy): string {
     return this.library.addItem({ title: copy.title, author: copy.author || null, isbn: copy.isbn || null, language: copy.language, type: copy.type });
+  }
+  /** Attaches all files or none. */
+  addFiles(invoiceId: string, files: { name: string; content: Uint8Array }[]): void {
+    if (!files.length || files.length > MAX_COPIES) throw invalid("files");
+    for (const file of files) {
+      limited(file.name, "name", 1000);
+      if (!file.name) throw invalid("name");
+      if (file.content.byteLength > MAX_FILE_BYTES) throw new LibraryError("ERR_FILE_SIZE");
+    }
+    this.records.transaction(() => {
+      this.invoiceDate(invoiceId);
+      const insert = this.db.prepare("INSERT INTO acq_files VALUES (?, ?, ?, ?, ?, ?)");
+      for (const file of files) insert.run(randomUUID(), invoiceId, file.name, file.content.byteLength, file.content, timestamp());
+    });
+  }
+  file(id: string): { name: string; content: Uint8Array } {
+    const file = this.db.prepare("SELECT name, content FROM acq_files WHERE id=?").get(id) as { name: string; content: Uint8Array } | undefined;
+    if (!file) throw new LibraryError("ERR_NOT_FOUND");
+    return file;
+  }
+  deleteFile(id: string): void {
+    this.records.transaction(() => {
+      if (!this.db.prepare("DELETE FROM acq_files WHERE id=?").run(id).changes) throw new LibraryError("ERR_NOT_FOUND");
+    });
   }
   /** Removes the invoice and its files; the copies stay, without a recorded origin. */
   deleteInvoice(id: string): void {

@@ -4,6 +4,13 @@ import type { Language } from "./i18n";
 
 /** 10,000,000.00 euro, the largest amount of one entry. */
 export const MAX_CENTS = 1_000_000_000;
+export const MAX_FILE_BYTES = 20 * 1024 * 1024;
+/** Types the system may open directly. SVG and HTML are left out because they can run scripts. */
+const openable = ["pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff"];
+export function openableExtension(name: string): string | undefined {
+  const dot = name.lastIndexOf("."), extension = name.slice(dot + 1).toLowerCase();
+  return dot >= 0 && openable.includes(extension) ? extension : undefined;
+}
 export const moneyKinds = ["opening", "funding", "donation", "refund"] as const;
 export type MoneyKind = (typeof moneyKinds)[number];
 
@@ -17,7 +24,9 @@ export type NewCopy = { title: string; author: string; type: CatalogType; isbn: 
 export type LineInput = ({ itemId: string } | { copy: NewCopy }) & { price: number };
 export type InvoiceInput = { id?: string; supplier: string; date: string; shipping: number; note: string; lines: LineInput[] };
 export type InvoiceLine = { itemId: string; catalogId: string; title: string; price: number };
-export type Invoice = { id: string; supplier: string; date: string; shipping: number; note: string; total: number; counted: boolean; lines: InvoiceLine[] };
+/** A file attached to an invoice, without its contents. */
+export type InvoiceFile = { id: string; name: string; size: number };
+export type Invoice = { id: string; supplier: string; date: string; shipping: number; note: string; total: number; counted: boolean; lines: InvoiceLine[]; files: InvoiceFile[] };
 export type DonationInput = { date: string; donor: string; items: ({ itemId: string } | { copy: NewCopy })[] };
 export type DonationChange = { itemId: string; date: string; donor: string };
 export type Donation = DonationChange & { catalogId: string; title: string };

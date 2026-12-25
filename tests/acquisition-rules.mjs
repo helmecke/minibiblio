@@ -1,7 +1,7 @@
 import { build } from "esbuild";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { link, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -16,7 +16,8 @@ async function bundle(entry) {
 }
 const { openLibrary } = await bundle("electron/database.ts");
 const { validateLegacy } = await bundle("electron/legacy.ts");
-const { amountText, formatAmount, parseAmount } = await bundle("src/acquisitions.ts");
+const { amountText, formatAmount, openableExtension, parseAmount } = await bundle("src/acquisitions.ts");
+const { clearFolder, suggestedName, writeForOpening } = await bundle("electron/files.ts");
 
 let sequence = 0;
 const nextPath = () => join(directory, `library-${++sequence}.sqlite`);
@@ -488,5 +489,87 @@ test("a lost copy stays current until retired, and deleting a copy removes its r
     library.deleteCatalog(second);
     assert.deepEqual(retirementRows(path), []);
     assert.deepEqual(acquisitions.overview().donations, []);
+  } finally { close(); }
+});
+
+const MB20 = 20 * 1024 * 1024;
+const fileRows = path => sql(path, db => db.prepare("SELECT name, size, content FROM acq_files ORDER BY rowid").all());
+function invoiced() {
+  const opened = shelf();
+  const invoiceId = opened.acquisitions.saveInvoice(invoice([{ itemId: opened.first, price: 100 }]), today);
+  return { ...opened, invoiceId };
+}
+
+test("files up to 20 MB are attached all together or not at all, and listed without contents", () => {
+  const { path, acquisitions, invoiceId, close } = invoiced();
+  try {
+    const largest = new Uint8Array(MB20);
+    largest[MB20 - 1] = 7;
+    assert.throws(() => acquisitions.addFiles(invoiceId, [{ name: "small.txt", content: Uint8Array.of(1) }, { name: "large.bin", content: new Uint8Array(MB20 + 1) }]), code("ERR_FILE_SIZE"));
+    assert.throws(() => acquisitions.addFiles("missing", [{ name: "a.pdf", content: Uint8Array.of(1) }]), code("ERR_NOT_FOUND"));
+    assert.throws(() => acquisitions.addFiles(invoiceId, [{ name: "", content: Uint8Array.of(1) }]), code("ERR_INPUT"));
+    assert.deepEqual(fileRows(path), []);
+    acquisitions.addFiles(invoiceId, [{ name: "exactly.bin", content: largest }, { name: "empty.txt", content: new Uint8Array() }]);
+    const [listed] = acquisitions.overview().invoices;
+    assert.deepEqual(listed.files.map(file => [file.name, file.size, Object.keys(file)]), [["exactly.bin", MB20, ["id", "name", "size"]], ["empty.txt", 0, ["id", "name", "size"]]]);
+    assert.deepEqual(Buffer.from(acquisitions.file(listed.files[0].id).content), Buffer.from(largest));
+    acquisitions.deleteFile(listed.files[0].id);
+    assert.throws(() => acquisitions.deleteFile(listed.files[0].id), code("ERR_NOT_FOUND"));
+    assert.throws(() => acquisitions.file(listed.files[0].id), code("ERR_NOT_FOUND"));
+    assert.deepEqual(fileRows(path).map(file => file.name), ["empty.txt"]);
+    acquisitions.deleteInvoice(invoiceId);
+    assert.deepEqual(fileRows(path), []);
+  } finally { close(); }
+});
+
+test("only PDF and image files are written for opening, under a generated name", async () => {
+  const folder = join(directory, `opened-${++sequence}`);
+  for (const name of ["a.pdf", "A.PDF", "scan.Jpeg", "b.png", "c.jpg", "d.gif", "e.webp", "f.bmp", "g.tif", "h.tiff", "evil.exe.pdf", "CON.pdf", "..\\..\\up.pdf", "../../up.pdf", ".pdf"]) {
+    const path = writeForOpening(folder, name, Uint8Array.of(1, 2, 3));
+    assert.equal(path, join(dirname(path), `attachment.${openableExtension(name)}`), name);
+    assert.equal(dirname(dirname(path)), folder, name);
+    assert.deepEqual([...await readFile(path)], [1, 2, 3]);
+  }
+  for (const name of ["a.exe", "a.pdf.exe", "a.svg", "a.html", "a.docx", "a.pdf.", "a.pdf ", "a.pdf:evil.exe", "a.pdf::$DATA", "pdf", "a.lnk", "", "a."]) {
+    assert.throws(() => writeForOpening(folder, name, Uint8Array.of(1)), code("ERR_FILE_TYPE"), name);
+  }
+  const marker = join(directory, `marker-${sequence}`);
+  await writeFile(marker, "kept");
+  clearFolder(folder);
+  assert.deepEqual(await readdir(folder), []);
+  assert.equal(await readFile(marker, "utf8"), "kept");
+  clearFolder(join(directory, "never-created"));
+});
+
+test("the suggested name for saving holds no path or device name", () => {
+  const cases = { "Rechnung März.pdf": "Rechnung März.pdf", "a/b\\c:d.pdf": "a_b_c_d.pdf", "trail. . ": "trail", "": "attachment", "...": "attachment", "CON": "_CON", "nul.txt": "_nul.txt", "a<b>|?*\".pdf": "a_b_____.pdf" };
+  for (const [name, expected] of Object.entries(cases)) assert.equal(suggestedName(name), expected, JSON.stringify(name));
+});
+
+test("saving a file never replaces the library, by any path or a hard link", async () => {
+  const { path, backups, close } = empty();
+  try {
+    const before = await readFile(path);
+    const hard = join(directory, `hard-${sequence}.pdf`);
+    await link(path, hard);
+    for (const target of [path, hard, join(directory, ".", basename(path))]) assert.throws(() => backups.writeOutside(target, Uint8Array.of(1)), code("ERR_SAVE_TARGET"), target);
+    assert.deepEqual(await readFile(path), before);
+    const free = join(directory, `saved-${sequence}.pdf`);
+    backups.writeOutside(free, Uint8Array.of(1, 2));
+    assert.deepEqual([...await readFile(free)], [1, 2]);
+  } finally { close(); }
+});
+
+test("attached files keep identical contents through backup and restore", () => {
+  const { acquisitions, backups, invoiceId, close } = invoiced();
+  try {
+    const content = Uint8Array.from({ length: 300000 }, (_, n) => (n * 31) % 256);
+    acquisitions.addFiles(invoiceId, [{ name: "invoice.pdf", content }]);
+    const id = acquisitions.overview().invoices[0].files[0].id;
+    const backup = join(directory, `files-${sequence}.sqlite`);
+    backups.saveTo(backup);
+    acquisitions.deleteFile(id);
+    backups.restoreFrom(backup);
+    assert.deepEqual(Buffer.from(acquisitions.file(id).content), Buffer.from(content));
   } finally { close(); }
 });

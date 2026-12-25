@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { closeSync, existsSync, fsyncSync, openSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { LibraryError } from "../src/domain";
@@ -72,6 +72,11 @@ export class Backups {
       this.testCheckpoint?.("backup-before-replace");
       renameSync(temporary, path);
     } finally { rmSync(temporary, { force: true }); }
+  }
+  /** Writes an exported file, such as an invoice attachment, anywhere but over the library. */
+  writeOutside(path: string, content: Uint8Array): void {
+    if (this.isLibrary(path)) throw new LibraryError("ERR_SAVE_TARGET", "Destination must differ from the library.");
+    writeFileSync(path, content);
   }
   /** Compares file identity, so other spellings, symlinks and hard links count too. */
   private isLibrary(path: string): boolean {
