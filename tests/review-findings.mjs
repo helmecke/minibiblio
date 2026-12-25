@@ -214,3 +214,9 @@ test("staff cannot newly mark a medium borrowed without a loan", () => {
     assert.equal(library.listCatalog()[0].status, "available");
   } finally { opened.close(); }
 });
+
+test("an unknown stored status is shown raw instead of throwing", async () => {
+  const { translate } = await load("src/i18n.ts");
+  assert.equal(translate("de", "available"), "Verfügbar");
+  for (const value of ["archived", "constructor"]) assert.equal(translate("en", value), value);
+});

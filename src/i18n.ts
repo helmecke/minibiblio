@@ -235,7 +235,8 @@ const messages = {
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MessageKey = keyof typeof messages;
-/** Fills {name} placeholders from `values`; others stay as written. */
+/** Fills {name} placeholders from `values`; others stay as written. An unknown key, such as an unexpected stored status, is shown as is. */
 export function translate(language: Language, key: MessageKey, values: Record<string, string> = {}): string {
+  if (!Object.hasOwn(messages, key)) return key;
   return messages[key][language === "de" ? 0 : 1].replace(/\{(\w+)\}/g, (placeholder, name: string) => values[name] ?? placeholder);
 }
