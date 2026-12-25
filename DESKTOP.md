@@ -127,6 +127,93 @@ To show an attachment, the app writes a copy into its own
 `minibiblio-files-*` folder under the system temp directory and clears that
 folder at start and quit.
 
+## ISBN lookup and covers
+
+The catalog form and the new copies of invoices and donations look up one medium
+by its ISBN, in the German National Library (DNB) and Open Library. Empty title,
+author, publisher, year and language fields are filled; where a field already
+holds something else, the found value is offered beside it. Genre, description
+and location are never filled. Nothing is stored before the form is saved.
+Browser mode has no lookup.
+
+### Internet access
+
+The application goes online only for a lookup that staff start, and to display
+covers of the DNB. Requests carry the ISBN, or the address a service gave for
+it, and the computer's internet address, as any web request does. No account or
+key is needed. All requests leave from the main process through one session
+without cache or cookies, which reaches only these hosts over HTTPS, also after
+a redirect. A firewall has to permit:
+
+- `services.dnb.de` (details) and `portal.dnb.de` (covers)
+- `openlibrary.org` (details) and `covers.openlibrary.org` (covers)
+- `archive.org` and its subdomains, which deliver Open Library's covers
+
+Without a connection the lookup says that the catalogues cannot be reached, and
+everything else keeps working.
+
+### Covers
+
+A medium's cover comes from a lookup or from a JPEG, PNG or WebP file of up to
+20 MB that staff choose in the catalog form. Open Library's covers and own files
+are turned upright, reduced to at most 600 px on the longer side and stored in
+the library as JPEG, without information the file carried, such as a location.
+They are part of every backup and safety copy.
+
+A cover of the DNB is used only when Open Library has none. The library keeps
+just the ISBN it belongs to; the picture is loaded from the internet for display
+and held in memory until the application closes, never written to a file. At
+most 200 are held and four loaded at once. After a refusal or a network failure
+no further one is asked for during five minutes, and the coloured spine is shown
+instead.
+
+Covers belong to their publishers. They are shown within this application and
+included in its backups; do not publish or pass them on. The DNB refers
+questions about reusing its covers to VLB, and the terms and request limits of
+its cover address are not established.
+
+### Size and speed
+
+Measured on 2026-12-25 on the development computer with 1,000 media, each with
+a stored cover of 80 KB on average (400 by 600 px, synthetic, on the heavy side
+for a printed cover):
+
+| 1,000 media | Without covers | With covers |
+| --- | --- | --- |
+| Library file, and each backup | 0.4 MB | 79 MB |
+| Start of the application to the media list | 0.89 s | 0.96 s |
+| Until the pictures in view are shown | | 1.08 s |
+| Reload to the media list | 0.52 s | 0.58 s |
+
+Times are medians of seven runs. Safety copies are never deleted automatically,
+so each of them grows by the size of the covers.
+
+### Testing the lookup
+
+The automated tests never contact the real services. In a test profile, and only
+there, `MINIBIBLIO_TEST_LOOKUP` names a folder of recorded answers that takes the
+place of the network, such as `tests/fixtures/lookup`; its `index.json` maps each
+address to a file, a status, a redirect, a delay or a failure. A test profile
+without it refuses all outgoing requests. Each request that reaches the
+recorded answers is noted in `lookup-requests.log` in the test profile.
+
+```powershell
+npm run test:isbn
+npm run build
+node tests/isbn-lookup-network.mjs
+node tests/isbn-lookup-ui.mjs
+node tests/cover-picture-ui.mjs
+node tests/covers-ui.mjs
+```
+
+`test:isbn` is headless and part of `npm test` and Windows CI. The others run
+Electron and need a current build: the network restrictions, the catalog form,
+the re-encoding of pictures, and the display and storage of covers. New copies
+on invoices and donations are covered by `npm run test:acquisitions-ui`.
+
+Checking against the real services is a manual step in an isolated profile
+(`npm run desktop:isolated`), with a few public ISBNs.
+
 ## Windows development
 
 From the repository root in PowerShell, with Node.js 24+ and npm installed:
@@ -139,7 +226,7 @@ npm run desktop
 
 Root `npm test` runs headless checks only (database initialization,
 legacy-import validation, signing mode, review regressions, library and
-acquisition rules, theme colours and contrast); it does not replace the
+acquisition rules, the ISBN lookup, theme colours and contrast); it does not replace the
 Electron, browser, packaging, or clean-VM acceptance checks below.
 
 For browser UI work (synthetic in-memory data, reset on reload):
@@ -167,6 +254,8 @@ node tests/crash-recovery.mjs
 node tests/workspace-ui.mjs
 node tests/loans-ui.mjs
 node tests/screenshots-ui.mjs
+node tests/isbn-lookup-ui.mjs
+node tests/covers-ui.mjs
 ```
 
 `workspace-ui` checks theme, layout, navigation, the search shortcut, unsaved

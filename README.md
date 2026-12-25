@@ -54,6 +54,21 @@ Never point tests at a real library or reuse a live database as a test fixture.
 Automatic local safety copies and transactional writes are not a complete
 recovery strategy.
 
+### ISBN lookup and covers
+
+The catalog, invoice and donation forms can look up a medium by its ISBN at the
+German National Library (DNB) and Open Library. This and the display of DNB
+covers are the only times the application goes online: it contacts
+`services.dnb.de`, `portal.dnb.de`, `openlibrary.org`,
+`covers.openlibrary.org` and `archive.org` with its subdomains, with the ISBN
+and no library data.
+
+Covers from Open Library and own picture files are stored in the library and its
+backups. Covers of the DNB are never stored, only the ISBN they belong to.
+Covers belong to their publishers; do not publish or pass them on. The terms of
+the DNB cover address are not established. Details are in
+[`DESKTOP.md`](DESKTOP.md#isbn-lookup-and-covers).
+
 ### Release blockers
 
 - The operator reports a successful migration rehearsal. The final export still
