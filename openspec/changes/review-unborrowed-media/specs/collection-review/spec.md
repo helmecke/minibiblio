@@ -28,7 +28,12 @@ The desktop application SHALL offer in the list of all media a filter "Not borro
 - **THEN** no such filter is offered
 
 ### Requirement: Only copies unused for the whole period are listed
-With the filter on, a copy is eligible only if it is not retired or on loan, was added before the period began and has no loan that began within it. The list SHALL show the eligible copies that also match the search and the other filters. A copy counts as added when its catalog record was created. Loans are counted by the day they began.
+With the filter on, a copy is eligible only if it is not retired or on loan, was added before the period began and has no loan that began within it. The list SHALL show the eligible copies that also match the search and the other filters. A copy counts as added when its catalog record was created. Loans are counted by the day they began. A copy whose added date or any loan date cannot be read SHALL NOT be listed.
+
+#### Scenario: Unreadable date
+- **GIVEN** an old copy with a loan whose date cannot be read
+- **WHEN** a staff member filters for 3 years
+- **THEN** it is not listed
 
 #### Scenario: Never lent and old enough
 - **GIVEN** a copy added four years ago that was never lent

@@ -40,6 +40,8 @@ Consequences to state in `DESKTOP.md`:
 
 The last loan is the latest `checkoutAt` in the history, whatever its status, as a local date (`localDate`). `returnedAt` and extensions are ignored. The maximum is computed, not taken from the first history entry, because the stored strings can carry different time zone offsets. An undone return leaves an open loan, so the copy drops out.
 
+A stored date without a time is that calendar day, any other the local day of its moment (`calendarDay`, also used for the two dates in a row). A copy whose added date or any loan date cannot be read is not listed, since it cannot be shown to be unused; an impossible day such as 30 February is not checked.
+
 ### The boundary is a real calendar date
 
 The boundary is today's local date with the year reduced by the period, written `YYYY-MM-DD`; if today is 29 February and that year has none, it is 1 March, so that the hint never names an impossible date. A copy is eligible if `localDate(addedAt)` and the last loan date are both before it.
@@ -54,7 +56,7 @@ This change offers no other order. `add-shelving-details`, which lands later, ad
 
 ### The order of inventory numbers
 
-`src/cataloguing.ts` holds `compareInventoryNumbers(a, b, today = new Date())`, as `speed-up-cataloguing` describes it: a standard number is digits, "/" and a year of one, two or four digits, spaces around either part ignored. Standard numbers sort by year, then number, before all others, which sort in natural text order, as do standard numbers of equal year and number. A one- or two-digit year above the current two-digit year counts as 19xx, else as 20xx. `today` sets that pivot, so that tests do not depend on the day they run.
+`src/cataloguing.ts` holds `compareInventoryNumbers(a, b, today = new Date())`, as `speed-up-cataloguing` describes it: a standard number is digits, "/" and a year of one, two or four digits, spaces around either part ignored. Standard numbers sort by year, then number, before all others, which sort in natural text order, as do standard numbers of equal year and number. A one- or two-digit year above the current two-digit year counts as 19xx, else as 20xx. Texts that compare equal that way, such as "1/26" and "01/26", are ordered by the text itself. Numbers beyond the exact range of `Number` are not handled. `today` sets that pivot, so that tests do not depend on the day they run.
 
 ### Labels
 

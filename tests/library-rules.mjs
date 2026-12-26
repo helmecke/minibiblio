@@ -20,7 +20,7 @@ await build({ entryPoints: ["src/cataloguing.ts"], outfile: cataloguingFile, pla
 const { compareInventoryNumbers } = createRequire(import.meta.url)(cataloguingFile);
 const reviewFile = join(directory, "collection-review.cjs");
 await build({ entryPoints: ["src/collection-review.ts"], outfile: reviewFile, platform: "node", format: "cjs", bundle: true });
-const { lastLoanDate, reviewBoundary, unusedMedia } = createRequire(import.meta.url)(reviewFile);
+const { calendarDay, lastLoanDate, reviewBoundary, unusedMedia } = createRequire(import.meta.url)(reviewFile);
 
 let sequence = 0;
 const nextPath = () => join(directory, `library-${++sequence}.sqlite`);
@@ -807,6 +807,15 @@ test("inventory numbers of the form number/year sort by year, then number, befor
   // The current two-digit year belongs to this century, the next one to the last.
   assert.deepEqual(sorted(["1/26", "1/27", "1/2000"]), ["1/27", "1/2000", "1/26"]);
   assert.ok(compareInventoryNumbers("1/27", "1/26", new Date(2027, 0, 1)) > 0);
+  // Texts the collator takes for equal still have one order, and mixed forms order consistently.
+  const ordered = sorted(["1/26", "01/26", " 1/26", "1/2026", "MB-1", "MB-01", "1/200", "9", "09"]);
+  assert.deepEqual(sorted([...ordered].reverse()), ordered);
+  for (let first = 0; first < ordered.length; first++) {
+    for (let second = first + 1; second < ordered.length; second++) {
+      assert.ok(compareInventoryNumbers(ordered[first], ordered[second], today) < 0, `${ordered[first]} before ${ordered[second]}`);
+      assert.ok(compareInventoryNumbers(ordered[second], ordered[first], today) > 0, `${ordered[second]} after ${ordered[first]}`);
+    }
+  }
 });
 
 test("a medium carries the time its record was created as the date it was added", () => {
@@ -826,9 +835,18 @@ test("a medium carries the time its record was created as the date it was added"
     assert.equal(rules.importCsv(Buffer.from("title,catalog_id\nInserted,C-9\n")).success_count, 1);
     assert.equal(added(bookId), "2020-05-01T10:00:00Z", "CSV update");
     assert.ok(rules.listBooks().find(book => book.catalogId === "C-9").addedAt >= imported, "CSV insert");
+    assert.ok(!unusedMedia(rules.listBooks(), 1, new Date()).some(book => book.catalogId === "C-9"), "a CSV insert is not unused");
     const stamp = "2019-03-04T05:06:07+01:00", id = "11111111-1111-4111-8111-111111111111";
-    rules.replaceLegacy({ data: { catalog_items: [{ id, catalog_id: "1/19", type: "book", title: "Old", author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "German", location: null, status: "available", created_at: stamp, updated_at: stamp }], patrons: [], loans: [], app_settings: [] } });
+    const patron = "22222222-2222-4222-8222-222222222222", lentAt = "2022-06-15T12:00:00Z";
+    rules.replaceLegacy({ data: {
+      catalog_items: [{ id, catalog_id: "1/19", type: "book", title: "Old", author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "German", location: null, status: "available", created_at: stamp, updated_at: stamp }],
+      patrons: [{ id: patron, membership_id: "LIB-22", first_name: "Fictional", last_name: "Patron", email: null, phone: null, address: null, birthdate: null, status: "active", created_at: stamp, updated_at: stamp }],
+      loans: [{ id: "33333333-3333-4333-8333-333333333333", loan_id: "L-1", catalog_item_id: id, patron_id: patron, checkout_date: lentAt, due_date: "2022-06-29T12:00:00Z", return_date: "2022-06-20T12:00:00Z", status: "returned", notes: null, created_at: lentAt, updated_at: lentAt }],
+      app_settings: []
+    } });
     assert.equal(added(id), stamp, "legacy import");
+    const [listed] = unusedMedia(rules.listBooks(), 3, new Date(2026, 11, 26, 12));
+    assert.deepEqual([listed?.id, calendarDay(listed?.addedAt), lastLoanDate(listed)], [id, localDate(stamp), localDate(lentAt)], "eligible with both exported dates");
   } finally { close(); }
 });
 
@@ -890,4 +908,27 @@ test("the longest unused copy comes first, then by title and inventory number", 
     ["A", "10/25"], ["A", "2/26"], ["A", "10/26"], ["added six years ago", "added six years ago"], ["B", "1/20"],
     ["lent five years ago", "lent five years ago"], ["lent four years ago", "lent four years ago"]
   ]);
+});
+
+test("a stored date without a time is that calendar day, a moment its local day", () => inTimeZones(() => {
+  // 9 March 2025 is the day the clocks change in New York.
+  assert.equal(calendarDay("2025-03-09"), "2025-03-09");
+  assert.equal(calendarDay(local(2025, 3, 9, 0, 0).toISOString()), "2025-03-09");
+  assert.equal(calendarDay(local(2025, 3, 8, 23, 59).toISOString()), "2025-03-08");
+  const lent = checkoutAt => copy(checkoutAt, { history: [{ checkoutAt }] });
+  const books = ["2025-03-09", "2025-03-08", local(2025, 3, 9, 0, 0).toISOString(), local(2025, 3, 8, 23, 59).toISOString()].map(lent);
+  assert.deepEqual(titles(unusedMedia(books, 3, local(2028, 3, 9))).sort(), [books[1].title, books[3].title].sort());
+  assert.deepEqual(titles(unusedMedia([copy("added on the day", { addedAt: "2025-03-09" }), copy("added before", { addedAt: "2025-03-08" })], 3, local(2028, 3, 9))), ["added before"]);
+}));
+
+test("a copy with a date that cannot be read is not listed", () => {
+  const old = lentOn([2020, 6, 1])[0];
+  for (const value of ["", "unknown", "2020-13-45"]) assert.equal(calendarDay(value), undefined, value);
+  const books = [
+    copy("readable", { history: [old] }),
+    copy("added unreadable", { addedAt: "unknown" }),
+    copy("only loan unreadable", { history: [{ checkoutAt: "unknown" }] }),
+    copy("one loan unreadable", { history: [old, { checkoutAt: "" }] })
+  ];
+  assert.deepEqual(titles(unusedMedia(books, 3, reviewDay())), ["readable"]);
 });
