@@ -11,9 +11,10 @@ context: |
 
   1. Cut `openspec/<change-id>` from the repository's default branch (`main`).
   2. Commit `openspec/changes/<change-id>/` and push the branch.
-  3. Open the draft PR against the default branch. Title: the change title. Body: the
-     proposal's Why and What Changes, the task list, and a line that this is a
-     plan awaiting approval.
+  3. Open the draft PR against the default branch. Title: the change title. Body:
+     Summary, which says that this is a plan awaiting approval; OpenSpec change,
+     which names the change id and links every artifact at the pushed head commit
+     instead of repeating its content; Evidence; and Merge Danger.
   4. End the run with the plan PR open. Implementation starts in a separate apply
      run after approval.
 
