@@ -56,6 +56,13 @@ footer span:last-child { margin-left: auto; }
 .media-filters { grid-column: 1; }
 .list-filters { grid-column: 2; }
 .search { grid-column: 3; justify-self: end; }
+/* Below this width the fixed-width search would cover the filters beside it, so it takes a row of its own. */
+@media (max-width: 1200px) {
+  /* The last column takes the add button, so that the header text wraps before it. */
+  .catalog-top:has(.media-filters) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .catalog-top:has(.media-filters) > .list-filters { grid-column: 2 / -1; }
+  .catalog-top:has(.media-filters) > .search { grid-column: 1 / -1; }
+}
 .catalog-top p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
 .search { position: relative; display: flex; align-items: center; gap: 9px; color: var(--muted); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius); padding: 7px 10px; width: 290px; }
 .search input { border: 0; background: transparent; color: var(--text); outline: none; width: 100%; font-size: 13px; padding: 0; }

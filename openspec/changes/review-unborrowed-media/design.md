@@ -75,7 +75,7 @@ The hint joins the count line under the list heading. The two date columns come 
 
 ### Layout
 
-`.catalog-top` in `src/style.css` places the views, the availability filter and the search in three grid columns. The two filters share the middle column in one wrapping group, which later filters can join.
+`.catalog-top` in `src/style.css` places the views, the availability filter and the search in three grid columns. The two filters share the middle column in one wrapping group, which later filters can join. Up to 1200 px the search would cover them, so there it takes its own row and the last column holds only the add button; Loans has no view tabs and is not affected.
 
 ## Risks / Trade-offs
 
