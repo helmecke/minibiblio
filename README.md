@@ -26,6 +26,7 @@ legacy web servers, Python, PostgreSQL, or Docker.
 For an isolated Electron session with fictional seed data, run
 `npm run desktop:isolated`. It creates a new `minibiblio-test-*` directory under
 the system temporary directory and prints its path. It does not open the normal profile.
+An ISBN lookup there contacts the real catalog services.
 
 For browser-only UI work, run `npm run dev` from the repository root and open
 <http://127.0.0.1:5173/>. The browser uses synthetic in-memory data that resets on
@@ -53,6 +54,21 @@ Tests use disposable `minibiblio-test-*` directories.
 Never point tests at a real library or reuse a live database as a test fixture.
 Automatic local safety copies and transactional writes are not a complete
 recovery strategy.
+
+### ISBN lookup and covers
+
+The catalog, invoice and donation forms can look up a medium by its ISBN at the
+German National Library (DNB) and Open Library. This and the display of DNB
+covers are the only times the application goes online: it contacts
+`services.dnb.de`, `portal.dnb.de`, `openlibrary.org`,
+`covers.openlibrary.org` and `archive.org` with its subdomains, with the ISBN
+and no library data.
+
+Covers from Open Library and own picture files are stored in the library and its
+backups. Covers of the DNB are never stored, only the ISBN they belong to.
+Covers belong to their publishers; do not publish or pass them on. The terms of
+the DNB cover address are not established. Details are in
+[`DESKTOP.md`](DESKTOP.md#isbn-lookup-and-covers).
 
 ### Release blockers
 

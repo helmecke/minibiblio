@@ -259,7 +259,7 @@ async function compactList() {
       return [...main.querySelectorAll("tbody tr")].filter(row => { const box = row.getBoundingClientRect(); return box.top >= frame.top && box.bottom <= frame.bottom; }).length;
     });
     assert.ok(visible >= 8, `${visible} rows are completely visible`);
-    assert.equal(await page.locator(".catalog-panel .cover, .catalog-panel img").count(), 0);
+    assert.equal(await page.locator(".catalog-panel img").count(), 0);
     assert.equal(await page.locator("tbody .spine").count(), await page.locator("tbody tr").count());
     await page.getByRole("button", { name: other ?? back, exact: true }).click();
   }
@@ -296,7 +296,7 @@ async function itemPage() {
       inside: parts.every(part => { const box = part.getBoundingClientRect(); return box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth; }),
       before: parts.every(part => later.every(other => Boolean(part.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) && part.getBoundingClientRect().bottom <= other.getBoundingClientRect().top)),
       scrolled: document.querySelector("#main").scrollTop,
-      covers: document.querySelectorAll(".details .cover, .details img").length
+      covers: document.querySelectorAll(".details img").length
     };
   });
   assert.deepEqual(layout, { inside: true, before: true, scrolled: 0, covers: 0 });
@@ -508,6 +508,66 @@ async function startsInSearch() {
   await nav("Personen");
   await nav("Katalog");
   assert.ok(!await focused(), "only the start focuses the search");
+}
+
+/** Covers take the place of the spine without moving anything, and only rows in view ask for theirs. */
+async function covers() {
+  await page.setViewportSize({ width: 1366, height: 688 });
+  await nav("Katalog");
+  const image = (await readFile("tests/fixtures/lookup/cover.jpg")).toString("base64");
+  // Every second one has a cover; the first refers to the German National Library,
+  // whose picture cannot be loaded in this profile.
+  await page.evaluate(async image => {
+    for (let number = 1; number <= 40; number++) await window.library.parity.saveCatalog({ title: `Motiv ${String(number).padStart(2, "0")}`, author: "Test", isbn: "", publisher: "Fiktiver Verlag", year: "2024", description: "", genre: "Atlas", language: "German", location: "Regal", type: "book", status: "available", cover: number === 1 ? { source: "dnb", isbn: "9783423282383" } : number % 2 ? { source: "file", image } : undefined });
+  }, image);
+  const requests = [];
+  page.on("request", request => { if (request.url().includes("/cover/")) requests.push(request.url()); });
+  await page.reload();
+  await page.locator("tbody tr").first().waitFor();
+  await page.getByLabel("Medien suchen").fill("Motiv");
+  await page.locator("tbody .cover.shown").first().waitFor();
+  const rows = () => page.locator("#main").evaluate(main => {
+    const frame = main.getBoundingClientRect();
+    return [...main.querySelectorAll("tbody tr")].map(row => {
+      const box = row.getBoundingClientRect(), title = row.querySelector(".book-link strong").getBoundingClientRect(), cover = row.querySelector(".cover");
+      return { inView: box.top < frame.bottom && box.bottom > frame.top, whole: box.top >= frame.top && box.bottom <= frame.bottom, height: Math.round(box.height),
+        left: Math.round(title.left), title: row.querySelector(".book-link strong").textContent, picture: Boolean(cover.querySelector("img")), spine: Boolean(cover.querySelector(".spine")) };
+    });
+  });
+  // All pictures in view have loaded, and the one that cannot has given way to the spine.
+  await page.waitForFunction(() => !document.querySelector("tbody .cover:not(.shown) img"));
+  assert.equal(await page.locator("tbody .cover img:not([draggable=false])").count(), 0, "no cover can be dragged out");
+  const list = await rows();
+  const short = list.filter(row => !row.title.includes("\n") && row.title.length < 40);
+  assert.equal(new Set(short.map(row => row.left)).size, 1, "all titles start at the same position");
+  // The last row of a table is a pixel lower, with or without a cover.
+  assert.equal(new Set(short.slice(0, -1).map(row => row.height)).size, 1, "a cover makes no row taller");
+  assert.ok(list.filter(row => row.whole).length >= 8, "eight rows fit");
+  const failed = list.find(row => row.title === "Motiv 01");
+  assert.deepEqual([failed.picture, failed.spine], [false, true], "a picture that cannot be loaded leaves the spine");
+  const withCover = list.filter(row => /^Motiv \d+$/.test(row.title) && Number(row.title.slice(5)) % 2);
+  const inView = withCover.filter(row => row.inView);
+  assert.ok(inView.length && inView.length < withCover.length, `${inView.length} of ${withCover.length} covers in view`);
+  assert.equal(requests.length, inView.length, `only rows in view ask: ${requests.length}`);
+  assert.ok(inView.filter(row => row.title !== "Motiv 01").every(row => row.picture && !row.spine));
+  await page.locator("#main").evaluate(main => { main.scrollTop = main.scrollHeight; });
+  await page.locator("tbody tr", { hasText: "Motiv 39" }).locator(".cover.shown").waitFor();
+  assert.ok(requests.length > inView.length, "scrolling asks for more");
+
+  await page.locator("#main").evaluate(main => { main.scrollTop = 0; });
+  await page.getByRole("button", { name: "Motiv 03 ansehen", exact: true }).click();
+  const head = page.locator(".detail-head");
+  await head.locator(".cover.shown").waitFor();
+  assert.equal(await head.locator("img").getAttribute("alt"), "Cover von Motiv 03");
+  assert.equal(await head.locator("img").getAttribute("draggable"), "false");
+  const layout = await head.evaluate(element => {
+    const picture = element.querySelector("img").getBoundingClientRect();
+    return { width: picture.width, height: picture.height, spine: Boolean(element.querySelector(".spine")),
+      inside: ["img", "h1", ".status", ".detail-actions"].every(selector => { const box = element.querySelector(selector).getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth; }) };
+  });
+  assert.ok(layout.width <= 120 && layout.height <= 180 && layout.width > 60, JSON.stringify(layout));
+  assert.deepEqual([layout.spine, layout.inside], [false, true]);
+  await fits("item page with a cover");
 }
 
 const searchField = () => page.getByLabel("Medien suchen");
@@ -740,7 +800,8 @@ try {
   await skipLink();
   await sidebarStartsAtTop();
   await searchShortcut();
+  await covers();
   // Last, because it ends with a legacy import that replaces the library.
   await unsavedInput();
-  console.log(`Workspace UI: start in the search, remembered language and theme, bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed, as did tabs and borders, category spines, the patron form, the language icon, returning to the list and the search shortcut with its protection of changed input. Disposable profile: ${directory}`);
+  console.log(`Workspace UI: start in the search, remembered language and theme, bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed, as did tabs and borders, category spines, the patron form, the language icon, covers, returning to the list and the search shortcut with its protection of changed input. Disposable profile: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }

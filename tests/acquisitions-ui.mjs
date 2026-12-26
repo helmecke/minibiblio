@@ -1,5 +1,5 @@
 import { _electron as electron } from "playwright";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 const dir = await mkdtemp(join(tmpdir(), "minibiblio-test-"));
 const screenshots = process.env.MINIBIBLIO_SCREENSHOTS ?? join(dir, "screenshots");
 await mkdir(screenshots, { recursive: true });
-const launch = () => electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: dir } });
+// Recorded answers take the place of the internet.
+const launch = (profile = dir, recordings = "tests/fixtures/lookup") => electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: profile, MINIBIBLIO_TEST_LOOKUP: recordings } });
 let app = await launch();
 let page, ui, accept;
 async function connect() {
@@ -228,6 +229,148 @@ async function donations() {
   await button(list.locator("tbody tr", { hasText: "Zwischen den Zeilen" }), "Löschen").click();
   await list.getByText("Fiktive Leserin").waitFor({ state: "hidden" });
   assert.equal((await book("Zwischen den Zeilen")).origin, undefined);
+}
+
+/** New copies are completed by the ISBN lookup, on invoices and donations. Starts from a fresh library. */
+async function lookups() {
+  await app.close();
+  // The same answers, with those for one edition held back long enough to type meanwhile.
+  const recordings = await mkdtemp(join(tmpdir(), "minibiblio-test-answers-"));
+  await cp("tests/fixtures/lookup", recordings, { recursive: true });
+  const index = JSON.parse(await readFile(join(recordings, "index.json"), "utf8"));
+  for (const [address, answer] of Object.entries(index)) if (address.includes("9780141439518")) answer.delay = 1500;
+  await writeFile(join(recordings, "index.json"), JSON.stringify(index));
+  app = await launch(await mkdtemp(join(tmpdir(), "minibiblio-test-")), recordings);
+  await connect();
+  await acquisitions();
+  await section("Rechnungen").click();
+  await button(panel("Rechnungen"), "Neue Rechnung").click();
+  const form = panel("Neue Rechnung");
+  const copy = number => form.getByRole("group", { name: `Medium ${number}` });
+  const values = async group => Promise.all(["Titel", "Autor/in", "Verlag", "Jahr", "Sprache"].map(name => field(group, name).inputValue()));
+  const found = ["Harry Potter und der Stein der Weisen", "J. K. Rowling", "Carlsen", "1998", "German"];
+  for (const number of [1, 2]) {
+    await button(form, "Neues Medium").click();
+    await field(copy(number), "Preis inkl. MwSt. (€)").fill(number === 1 ? "9,99" : "5");
+  }
+  await field(copy(1), "ISBN").fill("9783551551672");
+  await button(copy(1), "Angaben suchen").click();
+  await copy(1).getByText("Angaben gefunden.").waitFor();
+  const focused = () => page.evaluate(() => document.activeElement.closest("[role=group]")?.getAttribute("aria-label") + " " + document.activeElement.textContent);
+  assert.equal(await focused(), "Medium 1 Angaben suchen");
+  assert.deepEqual(await values(copy(1)), found);
+  assert.deepEqual(await values(copy(2)), ["", "", "", "", "German"], "only the looked-up copy is filled");
+  assert.deepEqual([await field(copy(1), "Preis inkl. MwSt. (€)").inputValue(), await field(copy(2), "Preis inkl. MwSt. (€)").inputValue()], ["9,99", "5"]);
+  await copy(1).getByRole("img", { name: "Cover", exact: true }).waitFor();
+  // A rejected invoice stores nothing and keeps what was found.
+  const count = (await books()).length;
+  await button(form, "Rechnung speichern").click();
+  await ui.getByRole("alert").waitFor();
+  assert.equal((await books()).length, count);
+  assert.deepEqual(await values(copy(1)), found);
+  await copy(1).getByRole("img", { name: "Cover", exact: true }).waitFor();
+  // The second copy is entered by hand, is offered what differs, and loses the found cover again.
+  await field(copy(2), "Titel").fill("Eigener Titel");
+  await field(copy(2), "ISBN").fill("9783423282383");
+  await button(copy(2), "Angaben suchen").click();
+  await copy(2).getByText("Angaben gefunden.").waitFor();
+  assert.equal(await field(copy(2), "Titel").inputValue(), "Eigener Titel");
+  await copy(2).locator(".offer").getByText("Gefunden: Die Erfindung des Countdowns").waitFor();
+  await copy(2).locator(".cover.shown").waitFor();
+  await button(copy(2), "Cover entfernen").click();
+  assert.equal(await copy(2).locator("img").count(), 0);
+  assert.equal(await focused(), "Medium 2 Angaben suchen");
+  // The search shortcut asks before looked-up input is discarded.
+  const asksFirst = async () => {
+    await page.keyboard.press("Control+f");
+    await dialog().waitFor();
+    await button(dialog(), "Weiter bearbeiten").click();
+    await dialog().waitFor({ state: "hidden" });
+  };
+  await asksFirst();
+  assert.deepEqual(await values(copy(1)), found);
+  // What is typed while a lookup runs stays, in this line and elsewhere.
+  await button(form, "Neues Medium").click();
+  await field(copy(3), "ISBN").fill("9780141439518");
+  await button(copy(3), "Angaben suchen").click();
+  await copy(3).getByText("Suche läuft…").waitFor();
+  await field(copy(3), "Titel").fill("Während der Suche");
+  await field(copy(3), "Preis inkl. MwSt. (€)").fill("3");
+  await field(copy(2), "Titel").fill("Währenddessen geändert");
+  await field(form, "Lieferant").fill("Währenddessen");
+  await copy(3).getByText("Angaben gefunden.").waitFor();
+  assert.deepEqual([await field(copy(3), "Titel").inputValue(), await field(copy(3), "Preis inkl. MwSt. (€)").inputValue(), await field(copy(3), "Autor/in").inputValue(),
+    await field(copy(2), "Titel").inputValue(), await field(form, "Lieferant").inputValue()], ["Während der Suche", "3", "Jane Austen", "Währenddessen geändert", "Währenddessen"]);
+  // The preset language of a new copy gives way to the found one.
+  assert.equal(await field(copy(3), "Sprache").inputValue(), "English");
+  // A new copy that has a cover keeps it, and is offered the found one.
+  const coverOf = () => copy(3).locator(".cover-previews > div").first().locator("img").getAttribute("src");
+  await copy(3).locator(".cover-previews button").scrollIntoViewIfNeeded();
+  await copy(3).locator(".cover.shown").waitFor();
+  const kept = await coverOf();
+  await field(copy(3), "ISBN").fill("9783423282383");
+  await button(copy(3), "Angaben suchen").click();
+  await button(copy(3), "Cover übernehmen").waitFor();
+  assert.equal(await coverOf(), kept);
+  await button(copy(3), "Entfernen").click();
+  // A language that staff typed stays.
+  await button(form, "Neues Medium").click();
+  await field(copy(3), "Sprache").fill("French");
+  await field(copy(3), "ISBN").fill("9783551551672");
+  await button(copy(3), "Angaben suchen").click();
+  await copy(3).getByText("Angaben gefunden.").waitFor();
+  assert.equal(await field(copy(3), "Sprache").inputValue(), "French");
+  await button(copy(3), "Entfernen").click();
+  // Two answers that arrive before the form is drawn again both reach their lines. Decoded covers wait for the test.
+  await page.evaluate(() => {
+    const decode = window.createImageBitmap.bind(window);
+    window.held = [];
+    window.createImageBitmap = async (...source) => {
+      const bitmap = await decode(...source);
+      await new Promise(resolve => window.held.push(resolve));
+      return bitmap;
+    };
+    window.restoreDecode = () => { window.createImageBitmap = decode; };
+  });
+  for (const number of [3, 4]) {
+    await button(form, "Neues Medium").click();
+    await field(copy(number), "ISBN").fill("9783551551672");
+    await button(copy(number), "Angaben suchen").click();
+  }
+  await page.waitForFunction(() => window.held.length === 2);
+  await page.evaluate(() => { window.held.forEach(release => release()); window.restoreDecode(); });
+  for (const number of [3, 4]) await copy(number).getByText("Angaben gefunden.").waitFor();
+  assert.deepEqual([await values(copy(3)), await values(copy(4))], [found, found]);
+  for (const number of [4, 3]) await button(copy(number), "Entfernen").click();
+  await field(copy(2), "Titel").fill("Eigener Titel");
+  // A removed line drops its running lookup.
+  await button(form, "Neues Medium").click();
+  await field(copy(3), "ISBN").fill("9780141439518");
+  await button(copy(3), "Angaben suchen").click();
+  await button(copy(3), "Entfernen").click();
+  await field(form, "Lieferant").fill("Fiktive Buchhandlung");
+  await button(form, "Rechnung speichern").click();
+  await panel(`Rechnung: Fiktive Buchhandlung · ${await today()}`).waitFor();
+  assert.equal((await books()).length, count + 2);
+  const bought = await book(found[0]);
+  assert.deepEqual([bought.author, bought.publisher, bought.year, bought.language, bought.isbn, bought.cover?.source], [...found.slice(1), "9783551551672", "openlibrary"]);
+  const second = await book("Eigener Titel");
+  assert.deepEqual([second.publisher, second.cover], ["dtv", undefined]);
+
+  await section("Gespendete Medien").click();
+  await button(panel("Gespendete Medien"), "Spende erfassen").click();
+  const gift = panel("Spende erfassen");
+  await button(gift, "Neues Medium").click();
+  const line = gift.getByRole("group", { name: "Medium 1" });
+  await field(line, "ISBN").fill("9783423282383");
+  await button(line, "Angaben suchen").click();
+  await line.locator(".cover.shown").waitFor();
+  await asksFirst();
+  assert.equal(await field(line, "Titel").inputValue(), "Die Erfindung des Countdowns");
+  await button(gift, "Speichern").click();
+  await gift.waitFor({ state: "hidden" });
+  const given = await book("Die Erfindung des Countdowns");
+  assert.deepEqual([given.author, given.publisher, given.year, given.language, given.cover?.source, given.origin?.type], ["Daniel Mellem", "dtv", "2020", "German", "dnb", "donation"]);
 }
 
 const views = () => page.getByRole("group", { name: /Medienansicht|Media view/ });
@@ -557,7 +700,7 @@ async function summaries() {
   await page.evaluate(async ([moneyOn, donatedOn, retiredOn]) => {
     const api = window.library.acquisitions;
     await api.saveMoney({ kind: "donation", date: moneyOn, amount: 1234, donor: "GEHEIM-Geldspender", note: "GEHEIM-Geldnotiz" });
-    await api.addDonations({ date: donatedOn, donor: "GEHEIM-Medienspender", items: [{ copy: { title: "Gespendeter Atlas", author: "", type: "book", isbn: "", language: "German" } }] });
+    await api.addDonations({ date: donatedOn, donor: "GEHEIM-Medienspender", items: [{ copy: { title: "Gespendeter Atlas", author: "", type: "book", isbn: "", publisher: "", year: "", language: "German" } }] });
     const [invoice] = (await api.overview()).invoices;
     await api.saveInvoice({ id: invoice.id, supplier: invoice.supplier, date: invoice.date, shipping: invoice.shipping, note: "GEHEIM-Rechnungsnotiz", lines: invoice.lines.map(line => ({ itemId: line.itemId, price: line.price })) });
     const lost = (await window.library.listBooks()).find(entry => entry.title === "Gespendeter Atlas");
@@ -598,7 +741,7 @@ async function yearClosing() {
   const last = thisYear - 1;
   const source = join(dir, "beleg.pdf");
   await writeFile(source, "%PDF-1.4 fictional receipt");
-  const copy = title => ({ title, author: "", type: "book", isbn: "", language: "German" });
+  const copy = title => ({ title, author: "", type: "book", isbn: "", publisher: "", year: "", language: "German" });
   await page.evaluate(async ({ last, copy }) => {
     const api = window.library.acquisitions;
     await api.saveMoney({ kind: "funding", date: `${last}-03-01`, amount: 5000, donor: "", note: "Altes Geld" });
@@ -845,7 +988,7 @@ async function languages() {
   await chooseFiles([exported]);
   await button(page, translate("de", "chooseExport")).click();
   await page.getByText(translate("de", "replacementNotice")).waitFor();
-  for (const loss of ["Erwerbungsdaten", "Rechnungsdateien", "Aussonderungen", "abgeschlossenen Jahre"]) assert.ok(translate("de", "replacementNotice").includes(loss), loss);
+  for (const loss of ["Erwerbungsdaten", "Rechnungsdateien", "Aussonderungen", "abgeschlossenen Jahre", "Titelbilder"]) assert.ok(translate("de", "replacementNotice").includes(loss), loss);
   await shot("legacy-warning-de");
   await button(page, "English").click();
   await page.getByText(translate("en", "replacementNotice")).waitFor();
@@ -866,6 +1009,7 @@ try {
   await sectionsShown();
   await yearClosing();
   await languages();
+  await lookups();
   console.log("Acquisitions UI passed");
   console.log("Disposable profile:", dir);
   console.log("Screenshots:", screenshots);

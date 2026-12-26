@@ -28,7 +28,7 @@ try {
   assert.ok(await page.locator(":focus").evaluate(el => parseFloat(getComputedStyle(el).outlineWidth)) >= 2.5);
   await page.keyboard.press("Enter");
   await page.getByLabel("Katalognummernformat").waitFor();
-  await tabTo(".parity-form label:first-child input");
+  await tabTo(".parity-grid > :first-child input");
   await page.keyboard.press("Control+A");
   await page.keyboard.insertText("TEST-{number}");
   await tabTo("button:has-text('Nächste Katalognummer anzeigen')");
@@ -43,7 +43,7 @@ try {
   await page.keyboard.press("Enter");
   await tabTo(".catalog-top > button");
   await page.keyboard.press("Enter");
-  await tabTo(".parity-form label:first-child input");
+  await tabTo(".parity-grid > :first-child input");
   await page.keyboard.insertText("Tastatur Äpfel");
   await tabTo(".parity-form .parity-actions button:last-child");
   await page.keyboard.press("Enter");
@@ -52,7 +52,7 @@ try {
   await page.keyboard.press("Enter");
   await tabTo(".parity-toolbar > button");
   await page.keyboard.press("Enter");
-  await tabTo(".parity-form label:first-child input");
+  await tabTo(".parity-grid > :first-child input");
   await page.keyboard.insertText("Öz");
   await page.keyboard.press("Tab");
   await page.keyboard.insertText("Beispiel");

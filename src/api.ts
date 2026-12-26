@@ -1,4 +1,5 @@
-import type { Catalog, CatalogStatus, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
+import type { Catalog, CatalogInput, CatalogStatus, CoverInfo, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
+import type { LookupResult } from "./isbn-lookup";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
 
 /** A borrower to choose; the membership number tells equal names apart. */
@@ -9,12 +10,18 @@ export type Book = {
   catalogId?: string;
   isbn: string; color: string; description: string; patron?: string;
   status?: CatalogStatus;
+  /** Desktop only, like the two below; empty where not entered. */
+  publisher?: string;
+  language?: string;
+  location?: string;
   /** Desktop only; absent while no origin is recorded. */
   origin?: Origin;
   /** Desktop only; present while the copy is retired. */
   retirement?: Retirement;
   /** Present while the latest return of this medium can be undone. */
   undoReturn?: string;
+  /** Desktop only; absent while the medium has no cover. */
+  cover?: CoverInfo;
   history: Loan[];
 };
 /** The medium that stopped lending several at once, and why. */
@@ -34,6 +41,7 @@ export interface DesktopLibraryApi extends LibraryApi {
   listPatronLoans(patronId: string): Promise<PatronLoan[]>;
   parity: ParityBridge;
   acquisitions: AcquisitionsBridge;
+  lookup: LookupBridge;
   chooseLegacyExport(): Promise<ImportSummary | null>;
   commitLegacyExport(): Promise<ImportSummary>;
 }
@@ -60,10 +68,15 @@ export interface AcquisitionsBridge {
   saveMoney(entry: MoneyInput): Promise<void>;
   deleteMoney(id: string): Promise<void>;
 }
+/** Finding a medium on the internet. Only staff start it. */
+export interface LookupBridge {
+  /** Rejects an invalid ISBN without a request; failing services are reported in the result. */
+  find(isbn: string): Promise<LookupResult>;
+}
 /** Management operations across the preload bridge. Save methods create when id is absent and update otherwise. */
 export interface ParityBridge {
   listCatalog(): Promise<Catalog[]>;
-  saveCatalog(item: Catalog): Promise<void>;
+  saveCatalog(item: CatalogInput): Promise<void>;
   deleteCatalog(id: string): Promise<void>;
   listPatrons(): Promise<PatronRecord[]>;
   savePatron(patron: PatronRecord): Promise<void>;

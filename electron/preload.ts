@@ -45,6 +45,9 @@ const api: DesktopLibraryApi = {
     saveMoney: entry => ipcRenderer.invoke("acquisitions:saveMoney", entry),
     deleteMoney: id => ipcRenderer.invoke("acquisitions:deleteMoney", id)
   },
+  lookup: {
+    find: isbn => ipcRenderer.invoke("lookup:find", isbn)
+  },
   chooseLegacyExport: () => ipcRenderer.invoke("legacy:choose"),
   commitLegacyExport: () => ipcRenderer.invoke("legacy:commit")
 };

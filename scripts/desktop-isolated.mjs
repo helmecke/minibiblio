@@ -10,7 +10,8 @@ const electron = require("electron");
 console.log(`Isolated fictional-data profile: ${directory}`);
 const child = spawn(electron, ["."], {
   stdio: "inherit",
-  env: { ...process.env, MINIBIBLIO_TEST_DIR: directory },
+  // Testing by hand reaches the real services; a test profile refuses every request without this choice.
+  env: { ...process.env, MINIBIBLIO_TEST_DIR: directory, MINIBIBLIO_TEST_LOOKUP: process.env.MINIBIBLIO_TEST_LOOKUP ?? "network" },
 });
 child.on("error", (error) => {
   console.error(error);

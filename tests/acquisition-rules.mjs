@@ -31,8 +31,8 @@ const person = { first_name: "Fictional", last_name: "Patron", email: "", phone:
 
 const version3Tables = ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
 const acquisitionTables = ["acq_invoices", "acq_invoice_items", "acq_donations", "acq_money", "acq_retirements", "acq_files", "acq_closed_years"];
-/** Removes what version 4 added, to simulate an earlier library. */
-const dropAll = ["acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`).join("; ");
+/** Removes what versions 4 and 5 added, to simulate a version 3 library. */
+const dropAll = ["item_covers", "acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`).join("; ");
 const rows = (path, tables) => sql(path, db => Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all()])));
 const version = path => sql(path, db => db.prepare("PRAGMA user_version").get().user_version);
 const safetyCopies = async path => (await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-v4`)).sort();
@@ -46,14 +46,14 @@ async function version3Library() {
   opened.library.checkout(opened.library.listCatalog()[0].id, opened.library.listPatrons()[0].id);
   opened.close();
   sql(path, db => db.exec(`${dropAll}; PRAGMA user_version=3`));
-  await rm(`${path}.before-v4.bak`);
+  for (const step of [4, 5]) await rm(`${path}.before-v${step}.bak`);
   return path;
 }
 
 test("a version 3 library upgrades with a safety copy and unchanged rows", async () => {
   const path = await version3Library(), before = rows(path, version3Tables);
   openLibrary(path).close();
-  assert.equal(version(path), 4);
+  assert.equal(version(path), 5);
   assert.deepEqual(rows(path, version3Tables), before);
   for (const table of Object.values(rows(path, acquisitionTables))) assert.deepEqual(table, []);
   assert.deepEqual(await safetyCopies(path), [`${basename(path)}.before-v4.bak`]);
@@ -69,7 +69,7 @@ test("an interrupted version 4 upgrade leaves version 3 and the retry completes 
   assert.deepEqual(sql(path, db => db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'acq%'").all()), []);
   const copy = await readFile(`${path}.before-v4.bak`);
   openLibrary(path).close();
-  assert.equal(version(path), 4);
+  assert.equal(version(path), 5);
   assert.deepEqual(rows(path, version3Tables), before);
   assert.deepEqual(await safetyCopies(path), [`${basename(path)}.before-v4.bak`]);
   assert.deepEqual(await readFile(`${path}.before-v4.bak`), copy);
@@ -83,7 +83,7 @@ test("upgrading again after a rollback keeps the first safety copy and writes a 
   sql(path, db => db.exec("UPDATE parity_catalog_items SET title='Changed after the rollback'"));
   const changed = rows(path, version3Tables);
   openLibrary(path).close();
-  assert.equal(version(path), 4);
+  assert.equal(version(path), 5);
   assert.deepEqual(await readFile(`${path}.before-v4.bak`), first);
   const copies = await safetyCopies(path);
   assert.equal(copies.length, 2);
@@ -96,7 +96,7 @@ test("a partly written version 4 safety copy is kept and a new one is taken", as
   const path = await version3Library();
   await writeFile(`${path}.before-v4.bak`, "partly written");
   openLibrary(path).close();
-  assert.equal(version(path), 4);
+  assert.equal(version(path), 5);
   assert.equal(await readFile(`${path}.before-v4.bak`, "utf8"), "partly written");
   assert.equal((await safetyCopies(path)).length, 2);
 });
@@ -150,7 +150,7 @@ test("a version 3 backup restores into a library without acquisitions data", () 
     backups.restoreFrom(backup);
     for (const [name, table] of Object.entries(rows(path, acquisitionTables))) assert.deepEqual(table, [], name);
     assert.equal(library.listCatalog().length, 2);
-    assert.equal(version(path), 4);
+    assert.equal(version(path), 5);
   } finally { close(); }
 });
 
@@ -159,7 +159,7 @@ test("damaged and unsupported backups are rejected before anything changes", asy
   try {
     const before = rows(path, [...version3Tables, ...acquisitionTables]);
     const damages = {
-      version: "PRAGMA user_version=5",
+      version: "PRAGMA user_version=6",
       "old version": "PRAGMA user_version=2",
       table: "DROP TABLE acq_money",
       column: "ALTER TABLE acq_donations ADD COLUMN extra TEXT",
@@ -291,7 +291,7 @@ function shelf() {
   const id = title => opened.library.listCatalog().find(entry => entry.title === title).id;
   return { ...opened, first: id("First"), second: id("Second") };
 }
-const copy = title => ({ title, author: "", type: "book", isbn: "", language: "German" });
+const copy = title => ({ title, author: "", type: "book", isbn: "", publisher: "", year: "", language: "German" });
 const invoice = (lines, extra = {}) => ({ supplier: "Fictional Books", date: "2026-03-01", shipping: 0, note: "", lines, ...extra });
 const invoiceRows = path => rows(path, ["acq_invoices", "acq_invoice_items", "parity_catalog_items", "parity_settings"]);
 const retire = (path, itemId, date = "2026-05-01") => sql(path, db => db.prepare("INSERT INTO acq_retirements VALUES (?, ?, 'outdated', '', ?)").run(itemId, date, "2026-05-01T00:00:00Z"));
@@ -404,6 +404,43 @@ test("donated copies need no origin and leave the balance alone", () => {
     for (const date of ["1899-12-31", "2026-06-16"]) assert.throws(() => acquisitions.addDonations(donate([{ copy: copy("Not created") }], { date }), today), code("ERR_DATE"));
     assert.throws(() => acquisitions.addDonations(donate([]), today), code("ERR_INPUT"));
     assert.deepEqual(invoiceRows(path), before);
+  } finally { close(); }
+});
+
+const picture = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
+const found = (title, cover) => ({ ...copy(title), author: "Fictional Author", isbn: "9783551551672", publisher: "Fictional Press", year: "1998", ...(cover && { cover }) });
+const details = entry => [entry.author, entry.isbn, entry.publisher, entry.year, entry.language, entry.cover?.source];
+const covers = path => sql(path, db => db.prepare("SELECT source, isbn, hex(image) AS image FROM item_covers ORDER BY rowid").all().map(row => ({ ...row })));
+
+test("invoices and donations create complete copies with their covers", () => {
+  const { path, library, acquisitions, close } = shelf();
+  try {
+    acquisitions.saveInvoice(invoice([{ copy: found("Bought", { source: "openlibrary", image: picture.toString("base64") }), price: 100 }]), today);
+    acquisitions.addDonations(donate([{ copy: found("Given", { source: "dnb", isbn: "9783551551672" }) }, { copy: found("Given without cover") }]), today);
+    const entry = title => library.listCatalog().find(one => one.title === title);
+    const expected = ["Fictional Author", "9783551551672", "Fictional Press", "1998", "German"];
+    assert.deepEqual(details(entry("Bought")), [...expected, "openlibrary"]);
+    assert.deepEqual(details(entry("Given")), [...expected, "dnb"]);
+    assert.deepEqual(details(entry("Given without cover")), [...expected, undefined]);
+    assert.equal(library.listBooks().find(book => book.title === "Given").origin.type, "donation");
+    assert.deepEqual(covers(path), [{ source: "openlibrary", isbn: null, image: picture.toString("hex").toUpperCase() }, { source: "dnb", isbn: "9783551551672", image: "" }]);
+  } finally { close(); }
+});
+
+test("a rejected invoice or donation stores no copy and no cover", () => {
+  const { path, acquisitions, first, close } = shelf();
+  try {
+    const before = invoiceRows(path);
+    const line = { copy: found("Not created", { source: "file", image: picture.toString("base64") }), price: 100 };
+    const bad = change => ({ copy: { ...found("Bad"), ...change }, price: 1 });
+    for (const [second, expected] of [[bad({ cover: { source: "file", image: "no picture" } }), "ERR_INPUT"], [bad({ year: "19x8" }), "ERR_INPUT"], [{ itemId: "missing", price: 1 }, "ERR_NOT_FOUND"]]) {
+      assert.throws(() => acquisitions.saveInvoice(invoice([line, second]), today), code(expected));
+    }
+    assert.throws(() => acquisitions.addDonations(donate([{ copy: line.copy }, { itemId: "missing" }]), today), code("ERR_NOT_FOUND"));
+    assert.deepEqual(invoiceRows(path), before);
+    assert.deepEqual(covers(path), []);
+    acquisitions.saveInvoice(invoice([{ itemId: first, price: 1 }]), today);
+    assert.equal(acquisitions.overview().invoices.length, 1);
   } finally { close(); }
 });
 

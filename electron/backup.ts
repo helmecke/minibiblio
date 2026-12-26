@@ -30,6 +30,16 @@ const acquisitionColumns: Record<string, string[]> = {
   acq_retirements: ["catalog_item_id", "retired_on", "reason", "note", "created_at"],
   acq_closed_years: ["year", "summary"]
 };
+/** Added by version 5. */
+const coverColumns: Record<string, string[]> = {
+  item_covers: ["catalog_item_id", "source", "isbn", "image", "updated_at"]
+};
+/** What each restorable version holds. Listed children first. */
+const versionColumns: Record<number, Record<string, string[]>> = {
+  3: requiredColumns,
+  4: { ...acquisitionColumns, ...requiredColumns },
+  5: { ...coverColumns, ...acquisitionColumns, ...requiredColumns }
+};
 /** Returns the tables a restorable source holds. */
 function validateSource(path: string): string[] {
   const source = new DatabaseSync(path, { readOnly: true });
@@ -37,9 +47,9 @@ function validateSource(path: string): string[] {
   try {
     const version = Number((source.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
     const integrity = source.prepare("PRAGMA integrity_check").get() as { integrity_check: string };
-    if ((version !== 3 && version !== 4) || integrity.integrity_check !== "ok") throw reject("Unsupported or damaged backup.");
+    const expected = versionColumns[version];
+    if (!expected || integrity.integrity_check !== "ok") throw reject("Unsupported or damaged backup.");
     const tables = source.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => (row as { name: string }).name);
-    const expected = version === 3 ? requiredColumns : { ...acquisitionColumns, ...requiredColumns };
     for (const [table, columns] of Object.entries(expected)) {
       if (!tables.includes(table)) throw reject("Backup is missing required tables.");
       const found = source.prepare(`PRAGMA table_info("${table}")`).all().map(row => (row as { name: string }).name);
@@ -92,7 +102,7 @@ export class Backups {
     const restored = validateSource(sourcePath);
     snapshot(this.db, `${this.path}.before-restore-${randomUUID()}.bak`);
     this.db.exec(`ATTACH DATABASE '${sourcePath.replaceAll("'", "''")}' AS restore_source`);
-    const tables = [...Object.keys(acquisitionColumns), "loans", "books", "patrons", "parity_loans", "parity_display", "parity_catalog_items", "parity_patrons", "parity_settings"];
+    const tables = [...Object.keys(coverColumns), ...Object.keys(acquisitionColumns), "loans", "books", "patrons", "parity_loans", "parity_display", "parity_catalog_items", "parity_patrons", "parity_settings"];
     try {
       this.db.exec("BEGIN IMMEDIATE");
       try {

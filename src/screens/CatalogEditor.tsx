@@ -1,38 +1,102 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ParityApi } from "../api";
-import { catalogStatuses, catalogTypes, type Catalog, type CatalogStatus, type CatalogType } from "../domain";
+import { itemCover } from "../Cover";
+import { catalogStatuses, catalogTypes, type CatalogInput, type CatalogStatus, type CatalogType, type CoverInfo } from "../domain";
 import { translate, type Language, type MessageKey } from "../i18n";
+import { detailFields, type DetailField } from "../isbn-lookup";
+import { coverFromFile } from "../picture";
+import { spineColor } from "../spine";
 import { useUnsaved } from "../unsaved";
+import { CoverPreview, IsbnField, Offer, previewAddress, useLookup } from "./LookupField";
 import { Screen, useLoaded, useScreenStatus } from "./Screen";
 
-const blankCatalog = (): Catalog => ({ title: "", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: "English", location: "", type: "book", status: "available" });
+const blankCatalog = (): CatalogInput => ({ title: "", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: "English", location: "", type: "book", status: "available" });
 const textFields = ["title", "author", "isbn", "publisher", "year", "genre", "language", "location", "description"] as const;
+const offerable = (field: string): field is DetailField => (detailFields as readonly string[]).includes(field);
 
 /** Adds a catalog item (`itemId` "new") or edits an existing one. */
 export default function CatalogEditor({ api, language, itemId, retired, onClose, onChanged }: { api: ParityApi; language: Language; itemId: string; /** A retired copy keeps its status. */ retired: boolean; onClose: () => void; onChanged: () => void }) {
   const t = (key: MessageKey) => translate(language, key);
   const status = useScreenStatus(language);
-  const [edit, setEdit] = useState<Catalog | null>(() => itemId === "new" ? blankCatalog() : null);
+  const [edit, setEdit] = useState<CatalogInput | null>(() => itemId === "new" ? blankCatalog() : null);
   const [mayKeepBorrowed, setMayKeepBorrowed] = useState(false);
-  const [loaded, setLoaded] = useState<Catalog | null>(edit);
+  const [loaded, setLoaded] = useState<CatalogInput | null>(edit);
+  /** The cover the medium has in the library. The draft holds only a change to it. */
+  const [saved, setSaved] = useState<CoverInfo | undefined>();
+  const [reading, setReading] = useState(false);
+  /** The chosen file could not be read; said beside the file field, where staff are. */
+  const [unusable, setUnusable] = useState(false);
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { alert.current?.scrollIntoView({ block: "nearest" }); }, [unusable]);
+  /** Raised by every cover action of staff, so that only the newest one takes effect. */
+  const coverAction = useRef(0);
   useUnsaved(edit, loaded);
   // A new item needs no load, so nothing can overwrite what is being typed.
   useLoaded(api, async source => itemId === "new" ? undefined : (await source.listCatalog()).find(entry => entry.id === itemId), item => {
     if (!item) return;
-    setEdit({ ...item });
-    setLoaded(item);
+    // Saving without a cover keeps the current one.
+    const { cover, ...draft } = item;
+    setEdit(draft);
+    setLoaded(draft);
+    setSaved(cover);
     setMayKeepBorrowed(item.status === "borrowed");
   }, status.setError);
+  const change = (values: Partial<CatalogInput>) => setEdit(current => current && { ...current, ...values });
+  const hasCover = edit?.cover === undefined ? Boolean(saved) : edit.cover !== null;
+  // A file being read counts as a cover, so that a lookup only offers its own.
+  const lookup = useLookup(edit ?? blankCatalog(), { hasCover: hasCover || reading, languagePreset: itemId === "new", fill: (values, taken) => {
+    // A cover the lookup fills in by itself is no action of staff; it comes only while no file is being read.
+    if (taken && values.cover) newCoverAction();
+    change(values);
+  } });
+  const shown = edit?.cover ? previewAddress(edit.cover) : hasCover ? itemCover(itemId, saved) : undefined;
+  /** Drops the file that is still being read, and what was said about the last one. */
+  function newCoverAction() {
+    setReading(false);
+    setUnusable(false);
+    return ++coverAction.current;
+  }
+  function removeCover() {
+    newCoverAction();
+    setEdit(current => {
+      if (!current) return current;
+      const { cover, ...rest } = current;
+      // Without a saved cover there is nothing to remove, and the form is as it was before one was found.
+      return saved ? { ...rest, cover: null } : rest;
+    });
+  }
+  async function chooseCover(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    // Choosing the same file again counts too.
+    input.value = "";
+    if (!file) return;
+    const own = newCoverAction();
+    setReading(true);
+    const image = await coverFromFile(file);
+    if (own !== coverAction.current) return;
+    setReading(false);
+    if (image === null) setUnusable(true);
+    else change({ cover: { source: "file", image } });
+  }
   return <Screen language={language} status={status}>
     <section className="parity-panel">
       {edit && <form className="parity-form" onSubmit={e => { e.preventDefault(); void status.run(async () => { await api.saveCatalog(edit); onChanged(); onClose(); }); }}>
         <h2>{t(edit.id ? "edit" : "add")}</h2>
         <div className="parity-grid">
-          {textFields.map(key => <label key={key}>{key === "isbn" ? "ISBN" : t(key)}<input required={key === "title"} type={key === "year" ? "number" : "text"} value={edit[key]} onChange={e => setEdit({ ...edit, [key]: e.target.value })}/></label>)}
-          <label>{t("type")}<select value={edit.type} onChange={e => setEdit({ ...edit, type: e.target.value as CatalogType })}>{catalogTypes.map(v => <option key={v} value={v}>{t(v)}</option>)}</select></label>
-          <label>{t("status")}{retired ? <input readOnly value={t("retired")}/> : <select value={edit.status} onChange={e => setEdit({ ...edit, status: e.target.value as CatalogStatus })}>{catalogStatuses.filter(v => v !== "borrowed" || mayKeepBorrowed).map(v => <option key={v} value={v}>{t(v)}</option>)}</select>}</label>
+          {textFields.map(key => key === "isbn" ? <IsbnField key={key} language={language} value={edit.isbn} onChange={isbn => change({ isbn })} lookup={lookup}/> : <div key={key}>
+            <label>{t(key)}<input required={key === "title"} type={key === "year" ? "number" : "text"} value={edit[key]} onChange={e => { if (key === "language") lookup.touchLanguage(); change({ [key]: e.target.value }); }}/></label>
+            {offerable(key) && <Offer language={language} field={key} current={edit[key]} lookup={lookup}/>}
+          </div>)}
+          <label>{t("type")}<select value={edit.type} onChange={e => change({ type: e.target.value as CatalogType })}>{catalogTypes.map(v => <option key={v} value={v}>{t(v)}</option>)}</select></label>
+          <label>{t("status")}{retired ? <input readOnly value={t("retired")}/> : <select value={edit.status} onChange={e => change({ status: e.target.value as CatalogStatus })}>{catalogStatuses.filter(v => v !== "borrowed" || mayKeepBorrowed).map(v => <option key={v} value={v}>{t(v)}</option>)}</select>}</label>
         </div>
-        <div className="parity-actions"><button type="button" onClick={onClose}>{t("cancel")}</button><button disabled={status.busy}>{t("save")}</button></div>
+        <fieldset>
+          <legend>{t("cover")}</legend>
+          <CoverPreview language={language} url={shown} color={spineColor(edit.genre)} notStored={(edit.cover ?? saved)?.source === "dnb"} onRemove={removeCover} lookup={lookup}/>
+          <label>{t("chooseCover")}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => void chooseCover(e.target)}/></label>
+          {unusable && <p ref={alert} className="parity-message" role="alert">{t("coverUnusable")}</p>}
+        </fieldset>
+        <div className="parity-actions"><button type="button" onClick={onClose}>{t("cancel")}</button><button disabled={status.busy || reading}>{t("save")}</button></div>
       </form>}
     </section>
   </Screen>;

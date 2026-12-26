@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from "electron";
-import { mkdirSync, openSync, fstatSync, readSync, closeSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, openSync, fstatSync, readSync, closeSync, existsSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -7,10 +7,15 @@ import { pathToFileURL } from "node:url";
 import { openLibrary } from "./database";
 import { clearFolder, readSelection, suggestedName, writeForOpening } from "./files";
 import { summaryHtml } from "./summary-html";
+import { allowedAddress, createLookup, type Fetch } from "./lookup";
+import { createDnbPictures, pictureType } from "./covers";
+import { lookupSource, recordedAnswers } from "./recorded-lookup";
+import { sessionFetch } from "./session-fetch";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
-import { isLoanDays, LibraryError } from "../src/domain";
-import type { Catalog, ErrorCode, Patron, Settings, ReportRequest } from "../src/domain";
+import { isLoanDays, LibraryError, MAX_COVER_BYTES } from "../src/domain";
+import { normalizeIsbn, toIsbn13 } from "../src/isbn-lookup";
+import type { CatalogInput, ErrorCode, Patron, Settings, ReportRequest } from "../src/domain";
 import { MAX_COPIES, MAX_FILE_BYTES, type DonationChange, type DonationInput, type InvoiceInput, type MoneyInput, type RetireInput } from "../src/acquisitions";
 
 protocol.registerSchemesAsPrivileged([{ scheme: "minibiblio", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -50,12 +55,20 @@ function integer(value: unknown): asserts value is number {
 function list(value: unknown): asserts value is unknown[] {
   if (!Array.isArray(value) || value.length > MAX_COPIES) throw new LibraryError("ERR_INPUT");
 }
+/** The shape of a cover to save. The rules for its contents live with the records. */
+function coverFields(value: unknown): void {
+  const fields = (value as { source?: unknown } | null)?.source === "dnb" ? ["source", "isbn"] : ["source", "image"];
+  object(value, fields);
+  // The length of a picture of the largest permitted size as base64.
+  for (const field of fields) if (typeof value[field] !== "string" || (value[field] as string).length > Math.ceil(MAX_COVER_BYTES / 3) * 4) throw new LibraryError("ERR_INPUT");
+}
 /** A form line names an existing copy or describes a new one. */
 function copyReference(line: Record<string, unknown>): void {
   if ((line.itemId === undefined) === (line.copy === undefined)) throw new LibraryError("ERR_INPUT");
   if (line.copy === undefined) { id(line.itemId); return; }
-  const fields = ["title", "author", "type", "isbn", "language"];
-  object(line.copy, fields); stringFields(line.copy, fields);
+  const fields = ["title", "author", "type", "isbn", "publisher", "year", "language"];
+  object(line.copy, [...fields, "cover"]); stringFields(line.copy, fields);
+  if (line.copy.cover !== undefined) coverFields(line.copy.cover);
 }
 function bytes(value: unknown): asserts value is Uint8Array {
   if (!(value instanceof Uint8Array) || value.byteLength > MAX_CSV) throw new LibraryError("ERR_INPUT");
@@ -81,6 +94,40 @@ function checkpointForTests(checkpoint: string): void {
   const wait = new Int32Array(new SharedArrayBuffer(4));
   while (!existsSync(release)) Atomics.wait(wait, 0, 0, 50);
 }
+/**
+ * The only way out to the internet: a session held in memory, without cache or cookies, that reaches nothing but the
+ * permitted services. In a test profile all is refused, unless `lookupSource` finds recorded answers, which take the
+ * network's place, or the choice of the network itself.
+ */
+function lookupFetch(): Fetch {
+  const network = session.fromPartition("lookup", { cache: false });
+  const { recordings, refuseAll } = lookupSource(testDir, process.env.MINIBIBLIO_TEST_LOOKUP);
+  // Redirects pass here too, under the id of the request they belong to.
+  const asked = new Map<number, string>();
+  network.webRequest.onBeforeRequest((details, callback) => {
+    const first = asked.get(details.id) ?? details.url;
+    asked.set(details.id, first);
+    callback({ cancel: refuseAll || !allowedAddress(details.url, first) });
+  });
+  network.webRequest.onCompleted(details => { asked.delete(details.id); });
+  network.webRequest.onErrorOccurred(details => { asked.delete(details.id); });
+  network.setUserAgent("MiniBiblio", "en");
+  if (recordings) {
+    const answers = recordedAnswers(recordings);
+    network.protocol.handle("https", async request => {
+      for (let url = request.url; ;) {
+        appendFileSync(join(resolve(testDir!), "lookup-requests.log"), `${JSON.stringify({ method: request.method, url })}\n`);
+        const response = await answers(url, { signal: request.signal });
+        // An intercepted redirect would keep its status, so a permitted one is followed here. Any other is left to
+        // the network stack, where the filter has to stop it.
+        const location = response.headers.get("location");
+        if (!location || !allowedAddress(location, request.url)) return response;
+        url = location;
+      }
+    });
+  }
+  return sessionFetch(network);
+}
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   /** Copies written for opening. One folder per profile, so that each run clears only its own. */
@@ -97,6 +144,21 @@ else {
   app.on("second-instance", () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
   app.whenReady().then(async () => {
     const root = resolve(app.getAppPath(), "dist");
+    const fetch = lookupFetch();
+    const dnbPicture = createDnbPictures(fetch);
+    /** `cover/item` is the cover of a medium, `cover/dnb` the preview of one that is not saved yet. */
+    async function cover(kind: string, key: string): Promise<Response> {
+      let image: Uint8Array | null | undefined, isbn: string | undefined;
+      if (kind === "item") {
+        const stored = database?.library.cover(key);
+        image = stored?.image;
+        isbn = stored?.isbn ?? undefined;
+      } else isbn = normalizeIsbn(key);
+      if (!image && isbn) image = await dnbPicture(toIsbn13(isbn));
+      // Nothing may keep a copy: a picture of the German National Library must not reach the disk.
+      return image ? new Response(new Uint8Array(image), { headers: { "content-type": pictureType(image), "cache-control": "no-store" } })
+        : new Response("Not found", { status: 404 });
+    }
     protocol.handle("minibiblio", request => {
       const url = new URL(request.url);
       if (url.hostname !== "app") return new Response("Not found", { status: 404 });
@@ -104,6 +166,8 @@ else {
         return summaryPage === undefined ? new Response("Not found", { status: 404 })
           : new Response(summaryPage, { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
       }
+      const picture = /^\/cover\/(item|dnb)\/([^/]+)$/.exec(url.pathname);
+      if (picture) return cover(picture[1], decodeURIComponent(picture[2]));
       const target = resolve(root, "." + decodeURIComponent(url.pathname));
       if (target !== root && !target.startsWith(root + sep)) return new Response("Forbidden", { status: 403 });
       return net.fetch(pathToFileURL(target === root ? join(root, "index.html") : target).toString());
@@ -137,6 +201,11 @@ else {
         }
       });
     };
+    const lookup = createLookup(fetch);
+    register("lookup:find", 1, isbn => {
+      if (typeof isbn !== "string" || isbn.length > 100) throw new LibraryError("ERR_INPUT");
+      return lookup.find(isbn);
+    });
     const library = database.library, backups = database.backups, acquisitions = database.acquisitions;
     register("library:listBooks", 0, () => library.listBooks());
     register("library:listPatrons", 0, () => library.listBorrowers());
@@ -160,8 +229,9 @@ else {
     register("parity:listCatalog", 0, () => library.listCatalog());
     register("parity:saveCatalog", 1, item => {
       const fields = ["id", "catalog_id", "title", "author", "isbn", "publisher", "year", "description", "genre", "language", "location", "type", "status"];
-      object(item, fields); stringFields(item, fields, ["id", "catalog_id"]); if (item.id !== undefined) id(item.id);
-      return library.saveCatalog(item as unknown as Catalog);
+      object(item, [...fields, "cover"]); stringFields(item, fields, ["id", "catalog_id"]); if (item.id !== undefined) id(item.id);
+      if (item.cover !== undefined && item.cover !== null) coverFields(item.cover);
+      return library.saveCatalog(item as unknown as CatalogInput);
     });
     register("parity:deleteCatalog", 1, value => { id(value); return library.deleteCatalog(value); });
     register("parity:listPatrons", 0, () => library.listPatrons());

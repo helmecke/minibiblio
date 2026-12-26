@@ -35,7 +35,7 @@ export default function Donations({ api, books, overview, language, status, act 
           <label>{t("donationDate")}<input type="date" min={FIRST_RECORD_DATE} max={today} value={draft.date} onChange={event => setDraft({ ...draft, date: event.target.value })}/></label>
           <label>{t("donor")}<input maxLength={255} value={draft.donor} onChange={event => setDraft({ ...draft, donor: event.target.value })}/></label>
         </div>
-        {!draft.itemId && <CopyLines books={books} language={language} lines={draft.lines} onChange={lines => setDraft({ ...draft, lines })}/>}
+        {!draft.itemId && <CopyLines books={books} language={language} lines={draft.lines} onChange={update => setDraft(current => current && { ...current, lines: update(current.lines) })}/>}
         <div className="parity-actions"><button type="button" onClick={() => setDraft(null)}>{t("cancel")}</button><button disabled={status.busy}>{t("save")}</button></div>
       </form>
     </section>}

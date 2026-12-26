@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Book, LendingRefusal, Loan, Patron as Borrower } from "../src/api";
 import { MAX_COPIES, type Origin, type Retirement } from "../src/acquisitions";
 import { addCalendarDays, defaultLoanPeriods, exceedsMaximum, extendedDueDate, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
-import type { Catalog, CsvPreview, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, PatronLoan, Report, ReportRequest, Settings } from "../src/domain";
+import type { Catalog, CatalogInput, CsvPreview, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, PatronLoan, Report, ReportRequest, Settings } from "../src/domain";
 import { previewCsv } from "./csv";
 import type { LegacyDocument } from "./legacy";
 import { now, oneOf, Records, text } from "./records";
@@ -17,6 +17,12 @@ type ReturnReceipt = {
   updatedAt: string;
   loanCount: number; patronStatus: PatronRecord["status"];
 };
+
+/** The stored form of a year as typed. */
+export function yearValue(year: string): number | null {
+  if (typeof year !== "string" || (year !== "" && !/^\d{1,4}$/.test(year))) throw new LibraryError("ERR_INPUT", "Invalid year");
+  return year ? Number(year) : null;
+}
 
 /** Circulation, catalog, patron, settings and report rules of one open library. Every change is atomic. */
 export class Library {
@@ -36,11 +42,14 @@ export class Library {
     const origins = this.origins();
     const retired = this.db.prepare("SELECT catalog_item_id AS itemId, retired_on AS date, reason, note FROM acq_retirements").all() as unknown as (Omit<Retirement, "locked"> & { itemId: string })[];
     const retirements = new Map(retired.map(({ itemId, ...retirement }) => [itemId, { ...retirement, locked: this.records.isLocked(retirement.date) }]));
+    const covers = this.records.covers();
     return rows.map(book => {
       const loans = (history.all(book.id) as unknown as Required<Loan>[]).map(loan => ({ ...loan, status: loanStatusAt(loan.status, loan.dueDate, now) }));
-      return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron, origin: origins.get(book.id), retirement: retirements.get(book.id), undoReturn: this.undoableReturn(book.id)?.id };
+      return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", publisher: book.publisher ?? "", language: book.language, location: book.location ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron, origin: origins.get(book.id), retirement: retirements.get(book.id), undoReturn: this.undoableReturn(book.id)?.id, cover: covers.get(book.id) };
     });
   }
+  /** For display. Lists carry covers without contents. */
+  cover(itemId: string) { return this.records.storedCover(itemId); }
   private origins(): Map<string, Origin> {
     const purchases = this.db.prepare("SELECT l.catalog_item_id AS itemId, i.supplier, i.invoice_date AS date, l.price_cents AS price FROM acq_invoice_items l JOIN acq_invoices i ON i.id=l.invoice_id").all() as unknown as { itemId: string; supplier: string; date: string; price: number }[];
     const donations = this.db.prepare("SELECT catalog_item_id AS itemId, donated_on AS date, donor FROM acq_donations").all() as unknown as { itemId: string; date: string; donor: string }[];
@@ -137,12 +146,13 @@ export class Library {
   }
 
   listCatalog(): Catalog[] {
-    return this.records.catalogItems().map(c => ({ id: c.id, catalog_id: c.catalog_id, title: c.title, type: c.type, status: c.status, language: c.language, author: c.author ?? "", isbn: c.isbn ?? "", publisher: c.publisher ?? "", year: c.year?.toString() ?? "", description: c.description ?? "", genre: c.genre ?? "", location: c.location ?? "" })).sort((a, b) => b.catalog_id.localeCompare(a.catalog_id, undefined, { numeric: true, sensitivity: "base" }));
+    const covers = this.records.covers();
+    return this.records.catalogItems().map(c => ({ cover: covers.get(c.id), id: c.id, catalog_id: c.catalog_id, title: c.title, type: c.type, status: c.status, language: c.language, author: c.author ?? "", isbn: c.isbn ?? "", publisher: c.publisher ?? "", year: c.year?.toString() ?? "", description: c.description ?? "", genre: c.genre ?? "", location: c.location ?? "" })).sort((a, b) => b.catalog_id.localeCompare(a.catalog_id, undefined, { numeric: true, sensitivity: "base" }));
   }
   /** Creates with the next free catalog ID when `id` is absent. */
-  saveCatalog(c: Catalog): void {
-    if (!c || typeof c !== "object" || typeof c.year !== "string" || (c.year !== "" && !/^\d{1,4}$/.test(c.year))) throw new LibraryError("ERR_INPUT", "Invalid catalog item");
-    const item = { title: c.title, author: c.author || null, isbn: c.isbn || null, publisher: c.publisher || null, year: c.year ? Number(c.year) : null, description: c.description || null, genre: c.genre || null, language: c.language, location: c.location || null, type: c.type, status: c.status };
+  saveCatalog(c: CatalogInput): void {
+    if (!c || typeof c !== "object") throw new LibraryError("ERR_INPUT", "Invalid catalog item");
+    const item = { title: c.title, author: c.author || null, isbn: c.isbn || null, publisher: c.publisher || null, year: yearValue(c.year), description: c.description || null, genre: c.genre || null, language: c.language, location: c.location || null, type: c.type, status: c.status };
     this.records.transaction(() => {
       // "borrowed" is set by checkout. Legacy records already borrowed without a loan stay editable.
       if (c.status === "borrowed" && !(c.id && this.records.catalogItem(c.id)?.status === "borrowed")) throw new LibraryError("ERR_BORROWED", "Only checkout can mark an item borrowed");
@@ -151,7 +161,9 @@ export class Library {
         if (this.records.retiredOn(c.id) && c.status !== this.records.catalogItem(c.id)?.status) throw new LibraryError("ERR_RETIRED", "The status of a retired item cannot change");
         if (c.status !== "borrowed" && this.records.openLoans(c.id).length) throw new LibraryError("ERR_ON_LOAN", "An item on loan must stay borrowed");
         this.records.updateCatalogItem(c.id, item);
-      } else this.addItem(item);
+      }
+      const itemId = c.id || this.addItem(item);
+      if (c.cover !== undefined) this.records.setCover(itemId, c.cover);
     });
   }
   /** Adds a copy under the next free catalog ID and returns its record ID. */
@@ -297,7 +309,7 @@ export class Library {
   replaceLegacy(document: LegacyDocument): void {
     this.records.transaction(() => {
       this.db.exec("DELETE FROM acq_files; DELETE FROM acq_invoice_items; DELETE FROM acq_invoices; DELETE FROM acq_donations; DELETE FROM acq_money; DELETE FROM acq_retirements; DELETE FROM acq_closed_years;");
-      this.db.exec("DELETE FROM parity_loans; DELETE FROM parity_display; DELETE FROM parity_catalog_items; DELETE FROM parity_patrons; DELETE FROM parity_settings;");
+      this.db.exec("DELETE FROM item_covers; DELETE FROM parity_loans; DELETE FROM parity_display; DELETE FROM parity_catalog_items; DELETE FROM parity_patrons; DELETE FROM parity_settings;");
       for (const item of document.data.catalog_items) this.records.addCatalogItem(item as unknown as CatalogRecord);
       for (const patron of document.data.patrons) this.records.addPatron(patron as unknown as PatronRecord);
       for (const loan of document.data.loans) this.records.addLoan(loan as unknown as LoanRecord);

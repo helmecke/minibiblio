@@ -1,5 +1,5 @@
 import { _electron as electron } from "playwright";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -25,7 +25,9 @@ const legacy = {
 const exportFile = join(directory, "fiction-export.json");
 await writeFile(exportFile, JSON.stringify(legacy));
 
-const app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: directory } });
+// Made-up cover pictures, and recorded answers in place of the internet.
+const [ownCover, otherCover] = await Promise.all(["cover", "dnb-cover"].map(async name => (await readFile(`tests/fixtures/lookup/${name}.jpg`)).toString("base64")));
+const app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: directory, MINIBIBLIO_TEST_LOOKUP: resolve("tests/fixtures/lookup") } });
 try {
   const page = await app.firstWindow();
   await page.locator("tbody tr").first().waitFor();
@@ -37,8 +39,8 @@ try {
     const year = new Date().getFullYear(), day = `${year}-01-02`;
     await acquisitions.saveMoney({ kind: "opening", date: `${year}-01-01`, amount: 25000, donor: "", note: "Übertrag" });
     await acquisitions.saveMoney({ kind: "donation", date: day, amount: 5000, donor: "Fiktive Spenderin", note: "" });
-    await acquisitions.saveInvoice({ supplier: "Fiktive Buchhandlung", date: day, shipping: 395, note: "Fiktive Bestellung", lines: [{ copy: { title: "Fiktive Neuerwerbung", author: "Test", type: "book", isbn: "", language: "German" }, price: 1985 }] });
-    await acquisitions.addDonations({ date: day, donor: "Fiktiver Spender", items: [{ copy: { title: "Fiktive Buchspende", author: "Test", type: "book", isbn: "", language: "German" } }] });
+    await acquisitions.saveInvoice({ supplier: "Fiktive Buchhandlung", date: day, shipping: 395, note: "Fiktive Bestellung", lines: [{ copy: { title: "Fiktive Neuerwerbung", author: "Test", type: "book", isbn: "", publisher: "", year: "", language: "German" }, price: 1985 }] });
+    await acquisitions.addDonations({ date: day, donor: "Fiktiver Spender", items: [{ copy: { title: "Fiktive Buchspende", author: "Test", type: "book", isbn: "", publisher: "", year: "", language: "German" } }] });
     const old = (await window.library.listBooks()).find(book => book.title === "Fiktion Alte Karten");
     await acquisitions.retire({ itemIds: [old.id], date: day, reason: "worn_out", note: "Fiktiv" });
     // A past loan beside the fixture's current one, for the person page.
@@ -46,6 +48,15 @@ try {
     await window.library.checkout(stars.id, "p1");
     await window.library.returnBook(stars.id);
   });
+  // Some media with a cover, stored or from the German National Library, and some without.
+  await page.evaluate(async ({ ownCover, otherCover }) => {
+    const { parity } = window.library;
+    const catalog = await parity.listCatalog();
+    for (const [title, cover] of [["Wildes Grün", { source: "file", image: ownCover }], ["Das Haus am Meer", { source: "file", image: otherCover }], ["Fiktion Sterne", { source: "dnb", isbn: "9783423282383" }]]) {
+      const item = catalog.find(entry => entry.title === title);
+      await parity.saveCatalog({ ...item, publisher: "Fiktiver Verlag", location: "Regal 3", cover });
+    }
+  }, { ownCover, otherCover });
   await page.reload();
   await page.locator("tbody tr").first().waitFor();
 
@@ -103,6 +114,13 @@ try {
     await button("Bearbeiten");
     await page.locator(".parity form").waitFor();
     await pages("07-catalog-editor");
+    // A lookup on a medium with a cover and entries of its own: offers beside the fields, and a found cover.
+    await page.getByLabel("ISBN", { exact: true }).fill("9783551551672");
+    await button("Angaben suchen");
+    // Pictures load when they come into view.
+    await page.locator(".cover-previews button").last().scrollIntoViewIfNeeded();
+    await page.locator(".cover-previews .cover.shown").nth(1).waitFor();
+    await pages("07b-catalog-lookup");
 
     await open("Zwischen den Zeilen");
     await shot("08-item-overdue");
@@ -140,6 +158,13 @@ try {
     await button("Neue Rechnung");
     await page.getByRole("button", { name: "Neues Medium", exact: false }).click();
     await pages("15-acquisitions-invoice-form");
+    const copy = page.getByRole("group", { name: "Medium 1" });
+    await copy.getByLabel("Titel", { exact: true }).fill("Eigener Titel");
+    await copy.getByLabel("ISBN", { exact: true }).fill("9783551551672");
+    await copy.getByRole("button", { name: "Angaben suchen" }).click();
+    await copy.locator(".cover-previews button").scrollIntoViewIfNeeded();
+    await copy.locator(".cover.shown").waitFor();
+    await pages("15b-acquisitions-invoice-lookup");
     await section("Gespendete Medien");
     await pages("16-acquisitions-donations");
     await button("Spende erfassen");

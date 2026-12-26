@@ -88,33 +88,35 @@ profile, manual).
 
 ### Upgrade and rollback
 
-This version uses schema version 4, which only adds tables. At first start it
-copies the version 3 library to `MiniBiblio.sqlite.before-v4.bak` beside it and
-then upgrades. If that file already exists and no longer matches the library, a
-second copy named `.before-v4-<id>.bak` is written; no copy is overwritten.
+This version uses schema version 5, which only adds a table for covers to
+version 4, the version of application version 0.4.0. At first start it copies the
+version 4 library to `MiniBiblio.sqlite.before-v5.bak` beside it and then
+upgrades. If that file already exists and no longer matches the library, a second
+copy named `.before-v5-<id>.bak` is written; no copy is overwritten. A library
+of version 3 is upgraded in two steps and also gets `.before-v4.bak`, named by
+the same rules.
 
-This upgrade ships with application version 0.4.0. Builds without it, among them
-0.3.0 builds from before acquisitions, cannot open a version 4 library or restore
-a version 4 backup.
-To go back:
+Application version 0.4.0 and earlier builds cannot open a version 5 library or
+restore a version 5 backup. To go back:
 
 1. Quit the application.
 2. Keep a copy of the current `MiniBiblio.sqlite` elsewhere.
 3. Find the copy written by the most recent upgrade. Among
-   `MiniBiblio.sqlite.before-v4.bak` and any
-   `MiniBiblio.sqlite.before-v4-<id>.bak`, it is the one with the newest
+   `MiniBiblio.sqlite.before-v5.bak` and any
+   `MiniBiblio.sqlite.before-v5-<id>.bak`, it is the one with the newest
    "Date modified". After an earlier rollback and a second upgrade it has
-   `<id>` in its name, and `.before-v4.bak` is the older state. The exception:
-   if you restored `.before-v4.bak` and upgraded again without entering
-   anything, that upgrade reused it and wrote no new copy.
+   `<id>` in its name, and `.before-v5.bak` is the older state. The exception:
+   if you restored `.before-v5.bak` and upgraded again without entering
+   anything, that upgrade reused it and wrote no new copy. To go back to a build
+   from before acquisitions, such as 0.3.0, take the `.before-v4` copy instead.
 4. Install the earlier version and put a copy of that file in place of
    `MiniBiblio.sqlite`.
 
-Everything entered after that upgrade is lost. This version restores version 3
-and 4 backups; a version 3
-backup leaves the acquisitions records empty. A legacy import removes all
-acquisitions records, invoice files, retirements and closed years, after its
-safety copy.
+Everything entered after that upgrade is lost. This version restores version 3,
+4 and 5 backups. A version 4 backup leaves every medium without a cover, and a
+version 3 backup also leaves the acquisitions records empty. A legacy import
+removes all acquisitions records, invoice files, retirements, closed years and
+covers, after its safety copy.
 
 ### Attached files
 
@@ -124,6 +126,100 @@ Safety copies are never deleted automatically; the operator may remove old ones.
 To show an attachment, the app writes a copy into its own
 `minibiblio-files-*` folder under the system temp directory and clears that
 folder at start and quit.
+
+## ISBN lookup and covers
+
+The catalog form and the new copies of invoices and donations look up one medium
+by its ISBN, in the German National Library (DNB) and Open Library. Empty title,
+author, publisher, year and language fields are filled; where a field already
+holds something else, the found value is offered beside it. Genre, description
+and location are never filled. Nothing is stored before the form is saved.
+Browser mode has no lookup.
+
+### Internet access
+
+The application goes online only for a lookup that staff start, and to display
+covers of the DNB. Requests carry the ISBN, or the address a service gave for
+it, and the computer's internet address, as any web request does. No account or
+key is needed. All requests leave from the main process through one session
+without cache or cookies, which reaches only these hosts over HTTPS, also after
+a redirect; a redirect also cannot lead from Open Library to the DNB or back. A
+firewall has to permit:
+
+- `services.dnb.de` (details) and `portal.dnb.de` (covers)
+- `openlibrary.org` (details) and `covers.openlibrary.org` (covers)
+- `archive.org` and its subdomains, which deliver Open Library's covers
+
+Without a connection the lookup says that the catalogues cannot be reached, and
+everything else keeps working.
+
+### Covers
+
+A medium's cover comes from a lookup or from a JPEG, PNG or WebP file of up to
+20 MB that staff choose in the catalog form. Open Library's covers and own files
+are turned upright, reduced to at most 600 px on the longer side and stored in
+the library as JPEG, without information the file carried, such as a location.
+They are part of every backup and safety copy.
+
+A cover of the DNB is used only when Open Library has none. The library keeps
+just the ISBN it belongs to; the picture is loaded from the internet for display
+and held in memory until the application closes, never written to a file. At
+most 200 are held. For display, at most four are loaded at once, and after a
+refusal or a network failure no further one is loaded during five minutes; the
+coloured spine is shown instead. Neither applies to a lookup that staff start: it
+asks the DNB for a cover also during that pause.
+
+Covers belong to their publishers. They are shown within this application and
+included in its backups; do not publish or pass them on. The DNB refers
+questions about reusing its covers to VLB, and the terms and request limits of
+its cover address are not established.
+
+### Size and speed
+
+Measured on 2026-12-25 on the development computer with 1,000 media, each with
+a stored cover of 80 KB on average (400 by 600 px, synthetic, on the heavy side
+for a printed cover):
+
+| 1,000 media | Without covers | With covers |
+| --- | --- | --- |
+| Library file, and each backup | 0.4 MB | 79 MB |
+| Start of the application to the media list | 0.89 s | 0.96 s |
+| Until the pictures in view are shown | | 1.08 s |
+| Reload to the media list | 0.52 s | 0.58 s |
+
+Times are medians of seven runs. Safety copies are never deleted automatically,
+so each of them grows by the size of the covers.
+
+### Testing the lookup
+
+The automated tests never contact the real services. In a test profile, and only
+there, `MINIBIBLIO_TEST_LOOKUP` names a folder of recorded answers that takes the
+place of the network, such as `tests/fixtures/lookup`; its `index.json` maps each
+address to a file, a status, a redirect, a delay or a failure. A test profile
+without it refuses all outgoing requests. Each request that reaches the
+recorded answers is noted in `lookup-requests.log` in the test profile. The
+value `network` is reserved: it lets a test profile reach the real services,
+through the same restricted session and host filter as a normal profile.
+
+```powershell
+npm run test:isbn
+npm run build
+node tests/isbn-lookup-network.mjs
+node tests/isbn-lookup-connections.mjs
+node tests/isbn-lookup-ui.mjs
+node tests/cover-picture-ui.mjs
+node tests/covers-ui.mjs
+```
+
+`test:isbn` is headless and part of `npm test` and Windows CI. The others run
+Electron and need a current build (the connection test bundles its own): the
+network restrictions, the connections over a local server, the catalog form,
+the re-encoding of pictures, and the display and storage of covers. New copies
+on invoices and donations are covered by `npm run test:acquisitions-ui`.
+
+Checking against the real services is a manual step with a few public ISBNs.
+`npm run desktop:isolated` does it in a disposable profile: it sets
+`MINIBIBLIO_TEST_LOOKUP=network` unless the variable is already set.
 
 ## Windows development
 
@@ -137,7 +233,7 @@ npm run desktop
 
 Root `npm test` runs headless checks only (database initialization,
 legacy-import validation, signing mode, review regressions, library and
-acquisition rules, theme colours and contrast); it does not replace the
+acquisition rules, the ISBN lookup, theme colours and contrast); it does not replace the
 Electron, browser, packaging, or clean-VM acceptance checks below.
 
 For browser UI work (synthetic in-memory data, reset on reload):
@@ -165,6 +261,8 @@ node tests/crash-recovery.mjs
 node tests/workspace-ui.mjs
 node tests/loans-ui.mjs
 node tests/screenshots-ui.mjs
+node tests/isbn-lookup-ui.mjs
+node tests/covers-ui.mjs
 ```
 
 `workspace-ui` checks theme, layout, navigation, the search shortcut, unsaved
@@ -301,7 +399,7 @@ Get-FileHash $paths -Algorithm SHA256
 Install that signed package as a standard user, then also run
 `Get-AuthenticodeSignature` on the installed app and its `Uninstall MiniBiblio.exe`.
 Verify the expected publisher and `Valid` status.
-Then run the backup/restore, v3→v4 upgrade and rollback checks against disposable
+Then run the backup/restore, v4→v5 upgrade and rollback checks against disposable
 data with egress still disabled. Preserve signature status, publisher and SHA-256
 output with the test record. This repository has no trusted signer configured,
 so no signed artifact or signature claim is included here.

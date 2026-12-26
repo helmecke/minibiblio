@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { budget, isCounted, isRecordDate, MAX_CENTS, MAX_COPIES, MAX_FILE_BYTES, moneyKinds, retirementReasons, summarize, yearOf } from "../src/acquisitions";
 import type { Donation, DonationChange, DonationInput, Invoice, InvoiceFile, InvoiceInput, InvoiceLine, MoneyEntry, MoneyInput, NewCopy, Overview, RetireInput, Summary, SummaryRecords } from "../src/acquisitions";
 import { LibraryError } from "../src/domain";
-import type { Library } from "./library";
+import { yearValue, type Library } from "./library";
 import { now as timestamp, oneOf, Records } from "./records";
 
 const invalid = (field: string) => new LibraryError("ERR_INPUT", `Invalid ${field}`);
@@ -163,7 +163,9 @@ export class Acquisitions {
     });
   }
   private addCopy(copy: NewCopy): string {
-    return this.library.addItem({ title: copy.title, author: copy.author || null, isbn: copy.isbn || null, language: copy.language, type: copy.type });
+    const id = this.library.addItem({ title: copy.title, author: copy.author || null, isbn: copy.isbn || null, publisher: copy.publisher || null, year: yearValue(copy.year), language: copy.language, type: copy.type });
+    if (copy.cover !== undefined) this.records.setCover(id, copy.cover);
+    return id;
   }
   /** A closed year's kept summary, otherwise the year's records without donors and notes, which the queries do not even select. */
   summary(year: number): Summary {

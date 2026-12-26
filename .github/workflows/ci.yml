@@ -41,6 +41,8 @@ jobs:
         run: npm run test:rules
       - name: Verify acquisition rules (headless)
         run: npm run test:acquisitions
+      - name: Verify the ISBN lookup with recorded answers (headless)
+        run: npm run test:isbn
       - name: Verify profile isolation (headless)
         run: node tests/profile-isolation.mjs
       - name: Check installer safety configuration (static)
