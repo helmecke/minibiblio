@@ -805,3 +805,26 @@ test("inventory numbers of the form number/year sort by year, then number, befor
   assert.deepEqual(sorted(["1/26", "1/27", "1/2000"]), ["1/27", "1/2000", "1/26"]);
   assert.ok(compareInventoryNumbers("1/27", "1/26", new Date(2027, 0, 1)) > 0);
 });
+
+test("a medium carries the time its record was created as the date it was added", () => {
+  const before = new Date().toISOString();
+  const { path, library: rules, close, bookId } = library();
+  const added = id => rules.listBooks().find(book => book.id === id).addedAt;
+  try {
+    const created = added(bookId);
+    assert.ok(created >= before && created <= new Date().toISOString());
+    // An old creation date shows that later changes keep it.
+    sql(path, db => db.prepare("UPDATE parity_catalog_items SET created_at='2020-05-01T10:00:00Z' WHERE id=?").run(bookId));
+    rules.saveCatalog({ ...item, id: bookId, title: "Renamed" });
+    assert.equal(added(bookId), "2020-05-01T10:00:00Z", "edit");
+    const number = rules.listCatalog()[0].catalog_id;
+    const imported = new Date().toISOString();
+    assert.equal(rules.importCsv(Buffer.from(`title,catalog_id\nUpdated,${number}\n`), "update").updated_count, 1);
+    assert.equal(rules.importCsv(Buffer.from("title,catalog_id\nInserted,C-9\n")).success_count, 1);
+    assert.equal(added(bookId), "2020-05-01T10:00:00Z", "CSV update");
+    assert.ok(rules.listBooks().find(book => book.catalogId === "C-9").addedAt >= imported, "CSV insert");
+    const stamp = "2019-03-04T05:06:07+01:00", id = "11111111-1111-4111-8111-111111111111";
+    rules.replaceLegacy({ data: { catalog_items: [{ id, catalog_id: "1/19", type: "book", title: "Old", author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "German", location: null, status: "available", created_at: stamp, updated_at: stamp }], patrons: [], loans: [], app_settings: [] } });
+    assert.equal(added(id), stamp, "legacy import");
+  } finally { close(); }
+});
