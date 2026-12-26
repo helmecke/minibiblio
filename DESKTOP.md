@@ -92,6 +92,32 @@ The limits follow from what the application can know:
 
 `node tests/collection-review-ui.mjs` checks this in the desktop application.
 
+## Adding media
+
+The catalog form and the new copies of invoices and donations name the copies
+the library already has with an entered ISBN, with inventory number, title and
+status, retired ones included. Spaces and hyphens do not matter, and an ISBN-10
+equals its ISBN-13. The notice informs only: it needs no lookup or internet
+connection and never prevents saving. Editing an existing medium shows none.
+
+"Add another copy", on the item page in Catalog and in that notice in the
+catalog form, opens the add form filled from a record: the bibliographic
+details, category, location and cover. The new copy gets its own inventory
+number and no loans, origin or retirement; its status is preset to available.
+Nothing is stored before saving, and saving opens the new copy's page. The
+notice takes the copy last added to this library that is not retired, or else
+the retired one last added, and asks before it replaces anything entered besides
+the ISBN. Invoice and donation forms, and a form already filled from a record,
+offer no such button. A cover of the DNB is taken over as its reference only.
+
+The category and location fields of the catalog form suggest the values that
+media in the current collection already have, as written; any other text can be
+typed. A new medium is preset to the language of the interface.
+
+Browser mode has no catalog form and so none of this.
+`node tests/cataloguing-ui.mjs` checks it in the desktop application, and
+`npm run test:cataloguing` its rules.
+
 ## Acquisitions
 
 The desktop application records invoices with their files, donated media, money
@@ -255,7 +281,7 @@ npm run desktop
 
 Root `npm test` runs headless checks only (database initialization,
 legacy-import validation, signing mode, review regressions, library and
-acquisition rules, the ISBN lookup, theme colours and contrast); it does not replace the
+acquisition rules, the ISBN lookup, the cataloguing rules, theme colours and contrast); it does not replace the
 Electron, browser, packaging, or clean-VM acceptance checks below.
 
 For browser UI work (synthetic in-memory data, reset on reload):
@@ -286,6 +312,7 @@ node tests/collection-review-ui.mjs
 node tests/screenshots-ui.mjs
 node tests/isbn-lookup-ui.mjs
 node tests/covers-ui.mjs
+node tests/cataloguing-ui.mjs
 ```
 
 `workspace-ui` checks theme, layout, navigation, the search shortcut, unsaved
