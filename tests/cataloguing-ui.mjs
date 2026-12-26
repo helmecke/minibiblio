@@ -2,6 +2,7 @@ import { _electron as electron } from "playwright";
 import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 
 // The help while adding media, in a disposable profile with fictional data and recorded answers. Requires a current build.
@@ -241,7 +242,194 @@ try {
   assert.ok((await offered("Kategorie")).includes(" Lyrik & Mehr"));
   await button("Abbrechen");
 
-  console.log("Cataloguing UI passed: preset language, ISBN notice, suggestions.");
+  // Another copy from the item page. The sources: lent and purchased, retired, and one of the German National Library.
+  const today = `${NOW.getFullYear()}-${String(NOW.getMonth() + 1).padStart(2, "0")}-${String(NOW.getDate()).padStart(2, "0")}`;
+  const [own, national, third] = await Promise.all(["cover", "dnb-cover", "cover"].map(name => readFile(join(fixtures, `${name}.jpg`))));
+  const details = { title: "Fiktion Quelle", author: "Fiktive Autorin", isbn: english, publisher: "Fiktiver Verlag", year: "2001", description: "Eine erfundene Beschreibung.", genre: "Fiktive Sparte", language: "German", location: "Regal 9", type: "dvd" };
+  const source = await create({ ...details, cover: { source: "file", image: own.toString("base64") } });
+  await page.evaluate(async ({ source, today }) => {
+    await window.library.acquisitions.saveInvoice({ supplier: "Fiktive Buchhandlung", date: today, shipping: 0, note: "", lines: [{ itemId: source, price: 100 }] });
+    await window.library.checkout(source, "p1");
+  }, { source, today });
+  const retiredSource = await create({ ...details, title: "Fiktion ausgemustert", status: "damaged" });
+  await page.evaluate(({ id, today }) => window.library.acquisitions.retire({ itemIds: [id], date: today, reason: "worn_out", note: "Fiktiv" }), { id: retiredSource, today });
+  const nationalSource = await create({ title: "Fiktion Nationalbibliothek", cover: { source: "dnb", isbn: "9783423282383" } });
+  const entry = async id => (await records()).find(item => item.id === id);
+  const book = id => page.evaluate(async id => (await window.library.listBooks()).find(item => item.id === id), id);
+  /** The page of one record; copies share their title, so it is found by its number. */
+  const open = async (id, view) => {
+    const number = (await entry(id)).catalog_id;
+    await nav("Katalog");
+    if (view) await page.locator(".media-filters").getByRole("button", { name: view, exact: true }).click();
+    await page.locator("tbody tr").filter({ has: page.getByRole("cell", { name: number, exact: true }) }).locator(".row-arrow").click();
+    await page.locator(".detail-head").waitFor();
+  };
+  const copyButton = page.locator(".detail-actions").getByRole("button", { name: "Weiteres Exemplar", exact: true });
+  const heading = form.locator("h2");
+  const preview = page.locator(".cover-previews").getByRole("img", { name: "Cover", exact: true });
+  const fields = ["Titel", "Autor/in", "ISBN", "Verlag", "Jahr", "Sprache", "Beschreibung", "Kategorie", "Standort"];
+  const keys = ["title", "author", "isbn", "publisher", "year", "language", "description", "genre", "location"];
+  const [type, status] = [form.locator("select").first(), form.locator("select").nth(1)];
+  /** The size of the picture the page shows, once it has loaded. */
+  const picture = async place => {
+    await page.locator(`${place} .cover`).first().scrollIntoViewIfNeeded();
+    const image = page.locator(`${place} .cover.shown img`).first();
+    await image.waitFor();
+    return image.evaluate(element => [element.naturalWidth, element.naturalHeight]);
+  };
+  /** Saves another copy and gives the record it added. */
+  const saveCopy = async () => {
+    const before = (await records()).map(item => item.id);
+    await save();
+    await page.locator(".detail-head").waitFor();
+    const added = (await records()).filter(item => !before.includes(item.id));
+    assert.equal(added.length, 1);
+    return added[0];
+  };
+
+  for (const [id, title, view] of [[source, "Fiktion Quelle"], [retiredSource, "Fiktion ausgemustert", "Ausgesondert"]]) {
+    await open(id, view);
+    const first = await entry(id), firstBook = await book(id);
+    await copyButton.press("Enter");
+    await field("Titel").waitFor();
+    assert.equal(await heading.textContent(), `Weiteres Exemplar von ${first.catalog_id}`);
+    assert.deepEqual(await Promise.all(fields.map(value)), keys.map(key => first[key]), title);
+    assert.deepEqual([await type.inputValue(), await status.inputValue()], ["dvd", "available"]);
+    assert.equal(await field("Titel").evaluate(input => input === document.activeElement), true);
+    assert.equal(await form.locator("input[readonly], input:disabled").count(), 0, "all editable");
+    const copy = await saveCopy();
+    const { id: _, catalog_id, status: state, cover, ...kept } = copy;
+    const { id: __, catalog_id: firstNumber, status: firstState, cover: firstCover, ...expected } = first;
+    assert.deepEqual(kept, expected);
+    assert.notEqual(catalog_id, firstNumber);
+    assert.equal(state, "available");
+    assert.equal(Boolean(cover), Boolean(firstCover));
+    const added = await book(copy.id);
+    assert.deepEqual([added.history, added.origin, added.retirement, added.patron], [[], undefined, undefined, undefined]);
+    // The page of the new copy, with its number.
+    assert.equal(await page.locator(".detail-head h1").textContent(), title);
+    assert.ok((await page.locator(".detail-head .eyebrow").textContent()).includes(catalog_id));
+    assert.deepEqual([await entry(id), await book(id)], [first, firstBook], "the first one is unchanged");
+  }
+  assert.ok((await book(source)).origin && (await book(source)).patron && (await book(retiredSource)).retirement, "the sources had a history to leave behind");
+
+  // The status is a default, and the language of the record stays, also against a lookup.
+  await open(source);
+  await button("English");
+  await page.locator(".detail-actions").getByRole("button", { name: "Add another copy", exact: true }).click();
+  await field("Title").waitFor();
+  assert.equal(await heading.textContent(), `Another copy of ${(await entry(source)).catalog_id}`);
+  assert.equal(await value("Language"), "German");
+  await button("Deutsch");
+  await button("Angaben suchen");
+  await finished();
+  assert.equal(await value("Sprache"), "German");
+  assert.ok((await offers.allTextContents()).includes("Gefunden: English"));
+  await status.selectOption("damaged");
+  const damaged = await saveCopy();
+  assert.deepEqual([damaged.status, (await entry(source)).status], ["damaged", "borrowed"]);
+
+  // The stored cover: shown, and the copy's own, so that removing the first one leaves it.
+  await open(source);
+  const firstNumberOfSource = (await entry(source)).catalog_id;
+  await copyButton.click();
+  assert.deepEqual(await picture(".cover-previews"), [120, 180]);
+  await field("Titel").fill("Fiktion Zweitbild");
+  const kept = await saveCopy();
+  assert.equal(kept.cover.source, "file");
+  await open(source);
+  await copyButton.click();
+  await field("Titel").fill("Fiktion ohne Bild");
+  await button("Cover entfernen");
+  assert.equal(await page.locator(".cover-previews > div").count(), 0);
+  assert.equal((await saveCopy()).cover, undefined);
+  assert.ok((await entry(source)).cover, "the first one keeps its cover");
+  await open(source);
+  await copyButton.click();
+  await field("Titel").fill("Fiktion anderes Bild");
+  const chosen = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    Object.assign(canvas, { width: 60, height: 90 });
+    canvas.getContext("2d").fillRect(0, 0, 60, 45);
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  });
+  await page.getByLabel("Bilddatei als Cover").setInputFiles({ name: "fiktion.jpg", mimeType: "image/jpeg", buffer: Buffer.from(chosen, "base64") });
+  // The new file takes the place of the old picture, which loads only while in view.
+  await page.locator(".cover-previews").scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelector(".cover-previews img")?.getAttribute("src").startsWith("data:"));
+  assert.deepEqual(await picture(".cover-previews"), [60, 90]);
+  await saveCopy();
+  assert.deepEqual(await picture(".detail-head"), [60, 90]);
+  await open(source);
+  assert.deepEqual(await picture(".detail-head"), [120, 180], `${firstNumberOfSource} keeps its picture`);
+  await button("Bearbeiten");
+  await button("Cover entfernen");
+  await save();
+  await open(kept.id);
+  assert.deepEqual(await picture(".detail-head"), [120, 180]);
+
+  // Of the German National Library only the reference is taken over: shown from the internet, in no backup.
+  await open(nationalSource);
+  await copyButton.click();
+  await page.locator(".cover-previews .cover").scrollIntoViewIfNeeded();
+  await preview.waitFor();
+  assert.equal((await preview.getAttribute("src")).split("?")[0], `minibiblio://app/cover/item/${nationalSource}`);
+  assert.deepEqual(await picture(".cover-previews"), [120, 180]);
+  await page.getByText("Es wird nicht gespeichert", { exact: false }).waitFor();
+  await field("Titel").fill("Fiktion Verweis");
+  const reference = await saveCopy();
+  assert.equal(reference.cover.source, "dnb");
+  assert.deepEqual(await picture(".detail-head"), [120, 180]);
+  assert.ok((await readFile(join(directory, "lookup-requests.log"), "utf8")).includes("portal.dnb.de/opac/mvb/cover?isbn=9783423282383"));
+  const backup = join(directory, "fiction-backup.sqlite");
+  await app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }); }, backup);
+  assert.equal(await page.evaluate(() => window.library.parity.backup("de")), true);
+  const db = new DatabaseSync(backup, { readOnly: true });
+  try {
+    assert.deepEqual({ ...db.prepare("SELECT source, isbn, image FROM item_covers WHERE catalog_item_id=?").get(reference.id) }, { source: "dnb", isbn: "9783423282383", image: null });
+  } finally { db.close(); }
+  const piece = bytes => bytes.subarray(bytes.length >> 1, (bytes.length >> 1) + 64);
+  const saved = await readFile(backup);
+  assert.ok(!saved.includes(piece(national)), "no picture of the National Library");
+  assert.ok(saved.includes(piece(third)), "while a stored picture is found this way");
+
+  // Cancelling adds nothing; only a changed form asks before the search.
+  const media = (await records()).length;
+  await open(reference.id);
+  await copyButton.click();
+  await field("Titel").waitFor();
+  await button("Abbrechen");
+  await page.locator(".detail-head").waitFor();
+  assert.equal((await records()).length, media);
+  await copyButton.click();
+  await field("Titel").waitFor();
+  await page.keyboard.press("Control+f");
+  await page.locator(".search input").waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0, "untouched, so no question");
+  await open(reference.id);
+  await copyButton.click();
+  await field("Standort").fill("Regal 2");
+  await page.keyboard.press("Control+f");
+  await page.getByRole("dialog").waitFor();
+  await button("Weiter bearbeiten");
+  assert.equal(await value("Standort"), "Regal 2");
+  await button("Abbrechen");
+  assert.equal((await records()).length, media);
+  // After another copy, "add" opens an empty form again.
+  await add();
+  assert.deepEqual([await heading.textContent(), await value("Titel"), await page.locator(".cover-previews > div").count()], ["Hinzufügen", "", 0]);
+  await button("Abbrechen");
+
+  // Across the bridge only a record ID names the source of a cover.
+  const refused = await page.evaluate(async item => {
+    const outcomes = [];
+    for (const coverFrom of [1, "", null, ["x"], "x".repeat(101)]) outcomes.push(await window.library.parity.saveCatalog({ ...item, title: "Fiktion abgelehnt", coverFrom }).then(() => "accepted", error => error.message));
+    return outcomes;
+  }, { ...blank, isbn: "" });
+  assert.ok(refused.every(outcome => outcome.includes("ERR_INPUT")), refused.join(" | "));
+  assert.equal(await record("Fiktion abgelehnt"), undefined);
+
+  console.log("Cataloguing UI passed: preset language, ISBN notice, suggestions, another copy.");
 } finally {
   await app.close();
 }

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Book, ParityApi } from "../api";
-import { valuesInUse } from "../cataloguing";
+import { copyDraft, valuesInUse } from "../cataloguing";
 import { itemCover } from "../Cover";
 import { catalogStatuses, catalogTypes, type CatalogInput, type CatalogStatus, type CatalogType, type CoverInfo } from "../domain";
 import { translate, type Language, type MessageKey } from "../i18n";
@@ -16,14 +16,33 @@ const blankCatalog = (language: Language): CatalogInput => ({ title: "", author:
 const textFields = ["title", "author", "isbn", "publisher", "year", "genre", "language", "location", "description"] as const;
 const offerable = (field: string): field is DetailField => (detailFields as readonly string[]).includes(field);
 
+type Props = {
+  api: ParityApi;
+  language: Language;
+  books: Book[];
+  itemId: string;
+  /** A new item is filled from this record, as another copy of it. */
+  copyOf?: string;
+  /** A retired copy keeps its status. */
+  retired: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+  /** Another copy was saved; its page shows the new inventory number. */
+  onCopied: (id: string) => Promise<void>;
+};
+
 /** Adds a catalog item (`itemId` "new") or edits an existing one. */
-export default function CatalogEditor({ api, language, books, itemId, retired, onClose, onChanged }: { api: ParityApi; language: Language; books: Book[]; itemId: string; /** A retired copy keeps its status. */ retired: boolean; onClose: () => void; onChanged: () => void }) {
+export default function CatalogEditor({ api, language, books, itemId, copyOf, retired, onClose, onChanged, onCopied }: Props) {
   const t = (key: MessageKey) => translate(language, key);
   const status = useScreenStatus(language);
-  const [edit, setEdit] = useState<CatalogInput | null>(() => itemId === "new" ? blankCatalog(language) : null);
+  const blank = itemId === "new" && !copyOf;
+  /** The record to load: the edited one, or the one another copy is filled from. */
+  const recordId = copyOf ?? itemId;
+  const [sourceNumber, setSourceNumber] = useState("");
+  const [edit, setEdit] = useState<CatalogInput | null>(() => blank ? blankCatalog(language) : null);
   const [mayKeepBorrowed, setMayKeepBorrowed] = useState(false);
   const [loaded, setLoaded] = useState<CatalogInput | null>(edit);
-  /** The cover the medium has in the library. The draft holds only a change to it. */
+  /** The cover the loaded record has in the library. The draft holds only a change to it. */
   const [saved, setSaved] = useState<CoverInfo | undefined>();
   const [reading, setReading] = useState(false);
   /** The chosen file could not be read; said beside the file field, where staff are. */
@@ -34,24 +53,26 @@ export default function CatalogEditor({ api, language, books, itemId, retired, o
   const coverAction = useRef(0);
   useUnsaved(edit, loaded);
   // A new item needs no load, so nothing can overwrite what is being typed.
-  useLoaded(api, async source => itemId === "new" ? undefined : (await source.listCatalog()).find(entry => entry.id === itemId), item => {
+  useLoaded(api, async source => blank ? undefined : (await source.listCatalog()).find(entry => entry.id === recordId), item => {
     if (!item) return;
-    // Saving without a cover keeps the current one.
-    const { cover, ...draft } = item;
+    // Saving without a cover keeps the current one, or for another copy takes the one of its source.
+    const { cover, ...stored } = item;
+    const draft = copyOf ? copyDraft(item) : stored;
     setEdit(draft);
     setLoaded(draft);
     setSaved(cover);
-    setMayKeepBorrowed(item.status === "borrowed");
+    setSourceNumber(item.catalog_id ?? "");
+    setMayKeepBorrowed(draft.status === "borrowed");
   }, status.setError);
   const change = (values: Partial<CatalogInput>) => setEdit(current => current && { ...current, ...values });
   const hasCover = edit?.cover === undefined ? Boolean(saved) : edit.cover !== null;
   // A file being read counts as a cover, so that a lookup only offers its own.
-  const lookup = useLookup(edit ?? blankCatalog(language), { hasCover: hasCover || reading, languagePreset: itemId === "new", fill: (values, taken) => {
+  const lookup = useLookup(edit ?? blankCatalog(language), { hasCover: hasCover || reading, languagePreset: blank, fill: (values, taken) => {
     // A cover the lookup fills in by itself is no action of staff; it comes only while no file is being read.
     if (taken && values.cover) newCoverAction();
     change(values);
   } });
-  const shown = edit?.cover ? previewAddress(edit.cover) : hasCover ? itemCover(itemId, saved) : undefined;
+  const shown = edit?.cover ? previewAddress(edit.cover) : hasCover ? itemCover(recordId, saved) : undefined;
   /** Drops the file that is still being read, and what was said about the last one. */
   function newCoverAction() {
     setReading(false);
@@ -89,11 +110,15 @@ export default function CatalogEditor({ api, language, books, itemId, retired, o
   }
   return <Screen language={language} status={status}>
     <section className="parity-panel">
-      {edit && <form className="parity-form" onSubmit={e => { e.preventDefault(); void status.run(async () => { await api.saveCatalog(edit); onChanged(); onClose(); }); }}>
-        <h2>{t(edit.id ? "edit" : "add")}</h2>
+      {edit && <form className="parity-form" onSubmit={e => { e.preventDefault(); void status.run(async () => {
+        const id = await api.saveCatalog(edit);
+        if (copyOf) await onCopied(id);
+        else { onChanged(); onClose(); }
+      }); }}>
+        <h2>{copyOf ? translate(language, "anotherCopyOf", { number: sourceNumber }) : t(edit.id ? "edit" : "add")}</h2>
         <div className="parity-grid">
           {textFields.map(key => key === "isbn" ? <IsbnField key={key} language={language} value={edit.isbn} onChange={isbn => change({ isbn })} lookup={lookup} books={itemId === "new" ? books : undefined}/> : <div key={key}>
-            <label>{t(key)}<input required={key === "title"} type={key === "year" ? "number" : "text"} value={edit[key]} list={suggestions[key] && `${listId}${key}`} onChange={e => { if (key === "language") lookup.touchLanguage(); change({ [key]: e.target.value }); }}/></label>
+            <label>{t(key)}<input autoFocus={key === "title" && Boolean(copyOf)} required={key === "title"} type={key === "year" ? "number" : "text"} value={edit[key]} list={suggestions[key] && `${listId}${key}`} onChange={e => { if (key === "language") lookup.touchLanguage(); change({ [key]: e.target.value }); }}/></label>
             {suggestions[key] && <datalist id={`${listId}${key}`}>{suggestions[key].map(value => <option key={value} value={value}/>)}</datalist>}
             {offerable(key) && <Offer language={language} field={key} current={edit[key]} lookup={lookup}/>}
           </div>)}

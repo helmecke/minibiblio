@@ -65,6 +65,9 @@ function App() {
   // Copies that have since been lent, retired or deleted drop out.
   useEffect(() => { setSelection(current => new Set(books.filter(item => current.has(item.id) && canRetire(item)).map(item => item.id))); }, [books]);
   const [catalogEditor, setCatalogEditor] = useState<string | null>(null);
+  /** The record the open editor fills another copy from. */
+  const [copyOf, setCopyOf] = useState<string | undefined>();
+  function openEditor(id: string, source?: string) { setCopyOf(source); setCatalogEditor(id); }
   // Kept in the renderer profile: a preference of this computer, not library data. Unknown values are ignored.
   const [language, setLanguage] = useState<Language>(() => localStorage.getItem("language") === "en" ? "en" : "de");
   const t = (key: MessageKey) => translate(language, key);
@@ -308,6 +311,12 @@ function App() {
     setRetiring(null);
     setNotice(t("retiredNotice"));
   }
+  /** Shows the page of the copy just added, which tells its new inventory number. */
+  async function copied(id: string) {
+    await api.listBooks().then(setBooks).catch(() => setError("loadFailed"));
+    setCatalogEditor(null);
+    setSelected(id);
+  }
   async function undoRetirement(id: string) {
     if (!window.library || !window.confirm(t("confirmUndoRetirement"))) return;
     try {
@@ -359,7 +368,7 @@ function App() {
       <main id="main" ref={main} tabIndex={-1}>
         {error && <div className="notice" role="alert">{t(error)}</div>}
         {notice && <div className="notice" role="status"><Check size={17}/>{notice}<button aria-label={t("dismiss")} onClick={() => setNotice("")}><X size={16}/></button></div>}
-        {screen === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={replaced} /> : <p className="unavailable">{t("migrationDesktopOnly")}</p>) : tools.includes(screen as Tool) ? (parityApi ? screen === "reports" ? <Reports api={parityApi} language={language}/> : screen === "acquisitions" ? <Acquisitions library={window.library!} language={language}/> : screen === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language} onRestored={replaced}/> : <p className="unavailable">{t("managementDesktopOnly")}</p>) : screen === "patrons" && !book ? (parityApi ? <Patrons api={parityApi} language={language} people={people} onPeople={changePeople} books={books} revision={loanRevision} actions={loanActions} onOpenPerson={openPerson} onChanged={peopleChanged} onLent={reloadLoans}/> : <p className="unavailable">{t("patronsDesktopOnly")}</p>) : screen === "loans" && !book ? <Loans books={books} query={loanQuery} onQuery={setLoanQuery} language={language} browserMode={browserMode} {...loanActions}/> : catalogEditor && parityApi ? <CatalogEditor key={catalogEditor} api={parityApi} language={language} books={books} itemId={catalogEditor} retired={books.some(item => item.id === catalogEditor && item.retirement)} onClose={() => setCatalogEditor(null)} onChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
+        {screen === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={replaced} /> : <p className="unavailable">{t("migrationDesktopOnly")}</p>) : tools.includes(screen as Tool) ? (parityApi ? screen === "reports" ? <Reports api={parityApi} language={language}/> : screen === "acquisitions" ? <Acquisitions library={window.library!} language={language}/> : screen === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language} onRestored={replaced}/> : <p className="unavailable">{t("managementDesktopOnly")}</p>) : screen === "patrons" && !book ? (parityApi ? <Patrons api={parityApi} language={language} people={people} onPeople={changePeople} books={books} revision={loanRevision} actions={loanActions} onOpenPerson={openPerson} onChanged={peopleChanged} onLent={reloadLoans}/> : <p className="unavailable">{t("patronsDesktopOnly")}</p>) : screen === "loans" && !book ? <Loans books={books} query={loanQuery} onQuery={setLoanQuery} language={language} browserMode={browserMode} {...loanActions}/> : catalogEditor && parityApi ? <CatalogEditor key={`${catalogEditor} ${copyOf}`} api={parityApi} language={language} books={books} itemId={catalogEditor} copyOf={copyOf} onCopied={copied} retired={books.some(item => item.id === catalogEditor && item.retirement)} onClose={() => setCatalogEditor(null)} onChanged={() => { void api.listBooks().then(setBooks); }}/> : book ? <section className="details">
           <button ref={backButton} className="back" onClick={() => setSelected(null)}><ArrowLeft size={16}/> {t("backTo")} {personName ?? t(screen === "loans" ? "loans" : "catalog")}</button>
           <div className="detail-head">
             <Cover url={itemCover(book.id, book.cover)} color={spineColor(book.category)} alt={translate(language, "coverOf", { title: book.title })}/>
@@ -377,7 +386,8 @@ function App() {
                 {book.undoReturn && <button className="secondary" disabled={busy} onKeyDown={ignoreRepeat} onClick={() => void undoReturn(book.undoReturn!, book.title)}>{t("undoReturn")}</button>}
                 {book.patron && <span className="action-break"/>}
                 {screen === "catalog" && parityApi && <>
-                  <button className="secondary" onClick={() => setCatalogEditor(book.id)}>{t("edit")}</button>
+                  <button className="secondary" onClick={() => openEditor(book.id)}>{t("edit")}</button>
+                  <button className="secondary" onClick={() => openEditor("new", book.id)}>{t("addAnotherCopy")}</button>
                   {!book.retirement && <button className="secondary" disabled={!canRetire(book)} onClick={event => openRetire([book], event.currentTarget)}>{t("retire")}</button>}
                   <button className="secondary" onClick={() => void deleteCatalog(book.id)}>{t("remove")}</button>
                 </>}
@@ -423,7 +433,7 @@ function App() {
                 <h2>{t(retiredView ? "retiredMedia" : "catalogOverview")}</h2>
                 <p>{filtered.length} {t(filtered.length === 1 ? "itemCountOne" : "itemCountMany")} {t("shown")}{browserMode && <> · {t("sampleCatalog")}</>}{reviewing && <> · {translate(language, "unusedSince", { date: boundary })}</>}</p>
               </div>
-              {mediaView === "all" && parityApi && <button className="primary" onClick={() => { leaveView(); setCatalogEditor("new"); }}>{t("add")}</button>}
+              {mediaView === "all" && parityApi && <button className="primary" onClick={() => { leaveView(); openEditor("new"); }}>{t("add")}</button>}
               {/* Without the desktop there is no retired view, so nothing to switch. */}
               {window.library && <div className="media-filters" role="group" aria-label={t("mediaView")}>
                 <button className="tab" aria-pressed={mediaView === "all"} onClick={() => showMedia("all")}>{t("allMedia")}</button>
