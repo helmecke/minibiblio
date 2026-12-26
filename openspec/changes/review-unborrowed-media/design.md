@@ -1,0 +1,91 @@
+# Design
+
+## Context
+
+See `proposal.md` for motivation. The relevant current state:
+
+- `src/main.tsx` renders the media list: the views All and Retired (`mediaView`), the "Only available media" checkbox, the search, and a selection bar in the All view. `filtered` is `searchMedia(books.filter(...), query)`; the hidden-selection count is derived from it. `navigate("catalog")` resets view and availability filter; opening a record keeps them.
+- `canRetire` in `src/main.tsx` is: not retired, no open loan (`book.patron`), status not `borrowed`.
+- `searchMedia` (`src/media-search.ts`) puts exact inventory number and ISBN hits first and otherwise keeps the input order.
+- `Library.listBooks` (`electron/library.ts`) sends every copy with its full loan history (`checkoutAt`, `returnedAt`), but not its `created_at`. The renderer's `Book` (`src/api.ts`) has no added date.
+- `created_at` of a catalog record is set when it is added (`addCatalogItem` in `electron/records.ts`): now for the catalog form, invoices, donations and CSV import (`importCsv` passes none); the exported value for a legacy import (`replaceLegacy`, required by `electron/legacy.ts`). `updateCatalogItem` never changes it, so CSV updates keep it. The upgrade from the version 1 preview format (`electron/migrations.ts`) stamped the upgrade time. Backup and restore carry it (`electron/backup.ts`).
+- The origin date of a purchase or donation is typed by staff, is optional, and can be recorded or changed for an existing copy (`electron/acquisitions.ts`).
+
+## Goals / Non-Goals
+
+**Goals:** answer "what has nobody borrowed for N years" from data already stored, inside the existing list, without a library format change.
+
+**Non-Goals:** a new screen or media view, a query in the database, storing anything, a general sorting control, and loan counts.
+
+## Decisions
+
+### A filter in the All view, not a third view
+
+The result is a subset of all media that staff retire with the All view's selection bar. As a filter it keeps that bar, the search, the availability checkbox and the filters `add-shelving-details` adds (for example one category or location at a time) without any of them being repeated, and it needs no change to navigation or to the rule that changing the view clears the selection. Alternative: a third tab beside All and Retired. Rejected: selection, search and every later filter and bar action would have to be extended to it.
+
+The control is a checkbox with the period beside it, next to "Only available media"; the period `select` is shown only while the box is checked. Its state lives in `App` next to `onlyAvailable`; `navigate("catalog")` turns it off. The chosen period stays until the application closes. In the Retired view and in browser mode the control is absent and the filter is not applied.
+
+### The added date is the creation of the catalog record
+
+`listBooks` sends `created_at` as `addedAt` (desktop only). It marks the moment from which the application could have recorded a loan of this copy, which is what "not borrowed for three years" needs: a copy catalogued last month cannot be shown to be unused, however old the book is. Alternative: the earlier of creation and origin date. Rejected: the origin is optional and typed by hand, and it would list copies whose loans the application never saw.
+
+Consequences to state in `DESKTOP.md`:
+
+- Loans from before MiniBiblio are unknown unless a legacy import brought them.
+- A library that filled its catalog by CSV import gets an empty list until the chosen period has passed since the import. The empty-list text says why.
+- A legacy import uses the creation date of the old system, which is when the record was entered there.
+- Deleting a record and entering the copy again starts the period anew.
+
+### A loan counts by the day it began
+
+The last loan is the latest `checkoutAt` in the history, whatever its status, as a local date (`localDate`). `returnedAt` and extensions are ignored. The maximum is computed, not taken from the first history entry, because the stored strings can carry different time zone offsets. An undone return leaves an open loan, so the copy drops out.
+
+### The boundary is a calendar date compared as text
+
+The boundary is today's local date with the year reduced by the period, written `YYYY-MM-DD`. A copy is listed if `localDate(addedAt)` and the last loan date are both smaller as strings. This needs no date arithmetic and gives 29 February a clear meaning ("2027-02-29" lies between 28 February and 1 March).
+
+### One small module holds the rule
+
+`src/collection-review.ts` takes the books, the period and `now` and returns the listed books in order: `lastLoan ?? addedAt` ascending, then title, then inventory number. It also provides the last loan date and the boundary for the row and the hint. Its test for "on loan or retired" is the one `canRetire` uses today; `canRetire` calls it, so that a later change to what is selectable (`print-labels`) does not change this list.
+
+`main.tsx` applies the module before `searchMedia`, so exact number and ISBN hits stay first and the existing ranking requirement holds. The availability filter applies as today.
+
+This change offers no other order. `add-shelving-details`, which lands later, adds a sort choice whose first entry "Standard" is the list's own order (longest unused first while this filter is on); any other choice replaces it. The requirement is worded for that.
+
+### Labels
+
+| English | German |
+| --- | --- |
+| Not borrowed for | Nicht ausgeliehen seit |
+| Period (accessible name of the choice) | Zeitraum |
+| 1 year; {count} years | 1 Jahr; {count} Jahren |
+| Last loan | Letzte Ausleihe |
+| Never lent | Nie ausgeliehen |
+| Added | Erfasst am |
+| No loan since {date}. Only loans recorded here count. | Keine Ausleihe seit {date}. Nur hier erfasste Ausleihen zählen. |
+| No matching items. Newly added media appear only after the period has passed. | Keine passenden Medien. Neu erfasste Medien erscheinen erst nach Ablauf des Zeitraums. |
+
+The hint joins the count line under the list heading. The two date columns come before the row arrow. Dates are written as the retirement date already is (`YYYY-MM-DD`).
+
+### Layout
+
+`.catalog-top` in `src/style.css` places the views, the availability filter and the search in three grid columns. The two filters share the middle column in one wrapping group, which later filters can join.
+
+## Risks / Trade-offs
+
+- [The list is empty for years after a CSV start] → Honest by design; the empty text and `DESKTOP.md` say so.
+- [A copy lent long before and returned only recently counts as unused] → Needs a loan longer than the period; the row and record show the history.
+- [Copies used only in the library room, or worth keeping, are listed] → Staff decide; nothing happens without the retire dialog.
+- [Another computation over all histories on each render] → A few thousand copies at most, the same order of work as the search.
+
+## Migration Plan
+
+No data or format change. Rollback reverts the commits.
+
+## Open Questions
+
+Choices made within the brief that the maintainer may want to revisit; none blocks implementation.
+
+- The added date is the record's creation, not the origin date (see above). A copy with an older recorded purchase or donation is still not listed early.
+- The last loan is dated by its beginning, not its return.
+- This change has no sort control: the list is sorted longest unused first while the filter is on.
