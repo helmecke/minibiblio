@@ -1,0 +1,37 @@
+# Proposal: Export the catalog as CSV
+
+## Why
+
+A library can bring its catalog into MiniBiblio from CSV but cannot take it out again; the only copy of the data is a database file that no spreadsheet opens. Staff should be able to work with their catalog elsewhere and not be locked in.
+
+## What Changes
+
+- Staff export the whole catalog as one CSV file to a path they choose, with or without retired copies. It opens in German Excel and contains no person, loan, donor, price or cover data.
+- Values a spreadsheet would run as a formula or rewrite (inventory numbers, ISBNs, leading zeros) are protected in a way the CSV import removes again.
+- CSV import also reads year, language, location, description, media type, call number, recommended age, series and volume, and the headers "Inventory number", "Kategorie" and "Category". An export imported into an empty library yields the same details. Status, retirement, loans and covers do not come back.
+- The sidebar entry "CSV-Import" / "CSV import" becomes "CSV-Dateien" / "CSV files" and holds both export and import.
+
+## Capabilities
+
+### New Capabilities
+
+- `catalog-export`: what the CSV export contains, how it is saved and protected, and what an import of it brings back.
+
+### Modified Capabilities
+
+- `staff-navigation`: the CSV entry in the Management group is renamed.
+
+## Dependency
+
+Lands after `add-shelving-details`, which adds the call number, recommended age, series and volume fields. It needs nothing else from earlier changes and nothing from later ones.
+
+## Impact
+
+- `electron/csv.ts`, `electron/library.ts`, `electron/main.ts`, `electron/preload.ts`
+- `src/api.ts`, `src/domain.ts`, `src/validation.ts`, `src/i18n.ts`, `src/screens/CsvImport.tsx`, `src/main.tsx`
+- Tests that name the sidebar entry or the CSV screen layout; `DESKTOP.md`, `PARITY_REVIEW.md`
+- No library format change, no new dependency, no network access.
+
+## Out of Scope
+
+MARC export, exporting borrowers or loans, exporting only a selection or a filtered list, XLSX, and restoring status, retirement, loans or covers from CSV. Backup and restore remain the way to keep a whole library.
