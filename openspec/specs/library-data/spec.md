@@ -7,12 +7,17 @@ State what happens to stored library data on application upgrade, backup, restor
 ## Requirements
 
 ### Requirement: Existing libraries upgrade without changing records
-The desktop application SHALL upgrade an existing library to support acquisitions after making a safety copy, without changing existing records. If the safety copy or the upgrade fails, the library SHALL remain as it was.
+The desktop application SHALL upgrade an existing library to support acquisitions and covers after making a safety copy, without changing existing records. If the safety copy or the upgrade fails, the library SHALL remain as it was.
 
 #### Scenario: Open an existing library
-- **GIVEN** a library from the previous application version
+- **GIVEN** a library from the previous application version, with acquisitions data
 - **WHEN** the new version opens it
-- **THEN** a safety copy of the previous state exists, all records are unchanged, every copy's origin is not recorded and no copy is retired
+- **THEN** a safety copy of the previous state exists, all records including acquisitions data are unchanged and no medium has a cover
+
+#### Scenario: Open a library from before acquisitions
+- **GIVEN** a library from an application version without acquisitions
+- **WHEN** the new version opens it
+- **THEN** a safety copy of the previous state exists, all records are unchanged, every copy's origin is not recorded, no copy is retired and no medium has a cover
 
 #### Scenario: Interrupted upgrade
 - **WHEN** the upgrade is interrupted and the application is started again
@@ -31,28 +36,33 @@ If a safety copy from an earlier upgrade exists and does not match the library b
 - **THEN** a second safety copy holds the changed records, the first is unchanged and the upgrade completes
 
 ### Requirement: Backups contain all library data
-A backup SHALL be one file containing all acquisitions records, invoice files, retirements and closed years with their summaries together with the other library data, and restoring it SHALL bring all of them back.
+A backup SHALL be one file containing all acquisitions records, invoice files, retirements, closed years with their summaries and stored covers together with the other library data, and restoring it SHALL bring all of them back. For a cover from the German National Library it SHALL contain only the reference.
 
 #### Scenario: Back up and restore
-- **GIVEN** a library with invoices and files, donations, money entries, a retirement and a closed year
+- **GIVEN** a library with invoices and files, donations, money entries, a retirement, a closed year and covers from every source
 - **WHEN** a backup is made, the data is changed and the backup is restored
-- **THEN** the data equals the state at backup time, and the files have identical contents
+- **THEN** the data equals the state at backup time, and the files and stored covers have identical contents
 
 ### Requirement: Earlier backups remain restorable
-The application SHALL restore backups made by the previous version. Because they hold no acquisitions data, the restored library SHALL have none.
+The application SHALL restore backups made by earlier versions with or without acquisitions data. Data a backup's version did not know SHALL be absent from the restored library.
 
 #### Scenario: Restore an earlier backup
-- **GIVEN** a library with acquisitions data
-- **WHEN** a staff member restores a backup from the previous version
-- **THEN** a safety copy is made, the backup's records are restored and there are no acquisitions records, retirements or closed years
+- **GIVEN** a library with acquisitions data and covers
+- **WHEN** a staff member restores a backup from a version without acquisitions
+- **THEN** a safety copy is made, the backup's records are restored and there are no acquisitions records, retirements, closed years or covers
+
+#### Scenario: Restore a backup from before covers
+- **GIVEN** a library with covers
+- **WHEN** a staff member restores a backup from the version with acquisitions but without covers
+- **THEN** a safety copy is made, the backup's records and acquisitions data are restored and no medium has a cover
 
 ### Requirement: Legacy import replaces acquisitions data
-Legacy import SHALL warn that acquisitions data, invoice files, retirements and closed years are removed, make the existing safety copy, and then replace the whole library. The accepted legacy export format SHALL NOT gain the retired state.
+Legacy import SHALL warn that acquisitions data, invoice files, retirements, closed years and covers are removed, make the existing safety copy, and then replace the whole library. The accepted legacy export format SHALL NOT gain the retired state.
 
 #### Scenario: Import over acquisitions data
-- **GIVEN** a library with acquisitions data and a closed year
+- **GIVEN** a library with acquisitions data, a closed year and covers
 - **WHEN** a staff member confirms a legacy import
-- **THEN** the safety copy holds the earlier data and the imported library has no acquisitions records, retirements or closed years
+- **THEN** the safety copy holds the earlier data and the imported library has no acquisitions records, retirements, closed years or covers
 
 #### Scenario: Export with a retired status
 - **WHEN** a legacy export contains a copy with the status "retired"
