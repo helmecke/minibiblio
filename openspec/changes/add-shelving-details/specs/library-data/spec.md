@@ -20,13 +20,15 @@ The desktop application SHALL upgrade an existing library to support acquisition
 - **THEN** the upgrade completes without overwriting the safety copy
 
 #### Scenario: Failed upgrade
+- **GIVEN** a library from the last format before shelving details
 - **WHEN** the upgrade fails before it is finished
-- **THEN** the library is still in the previous version with unchanged records
+- **THEN** the library is still in that format with unchanged records
 
 #### Scenario: Failure late in a long upgrade
 - **GIVEN** a library from before acquisitions or covers
 - **WHEN** the step that adds shelving details fails
-- **THEN** all records are unchanged, the library is in the format completed before that step and the next start finishes the upgrade
+- **THEN** all records are unchanged, the library is in the format completed before that step
+- **AND** once the cause of the failure is gone, the next start finishes the upgrade
 
 ## ADDED Requirements
 

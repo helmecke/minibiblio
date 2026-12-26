@@ -7,7 +7,7 @@ Let library staff narrow and order the media list, so that they can find a fitti
 ## ADDED Requirements
 
 ### Requirement: The media list can be filtered
-The desktop media list SHALL offer filters for category, location, media type, language and suitable age, in all media and retired media. A medium SHALL be listed only if it satisfies every active filter, the availability filter and the search. Category, location and language SHALL offer the values in use.
+The desktop media list SHALL offer filters for category, location, media type, language and suitable age, in all media and retired media. A medium SHALL be listed only if it satisfies every active filter, the availability filter and the search. Search matches SHALL be found and ranked only among media that pass the view and the filters. Category, location and language SHALL offer the values in use.
 
 #### Scenario: Find a medium for a child
 - **GIVEN** available and borrowed crime stories with different recommended ages
@@ -120,7 +120,7 @@ The desktop media list SHALL offer sorting by title, author, inventory number, c
 - **THEN** each row shows the call number, or the series and volume, it has
 
 ### Requirement: Inventory numbers sort by year and number
-Sorted by inventory number, numbers of the form number/year SHALL come first, ordered by year and then number, and all other numbers SHALL follow in natural text order, in which digits count as numbers.
+Sorted by inventory number, numbers of the form number/year (digits, a slash and a year of one, two or four digits) SHALL come first, ordered by year and then number, and all other numbers SHALL follow in natural text order, in which digits count as numbers.
 
 #### Scenario: Numbering restarts each year
 - **GIVEN** the inventory numbers "100/25", "10/26" and "9/26"
