@@ -34,7 +34,11 @@ try {
   /** What has the focus: the text of its label or its own. */
   const focused = () => page.evaluate(() => (document.activeElement.closest("label") ?? document.activeElement).textContent);
   const outlined = () => page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle !== "none");
-  const offering = messages.getByText("Abweichende Angaben werden zur Übernahme angeboten.");
+  /** What the status says about offers, whichever of its texts it is. */
+  const offering = async () => (await messages.allTextContents()).filter(text => text.includes("angeboten"));
+  const offersValues = "Abweichende Angaben werden zur Übernahme angeboten.";
+  const offersCover = "Ein gefundenes Cover wird zur Übernahme angeboten.";
+  const offersBoth = "Abweichende Angaben und ein gefundenes Cover werden zur Übernahme angeboten.";
   const add = async () => { await nav("Katalog"); await page.locator(".catalog-top .primary").click(); await field("ISBN").waitFor(); };
   const record = title => page.evaluate(async wanted => (await window.library.parity.listCatalog()).find(entry => entry.title === wanted), title);
   const requests = async () => {
@@ -63,7 +67,7 @@ try {
   assert.deepEqual([await value("Kategorie"), await value("Standort"), await value("Beschreibung"), await offers.count()], ["", "", "", 0]);
   await preview("Cover").waitFor();
   assert.match(await preview("Cover").getAttribute("src"), /^data:image\/jpeg;base64,/);
-  assert.deepEqual([await focused(), await offering.count()], ["Angaben suchen", 0]);
+  assert.deepEqual([await focused(), await offering()], ["Angaben suchen", []]);
   await save();
   assert.equal((await record("Harry Potter und der Stein der Weisen")).cover.source, "openlibrary");
 
@@ -82,19 +86,19 @@ try {
   await preview("Gefundenes Cover").waitFor();
   assert.deepEqual([await value("Autor/in"), await value("Verlag")], ["Rowling", "Carlsen"]);
   assert.deepEqual(await offers.allTextContents(), ["Gefunden: J. K. Rowling"]);
-  await offering.waitFor();
+  await messages.getByText(offersBoth).waitFor();
   // By keyboard, so that the outline has to show.
   await page.getByRole("button", { name: "Autor/in übernehmen: J. K. Rowling" }).press("Enter");
   assert.deepEqual([await value("Autor/in"), await offers.count()], ["J. K. Rowling", 0]);
   assert.deepEqual([await focused(), await outlined()], ["Autor/in", true]);
-  assert.equal(await offering.count(), 1, "the found cover is still offered");
+  assert.deepEqual(await offering(), [offersCover], "only the found cover is still offered");
   await save();
   assert.deepEqual((await record("Harry Potter und der Stein der Weisen")).cover, own, "the own picture stays");
   await button("Bearbeiten");
   await lookUp();
   await page.getByRole("button", { name: "Cover übernehmen" }).press("Enter");
   assert.equal(await preview("Gefundenes Cover").count(), 0);
-  assert.deepEqual([await focused(), await outlined(), await offering.count()], ["Cover entfernen", true, 0]);
+  assert.deepEqual([await focused(), await outlined(), await offering()], ["Cover entfernen", true, []]);
   await save();
   assert.equal((await record("Harry Potter und der Stein der Weisen")).cover.source, "openlibrary");
 
@@ -366,6 +370,19 @@ try {
   assert.equal(await unusable.count(), 1);
   await button("Cover übernehmen");
   assert.equal(await unusable.count(), 0, "taking over a cover is one");
+  await button("Abbrechen");
+
+  // The status speaks of the offers that are shown: none once staff have typed the offered value themselves.
+  await add();
+  await field("Autor/in").fill("Rowling");
+  await field("ISBN").fill("9783551551672");
+  await lookUp();
+  await preview("Cover").waitFor();
+  assert.deepEqual(await offering(), [offersValues]);
+  await field("Autor/in").fill("J. K. Rowling");
+  assert.deepEqual([await offers.count(), await offering()], [0, []]);
+  await field("Autor/in").fill("Rowling");
+  assert.deepEqual(await offering(), [offersValues]);
   await button("Abbrechen");
 
   // In English.

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Cover from "../Cover";
 import type { CoverInput } from "../domain";
 import { translate, type Language, type MessageKey } from "../i18n";
-import { mergeDetails, normalizeIsbn, type DetailField, type LookupDetails } from "../isbn-lookup";
+import { detailFields, mergeDetails, normalizeIsbn, type DetailField, type LookupDetails } from "../isbn-lookup";
 import { encodeCover } from "../picture";
 import { errorMessage } from "../validation";
 
@@ -77,10 +77,13 @@ export function useLookup(draft: LookupDraft, options: Options) {
       if (own === request.current) setBusy(false);
     }
   }
+  // What is offered now; a value staff have typed meanwhile is not shown any more.
+  const values = detailFields.some(field => offers[field] && offers[field] !== draft[field]), cover = Boolean(offers.cover);
+  const offering: MessageKey | undefined = values && cover ? "lookupOffersBoth" : values ? "lookupOffers" : cover ? "lookupOffersCover" : undefined;
   return {
     busy, offers, answers, find,
     // Offers stand beside their fields, which the status does not reach by itself.
-    messages: Object.values(offers).some(Boolean) ? [...messages, "lookupOffers" as const] : messages,
+    messages: offering ? [...messages, offering] : messages,
     /** Staff changed the language themselves. */
     touchLanguage: () => setPreset(false),
     take(key: keyof Found) {
