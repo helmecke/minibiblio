@@ -43,10 +43,15 @@ The same notice SHALL appear for each new copy on an invoice or donation form. I
 #### Scenario: Buy a title the library has
 - **GIVEN** a copy with a certain ISBN in the catalog
 - **WHEN** a staff member enters that ISBN for a new copy on an invoice
-- **THEN** the existing copy is named with title, inventory number, and status, and the invoice can be saved
+- **THEN** the existing copy is named with title, inventory number, and status, without "Add another copy", and the invoice can be saved
+
+#### Scenario: Donated title the library has
+- **GIVEN** a copy with a certain ISBN in the catalog
+- **WHEN** a staff member enters that ISBN for a new copy on a donation
+- **THEN** the existing copy is named without "Add another copy", and the donation can be saved
 
 ### Requirement: Staff can add another copy of a medium
-The desktop application SHALL offer "Add another copy" on the item page in Catalog, also of a retired copy, and in the ISBN notice of the catalog form. It SHALL open the add form filled from the record, naming the inventory number it was filled from. Nothing SHALL be stored until staff save. From the notice it SHALL take the newest named copy that is not retired, or else the newest retired one.
+The desktop application SHALL offer "Add another copy" on the item page in Catalog, also of a retired copy, and in the ISBN notice of the catalog form. It SHALL open the add form filled from the record, naming the inventory number it was filled from. Nothing SHALL be stored until staff save. From the notice it SHALL take the named copy last added to this library that is not retired, or else the retired one last added.
 
 #### Scenario: From the item page
 - **WHEN** a staff member chooses "Add another copy" on a record and saves
@@ -57,11 +62,6 @@ The desktop application SHALL offer "Add another copy" on the item page in Catal
 - **WHEN** a staff member chooses "Add another copy" in the notice
 - **THEN** the form holds the details of the existing record
 
-#### Scenario: Input would be replaced
-- **GIVEN** an add form with a typed location and the ISBN notice
-- **WHEN** a staff member chooses "Add another copy"
-- **THEN** the application asks before replacing the input, and declining keeps the form as it was
-
 #### Scenario: Cancel
 - **WHEN** a staff member cancels the form of another copy
 - **THEN** no record is added
@@ -70,13 +70,38 @@ The desktop application SHALL offer "Add another copy" on the item page in Catal
 - **WHEN** a staff member opens a record in browser mode
 - **THEN** "Add another copy" is not offered
 
+### Requirement: The notice offers no copy where a form would be lost
+Invoice and donation lines, and an add form already filled from a record, SHALL show the notice without "Add another copy".
+
+#### Scenario: Form already filled from a record
+- **GIVEN** the form of another copy, whose ISBN notice names copies
+- **WHEN** a staff member looks at the notice
+- **THEN** it offers no "Add another copy"
+
+### Requirement: Filling from the notice asks before dropping input
+Before "Add another copy" in the notice replaces a form in which staff entered anything besides the ISBN, or while a chosen cover file is still being read, the application SHALL ask. Declining SHALL keep the form and continue reading the file.
+
+#### Scenario: Input would be replaced
+- **GIVEN** an add form with a typed location and the ISBN notice
+- **WHEN** a staff member chooses "Add another copy"
+- **THEN** the application asks before replacing the input, and declining keeps the form as it was
+
+#### Scenario: Cover file still being read
+- **GIVEN** an add form with only the ISBN entered and a just chosen cover file still being read
+- **WHEN** a staff member chooses "Add another copy" and declines
+- **THEN** the form keeps the ISBN and then shows the chosen picture
+
 ### Requirement: Another copy takes over details but no history
-The form of another copy SHALL hold the record's title, author, ISBN, publisher, year, language, description, type, category, and location, all editable. The new copy SHALL have its own inventory number and SHALL start as available, without loans, return notes, origin, or retirement.
+The form of another copy SHALL hold the record's title, author, ISBN, publisher, year, language, description, type, category, and location, all editable. The new copy SHALL have its own inventory number, without loans, return notes, origin, or retirement. Its status SHALL default to available, and staff can change it before saving.
 
 #### Scenario: Source on loan and purchased
 - **GIVEN** a copy that is on loan and listed on an invoice
 - **WHEN** a staff member adds another copy of it
 - **THEN** the new copy is available, has no loan history, and has no recorded origin
+
+#### Scenario: Change the default status
+- **WHEN** a staff member sets the status of another copy to damaged and saves
+- **THEN** the new copy is damaged and the first one keeps its status
 
 #### Scenario: Retired source
 - **GIVEN** a retired copy

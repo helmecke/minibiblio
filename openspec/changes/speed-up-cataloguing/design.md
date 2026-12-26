@@ -30,7 +30,8 @@ See `proposal.md` for motivation. The current state:
 A new module without React, tested headlessly:
 
 - `isbnKey(text)`: the text without spaces and hyphens. A valid ISBN gives its 13-digit form. Text that has the shape of an ISBN but a wrong check digit gives itself, so that records imported with such a number still match. Anything else gives nothing, so a half-typed number matches nothing.
-- `copiesWithIsbn(books, isbn)`: the copies with the same key, those not retired first, each group in inventory number order; and the copy to take for "Add another copy": the last one in `books` order (creation order) that is not retired, else the last one.
+- `copiesWithIsbn(books, isbn)`: the copies with the same key, those not retired first, each group in inventory number order; and the copy to take for "Add another copy": the last one in `books` order that is not retired, else the last one. `listBooks` orders by `rowid` and updates keep it (`Records.replace` is an `UPDATE`), so this is the copy last added to this library.
+- `compareInventoryNumbers(a, b)`: numbers of the standard form number/year sort by year, then number, and come before all others, which sort in natural text order (`Intl.Collator`, numeric). A two-digit year above the current one counts as 19xx. Later changes that order by inventory number use this function.
 - `copyDraft(record)`: see below.
 - `valuesInUse(values)`: the non-empty values, each exactly once, sorted for the interface language.
 
@@ -56,9 +57,9 @@ Visible texts (German / English):
 
 `CatalogEditor` gets `copyOf?: string`. It loads that record from `listCatalog`, as editing does, and takes `copyDraft(record)` as both draft and baseline, so an untouched form is not unsaved input. `languagePreset` is false for it.
 
-`copyDraft` drops `id`, `catalog_id`, `cover`, and `status`, sets `status` to "available", and keeps everything else. So the fields `add-shelving-details` adds (call number, minimum age, series, volume) are taken over without a change here. Loans, origin, and retirement are not part of a catalog record at all. The application has no field for the condition of a copy; return notes belong to loans. `description` counts as bibliographic.
+`copyDraft` drops `id`, `catalog_id`, and `cover`, sets `status` to "available", and keeps everything else. That status is a default: the form keeps its status control, and `saveCatalog` writes what staff chose. So the fields `add-shelving-details` adds (call number, minimum age, series, volume) are taken over without a change here. Loans, origin, and retirement are not part of a catalog record at all. The application has no field for the condition of a copy; return notes belong to loans. `description` counts as bibliographic.
 
-`src/main.tsx` holds `copyOf` beside `catalogEditor` and keys the editor by both. Choosing the button in the notice sets `copyOf`, which mounts the form anew, so that a running lookup, offers, and a file being read are dropped with the old draft. Before that, if the draft differs from its baseline in anything but the ISBN, `window.confirm` asks, as other replacing actions do. Focus goes to the title field of the new form.
+`src/main.tsx` holds `copyOf` beside `catalogEditor` and keys the editor by both. Choosing the button in the notice sets `copyOf`, which mounts the form anew, so that a running lookup, offers, and a file being read are dropped with the old draft. Before that, `window.confirm` asks if the draft differs from its baseline in anything but the ISBN, or if a cover file is being read (`reading`), which is not in the draft yet. Declining changes nothing, so the read completes. Focus goes to the title field of the new form.
 
 The item page shows the button where it shows Edit (Catalog, desktop). It is also offered for retired copies: replacing a worn-out book is a common reason.
 
@@ -94,13 +95,3 @@ The category and location inputs of `CatalogEditor` get a `list` with `valuesInU
 ## Migration Plan
 
 No data migration. Rollback reverts the commits; records added by this change are ordinary records.
-
-## Open Questions
-
-Decisions taken beyond the brief, to be confirmed in review:
-
-- Saving another copy opens the new record instead of returning to where staff were.
-- Invoice and donation lines show the notice without an "Add another copy" button, so the details of a known title are not filled into a line.
-- "Add another copy" asks before replacing typed input, although Cancel and the sidebar drop input without asking.
-- Suggestions leave out values that only retired copies have.
-- The description is taken over, although staff could have noted a copy's condition in it.
