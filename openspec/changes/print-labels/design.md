@@ -77,7 +77,7 @@ matchInventoryNumber<T extends { id: string; catalogId?: string }>(entry: string
 
 It takes the raw entry and reads each copy's number as `catalogId ?? id`. An exact stored number wins; otherwise numbers are compared trimmed and case-insensitively, and `copies` keeps the input order. A blank entry matches nothing. `several` is ambiguous: none is chosen. `stocktaking` calls the same function.
 
-The caller applies view, filters and eligibility first. `searchMedia` passes the untrimmed query and returns the inventory matches, then ISBN matches, then the rest, each in the order it was given or `add-shelving-details`' comparator sets. So the Standard order, including longest unused first, only orders within these tiers. Loans keep sorting the result by due date and need no change.
+The caller applies view, filters and eligibility first. `searchMedia` passes the untrimmed query and returns the inventory number matches first, then the ISBN matches, then the remaining matches. The remaining matches keep their existing ordering rules: a chosen sort order or "Not borrowed for" orders them its own way, and in ordinary catalog search at Standard and in the short pickers, direct matches still come before matches in additional details (`add-shelving-details`). Loans keep sorting the result by due date and need no change.
 
 The barcode therefore holds the stored number verbatim. Trimming it would drop the only difference between "A1" and " A1", also for a number added after the label was printed. The text under the bars is trimmed. The price: space padding (`{number:5d}`) counts towards the width limit.
 

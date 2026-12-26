@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Exact inventory number and ISBN matches rank first
-In the catalog and the short pickers, search SHALL apply view, filters and eligibility first. Of what is left it SHALL list first the medium whose inventory number equals the entry exactly, or else all whose number matches ignoring case and surrounding spaces; then ISBN matches, ignoring spaces and hyphens; then other matches. Within each of these the active order SHALL hold. Loans SHALL keep their own order.
+In the catalog and the short pickers, search SHALL apply view, filters and eligibility first. Of what is left it SHALL list first the medium whose inventory number equals the entry exactly, or else all whose number matches ignoring case and surrounding spaces; then ISBN matches, ignoring spaces and hyphens; then the other matches, ordered by the existing rules. Matches of one kind SHALL keep the active order. Loans SHALL keep their own order.
 
 #### Scenario: Exact inventory number match
 - **GIVEN** multiple media match a query and one medium's inventory number exactly matches the complete query
