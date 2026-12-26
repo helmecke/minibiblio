@@ -149,11 +149,11 @@ export class Library {
     const covers = this.records.covers();
     return this.records.catalogItems().map(c => ({ cover: covers.get(c.id), id: c.id, catalog_id: c.catalog_id, title: c.title, type: c.type, status: c.status, language: c.language, author: c.author ?? "", isbn: c.isbn ?? "", publisher: c.publisher ?? "", year: c.year?.toString() ?? "", description: c.description ?? "", genre: c.genre ?? "", location: c.location ?? "" })).sort((a, b) => b.catalog_id.localeCompare(a.catalog_id, undefined, { numeric: true, sensitivity: "base" }));
   }
-  /** Creates with the next free catalog ID when `id` is absent. */
-  saveCatalog(c: CatalogInput): void {
+  /** Creates with the next free catalog ID when `id` is absent. Returns the record ID. */
+  saveCatalog(c: CatalogInput): string {
     if (!c || typeof c !== "object") throw new LibraryError("ERR_INPUT", "Invalid catalog item");
     const item = { title: c.title, author: c.author || null, isbn: c.isbn || null, publisher: c.publisher || null, year: yearValue(c.year), description: c.description || null, genre: c.genre || null, language: c.language, location: c.location || null, type: c.type, status: c.status };
-    this.records.transaction(() => {
+    return this.records.transaction(() => {
       // "borrowed" is set by checkout. Legacy records already borrowed without a loan stay editable.
       if (c.status === "borrowed" && !(c.id && this.records.catalogItem(c.id)?.status === "borrowed")) throw new LibraryError("ERR_BORROWED", "Only checkout can mark an item borrowed");
       if (c.id) {
@@ -164,6 +164,8 @@ export class Library {
       }
       const itemId = c.id || this.addItem(item);
       if (c.cover !== undefined) this.records.setCover(itemId, c.cover);
+      else if (!c.id && c.coverFrom) this.records.copyCover(c.coverFrom, itemId);
+      return itemId;
     });
   }
   /** Adds a copy under the next free catalog ID and returns its record ID. */

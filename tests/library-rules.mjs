@@ -538,6 +538,38 @@ test("saving keeps, replaces or removes a cover and lists it without contents", 
   } finally { close(); }
 });
 
+test("a new record takes a cover of its own from another and saving names the record", () => {
+  const { path, library: rules, close, bookId } = coveredLibrary();
+  try {
+    const source = id => covers(path).find(row => row.catalog_item_id === id);
+    const contents = row => row && [row.source, row.isbn, row.image && base64(row.image)];
+    const [stored, reference] = [bookId, rules.listCatalog().find(entry => entry.title === "National Library").id];
+    const create = values => rules.saveCatalog({ ...item, ...values });
+    for (const from of [stored, reference]) {
+      const id = create({ title: "Another copy", coverFrom: from });
+      assert.equal(rules.listCatalog().find(entry => entry.id === id).title, "Another copy", "the returned ID names the record");
+      assert.deepEqual(contents(source(id)), contents(source(from)));
+    }
+    assert.deepEqual(contents(source(create({ coverFrom: reference }))), ["dnb", "9783551551672", null], "no picture of the National Library");
+
+    assert.equal(source(create({ coverFrom: stored, cover: null })), undefined, "removed");
+    const chosen = base64(jpeg(100, 3));
+    assert.deepEqual(contents(source(create({ coverFrom: stored, cover: { source: "file", image: chosen } }))), ["file", null, chosen], "replaced");
+    assert.equal(source(create({ coverFrom: "missing" })), undefined);
+    assert.equal(source(create({})), undefined);
+
+    const plain = create({ title: "Without a cover" });
+    assert.equal(rules.saveCatalog({ ...item, id: plain, coverFrom: stored }), plain);
+    assert.equal(source(plain), undefined, "editing ignores it");
+
+    const copy = create({ coverFrom: stored }), before = contents(source(copy));
+    rules.saveCatalog({ ...item, id: stored, cover: { source: "file", image: chosen } });
+    assert.deepEqual(contents(source(copy)), before);
+    rules.saveCatalog({ ...item, id: stored, cover: null });
+    assert.deepEqual(contents(source(copy)), before);
+  } finally { close(); }
+});
+
 test("an oversized or non-JPEG cover is refused and saves nothing", () => {
   const { path, library: rules, close, bookId } = library();
   try {

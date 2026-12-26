@@ -155,6 +155,11 @@ export class Records {
     this.db.prepare("INSERT OR REPLACE INTO item_covers VALUES (?, ?, ?, ?, ?)").run(catalogItemId, cover.source, isbn, image, now());
   }
 
+  /** Gives a medium a cover of its own like that of another: of the German National Library that is the reference alone. */
+  copyCover(fromId: string, toId: string): void {
+    this.db.prepare("INSERT INTO item_covers SELECT ?, source, isbn, image, ? FROM item_covers WHERE catalog_item_id=?").run(toId, now(), fromId);
+  }
+
   patron(id: string): PatronRecord | null { return this.get<PatronRecord>("parity_patrons", id); }
   patrons(): PatronRecord[] { return this.db.prepare("SELECT * FROM parity_patrons ORDER BY created_at DESC, id").all() as unknown as PatronRecord[]; }
   addPatron(input: Pick<PatronRecord, "first_name" | "last_name"> & Partial<PatronRecord>): void {
