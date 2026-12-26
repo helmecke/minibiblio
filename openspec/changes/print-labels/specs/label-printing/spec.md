@@ -7,12 +7,16 @@ Let staff label copies from the library's own records, as spine labels and as ba
 ## ADDED Requirements
 
 ### Requirement: Staff can make labels for copies
-The desktop application SHALL let staff make a PDF of labels, in one kind per PDF, for the copies selected in the list of all media or for the copy open from the catalog, and SHALL open it in the computer's PDF viewer. Labels SHALL follow the order of the inventory numbers. Making labels SHALL change no record and keep the selection. Browser mode SHALL NOT offer labels.
+The desktop application SHALL let staff make a PDF of labels, in one kind per PDF, for the copies selected in the list of all media or for the copy open from the catalog, and SHALL open it in the computer's PDF viewer. Labels SHALL follow the order of the inventory numbers: numbers of the form number/year first, by year then number, all others after them in natural text order. Making labels SHALL change no record and keep the selection. Browser mode SHALL NOT offer labels.
 
 #### Scenario: Label a selection
 - **WHEN** a staff member selects three copies, chooses labels and opens the PDF
 - **THEN** a PDF with the three labels in inventory number order opens
 - **AND** the three copies stay selected
+
+#### Scenario: Numbers of two years
+- **WHEN** labels are made for "2/2026", "10/2025" and "1/2026"
+- **THEN** they follow as "10/2025", "1/2026", "2/2026"
 
 #### Scenario: Label one copy from its page
 - **WHEN** a staff member opens a copy in the catalog and chooses labels
@@ -43,7 +47,7 @@ A spine label SHALL show the call number and nothing else, one part per line whe
 - **THEN** "Kri" and "Lin" stand on two lines
 
 #### Scenario: Very long call number
-- **WHEN** a spine label is made for a call number of 50 characters on the smallest sheet
+- **WHEN** a spine label is made for a call number of 50 wide characters, such as CJK characters, on the smallest sheet
 - **THEN** every character is on the label
 
 #### Scenario: Copy without a call number
@@ -68,9 +72,13 @@ A barcode label SHALL show a Code 128 barcode of the inventory number, the inven
 - **THEN** it is shown on one line, ending in an ellipsis
 
 #### Scenario: Number too long for the sheet
-- **GIVEN** a selected copy whose number does not fit the chosen sheet
+- **GIVEN** a selected copy whose number does not fit the chosen sheet but fits another one
 - **WHEN** a staff member chooses barcode labels
 - **THEN** the dialog names it and says to choose a wider label
+
+#### Scenario: Number too long for every sheet
+- **WHEN** a staff member chooses barcode labels for a copy whose number has 19 characters
+- **THEN** the dialog names it and says that it fits none of the sheets
 
 ### Requirement: Labels fit a chosen label sheet
 The application SHALL offer these A4 sheets, named with maker's number and label size: HERMA 4270 (38.1 × 21.2 mm, 65), HERMA 4272 (48.3 × 25.4 mm, 44), HERMA 4677 (63.5 × 38.1 mm, 21) and HERMA 4464 (70 × 37 mm, 24). Each label SHALL be placed where the maker's die template puts it. No label content SHALL cross into a neighbouring label.
@@ -111,14 +119,14 @@ The application SHALL remember on this computer the last used kind of label and,
 - **THEN** barcode labels on HERMA 4272 are preselected
 
 ### Requirement: A scanned barcode finds the copy
-The barcode SHALL hold the inventory number without surrounding spaces. A scanner that types the barcode into the media search, set to the computer's keyboard layout, SHALL list that copy first.
+The barcode SHALL hold the inventory number exactly as stored, surrounding spaces included. A scanner set to the computer's keyboard layout that types it into the empty media search SHALL list that copy first, if the view and filters show it.
 
 #### Scenario: Scan a number with a slash
 - **GIVEN** a scanner set to the computer's keyboard layout
-- **WHEN** it reads the label of "1/2026" into the empty search while "11/2026" also exists
+- **WHEN** it reads the label of "1/2026" while "11/2026" also exists
 - **THEN** the copy "1/2026" is listed first
 
-#### Scenario: Number padded with spaces
-- **GIVEN** a copy whose inventory number begins with spaces
-- **WHEN** its label is scanned into the search
-- **THEN** that copy is listed first
+#### Scenario: Numbers differing only in spaces or case
+- **GIVEN** the copies "A1", "a1" and " A1"
+- **WHEN** the label of " A1" is scanned
+- **THEN** the copy " A1" is listed first

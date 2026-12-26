@@ -1,19 +1,19 @@
 # Tasks
 
-`add-shelving-details` is merged into this branch, and the call number field names are taken from its code.
+`speed-up-cataloguing` and `add-shelving-details` are merged into this branch; labels order with `compareInventoryNumbers` of `src/cataloguing.ts`, and the call number field names are taken from the code.
 
 Every task ends with `npm run build` and `npm test` passing and is committed on its own. UI scripts need a current build, use disposable profiles with fictional data, and replace `shell.openPath` as `tests/acquisitions-ui.mjs` does.
 
 ## 1. Label rules
 
 - [ ] 1.1 Add `electron/code128.ts` and a new headless script `tests/label-rules.mjs`, run by `npm test`; verify that there are 107 distinct patterns, each of 11 modules (stop: 13) with an even number of bar modules, that known symbol and checksum values from the Code 128 standard match, that decoding the widths of "123/2026" and of all printable ASCII returns the input, and that other characters are refused.
-- [ ] 1.2 Add `src/labels.ts` with the four presets, `planLabels`, module widths, start positions and spine lines; verify in `tests/label-rules.mjs` the measurements of the design table (each sheet fits A4), numeric inventory order, the skip reasons, the character limits 8, 11, 17 and 18, spine lines for "Kri Lin", for one long word and for 50 one-letter parts (no character lost, within the area), and page and position counts for 65, 66 and a start of 7.
-- [ ] 1.3 Compare the trimmed inventory number in `src/media-search.ts`; verify in `tests/media-search.mjs` that a space-padded "1/2026" ranks before "11/2026".
+- [ ] 1.2 Add `src/labels.ts` with the four presets, `planLabels`, module widths, start positions and spine lines; verify in `tests/label-rules.mjs` the measurements of the design table (each sheet fits A4), number/year order across two years, the skip reasons, the character limits 8, 11, 17 and 18, spine lines for "Kri Lin", for 50 characters as one word, as 25 one-letter parts and as wide characters (no character lost, within the area), the two "too long" reasons for 12 and 19 characters, and page and position counts for 65, 66 and a start of 7.
+- [ ] 1.3 Add `src/inventory-match.ts` and use it in `src/media-search.ts`; verify in `tests/media-search.mjs` collisions in case and in padding, exact before folded, several folded matches in list order, a filtered-out exact copy, and an inventory number before an ISBN match.
 
 ## 2. PDF and bridge
 
-- [ ] 2.1 Add `electron/label-html.ts`, the margin option of `printPdf`, the base name of `writeForOpening`, the label handler in `electron/main.ts` with its checks, and `preload.ts` and `src/api.ts`; verify in a new `tests/labels-ui.mjs` over the bridge that each of the four sheets yields A4 pages with no extra blank page, that the text positions read with `pdfjs-dist` lie inside the expected label rectangles for first, last and a later start position, that titles with `<` and `&` appear literally, that a loaned copy is included, and that malformed arguments, unknown or retired copies and a plan without labels are refused with a code and open nothing.
-- [ ] 2.2 Render one page of each kind and sheet to PNG in `tests/labels-ui.mjs`, with outlines; verify by looking at every image that nothing crosses a label edge, that the long title ends in an ellipsis, and that the bars are sharp.
+- [ ] 2.1 Add `electron/label-html.ts`, the margin option of `printPdf`, the base name of `writeForOpening`, the serialised `printPdf`, the `labels:open` handler in `electron/main.ts` with its checks, and `preload.ts` and `src/api.ts`; verify in a new `tests/labels-ui.mjs` over the bridge that each of the four sheets yields A4 pages with no extra blank page, that the text positions read with `pdfjs-dist` lie inside the expected label rectangles for first, last and a later start position, that titles with `<` and `&` appear literally, that a loaned copy is included, that 501 copies are accepted, that a label request and a yearly summary export started together each produce their own document, and that malformed arguments (also empty or duplicate id lists), unknown or retired copies and a plan without labels are refused with a code and open nothing.
+- [ ] 2.2 Render one page of each kind and sheet to PNG in `tests/labels-ui.mjs`, with outlines; verify by looking at every image that nothing crosses a label edge (also for call numbers of wide characters and of emoji), that the long title ends in an ellipsis, and that the bars are sharp.
 
 ## 3. Screens
 

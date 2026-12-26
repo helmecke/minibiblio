@@ -9,22 +9,23 @@ See `proposal.md` for motivation and dependency. Current state:
 - `src/main.tsx` holds the selection. `canRetire` (not retired, no open loan, status not `borrowed`) disables the checkbox, prunes the selection when `books` changes, filters `chosen`, and disables Retire on the item page. The selection bar exists for the view of all media when `window.library` is present. Edit, Retire and Delete on the item page are offered only when `screen === "catalog"`.
 - `electron/acquisitions.ts` `retire` already refuses a copy on loan (`ERR_RETIRE_ON_LOAN`) and retires all or nothing.
 - Inventory numbers are free text of up to 20 characters (`electron/records.ts`). The default format is `{number}/{year}`; a format such as `{number:5d}` pads with spaces (`src/domain.ts`).
-- `src/media-search.ts` trims the query and ranks an exact inventory number first, comparing the stored number untrimmed.
+- `src/media-search.ts` trims and lowercases the query, and puts inventory number and ISBN matches in one first tier, ignoring case. Inventory numbers are unique only byte for byte (`catalog_id TEXT NOT NULL UNIQUE`, `electron/migrations.ts`), so "A1", "a1" and " A1" can all exist.
+- `printPdf` hands its page to the hidden window through one variable, `summaryPage`, across `await`s.
 - `add-shelving-details` adds an optional call number of at most 50 characters to copies; its field names are taken from its code when applying.
 
 ## Goals / Non-Goals
 
 **Goals:** labels that line up and scan, from the existing PDF path, with one shared rule for which copy gets a label.
 
-**Non-Goals:** custom sheet measurements, printer offset calibration, several copies of one label, both kinds in one PDF, a print preview in the application.
+**Non-Goals:** sheets of other makers until a library asks and their measurements are verified, custom sheet measurements, printer offset calibration, several copies of one label, both kinds in one PDF, a print preview in the application.
 
 ## Decisions
 
 ### One pure label module for dialog and main process
 
-`src/labels.ts` holds the sheet presets, the module arithmetic, the spine line breaking, and `planLabels(copies, kind, sheet)`, which returns the printable labels in inventory number order (numeric `localeCompare`, as `listCatalog` sorts) and the skipped copies with a reason. The dialog uses it for counts and named copies; the main process runs it again on the stored records. So the page cannot differ from what the dialog said, and the rules are testable without Electron.
+`src/labels.ts` holds the sheet presets, the module arithmetic, the spine line breaking, and `planLabels(copies, kind, sheet)`, which returns the printable labels in inventory number order (`compareInventoryNumbers` from `src/cataloguing.ts`, added by `speed-up-cataloguing`: number/year by year then number, ahead of all other numbers in natural text order) and the skipped copies with a reason. The dialog uses it for counts and named copies; the main process runs it again on the stored records. So the page cannot differ from what the dialog said, and the rules are testable without Electron.
 
-The bridge takes `{ itemIds, kind, sheet, start, outlines }`; all label text comes from the database. The handler refuses an unknown or retired copy (`ERR_NOT_FOUND`, `ERR_RETIRED`), an unknown kind or sheet, a start outside the sheet, and a plan without labels (`ERR_INPUT`). It does not apply the `MAX_COPIES` cap of the `list` helper: making labels changes nothing, and a whole library may need them once `edit-several-media` adds selecting all shown.
+The IPC operation `labels:open` takes `{ itemIds, kind, sheet, start, outlines }`; all label text comes from the database. `itemIds` must be a non-empty array of distinct ids, each checked like other ids. The handler refuses an unknown or retired copy (`ERR_NOT_FOUND`, `ERR_RETIRED`), an unknown kind or sheet, a start outside the sheet, and a plan without labels (`ERR_INPUT`). It does not apply the `MAX_COPIES` cap of the `list` helper: selecting, editing and labels have no limit, only retiring does.
 
 ### The PDF is opened, not saved through a dialog
 
@@ -33,6 +34,8 @@ The goal is paper. `writeForOpening` and `shell.openPath` put the PDF into the v
 ### Page layout
 
 `electron/label-html.ts` builds one 210 × 297 mm block per page and places each label absolutely in millimetres, with `overflow: hidden`, `@page { size: A4; margin: 0 }`, and the `escape` of `summary-html.ts`. `printPdf` gets an option to pass zero margins to `printToPDF`; the summary keeps its call. Fonts are those of Windows: Consolas Bold for call numbers, Segoe UI for the barcode label.
+
+`printPdf` runs one job at a time: each call is chained onto the previous one, whether that succeeded or not. So labels and the yearly summary cannot serve each other's page. Alternative: a page per job under its own address. Rejected: more code for two buttons that one person presses.
 
 ### Sheet presets
 
@@ -49,21 +52,25 @@ Taken from the die templates (Stanzvorlagen) HERMA publishes at `https://www.her
 
 ### Spine lines
 
-The call number is split at whitespace, one part per line, centred, in Consolas, whose fixed advance (0.55 em) lets the size be computed without measuring in a browser: the largest size from 14 pt down to 7 pt at which all lines fit the inset area. If they do not fit at 7 pt, parts are joined onto lines greedily, and a part longer than a line is broken. On 4270 a line holds at least 24 characters at 7 pt and the label at least 5 lines, so 50 characters always fit. Without a call number there is no spine label: the application makes no classification up (as `add-shelving-details` states), and a blank or substitute label would waste sheet space.
+The call number is split at whitespace, one part per line, centred, in Consolas, whose fixed advance (0.55 em) lets the size be computed without measuring in a browser. Characters outside Latin, Greek, Cyrillic and common punctuation come from a fallback font and are counted as 1.4 em. The size is the largest from 14 pt down to 7 pt at which all lines fit the inset area. If they do not fit at 7 pt, parts are joined onto lines greedily, and a part longer than a line is broken; if that still does not fit, lines are filled character by character. On 4270 a line holds at least 24 Consolas or 9 fallback characters at 7 pt and the label at least 6 lines, so 50 characters always fit. Without a call number there is no spine label: the application makes no classification up (as `add-shelving-details` states), and a blank or substitute label would waste sheet space.
 
 ### Code 128 in the application
 
 `electron/code128.ts` encodes code set B (printable ASCII 32–126): start, one symbol per character, checksum, stop, returned as bar widths and drawn as SVG rectangles. It is a table of 107 patterns and a few lines, so no runtime dependency. Code set C would halve long digit runs, but default numbers are short; it can be added without a visible change. An inventory number with other characters (an umlaut from a custom format) is skipped and named.
 
-A symbol of n characters is 11n + 35 modules, plus quiet zones of 10 modules each side: 11n + 55. The module width is (label width − 2 × bar inset) / (11n + 55), at most 0.5 mm; below 0.25 mm the copy does not fit. The quiet zones keep the bars clear of the edge, so the bar inset is only 1 mm, and 3 mm on 4464, whose outer labels reach the paper edge. The limits are 8 characters on 4270, 11 on 4272, 17 on 4677, and 18 on 4464. Title (one line, `text-overflow: ellipsis`) stands above, the number below, both within the inset; the bars take the remaining height, at most 15 mm.
+A symbol of n characters is 11n + 35 modules, plus quiet zones of 10 modules each side: 11n + 55. The module width is (label width − 2 × bar inset) / (11n + 55), at most 0.5 mm; below 0.25 mm the copy does not fit. The quiet zones keep the bars clear of the edge, so the bar inset is only 1 mm, and 3 mm on 4464, whose outer labels reach the paper edge. The limits are 8 characters on 4270, 11 on 4272, 17 on 4677, and 18 on 4464. The dialog says to choose a wider label only if one of the sheets fits the number; 19 and 20 characters fit none. Title (one line, `text-overflow: ellipsis`) stands above, the number below, both within the inset; the bars take the remaining height, at most 15 mm.
 
 ### Scanning and the "/"
 
 A scanner in keyboard mode sends key positions, by default those of a US keyboard. On a German Windows layout the US "/" arrives as "-", so "123/2026" becomes "123-2026" and finds nothing. The barcode keeps the exact inventory number, and the scanner is set to the German keyboard layout with the configuration barcode in its manual; `DESKTOP.md` says so, with the check: scan a label into a text editor and compare it with the printed number. The check with real hardware is manual.
 
-Alternatives: encode a layout-proof substitute instead of "/" (no longer the inventory number, and "-" and "y" move too); let the search treat "-" as "/" (covers only this one character, and blurs exact matching). See Open Questions.
+Alternatives: encode a layout-proof substitute instead of "/" (no longer the inventory number, and "-" and "y" move too); let the search treat "-" as "/" (covers only this one character, and blurs exact matching). No Enter handling is added: Ctrl+F selects the search text, and the next scan replaces it.
 
-The barcode holds the trimmed number, and `searchMedia` trims the stored number for its exact comparison, so space-padded formats still rank first. No Enter handling is added: Ctrl+F selects the search text, and the next scan replaces it.
+### Finding a copy by its inventory number
+
+A new pure module `src/inventory-match.ts`, usable by renderer and main process, returns for an entry: the copy whose stored number equals it exactly; otherwise all copies whose number matches after trimming both and ignoring case. One result identifies a copy; several are ambiguous and none is chosen. `searchMedia` passes the untrimmed query and ranks these first, then ISBN matches, then the rest. It judges among the media it is given, so a filtered-out copy does not count. `stocktaking` reuses the module.
+
+The barcode therefore holds the stored number verbatim. Trimming it would drop the only difference between "A1" and " A1", also for a number added after the label was printed. The text under the bars is trimmed. The price: space padding (`{number:5d}`) counts towards the width limit.
 
 ### Selection and retiring
 
@@ -91,6 +98,7 @@ The barcode holds the trimmed number, and `searchMedia` trims the stored number 
 | Print hint | Mit 100 % drucken („Tatsächliche Größe“), nicht an die Seite anpassen. Zuerst auf Normalpapier testen und gegen den Bogen halten. | Print at 100 % (“actual size”), not fitted to the page. Test on plain paper first and hold it against the sheet. |
 | Skipped | Ohne Signatur, kein Rückenschild: | No call number, no spine label: |
 | Skipped | Nummer zu lang für diesen Bogen, breiteres Etikett wählen: | Number too long for this sheet, choose a wider label: |
+| Skipped | Nummer zu lang für alle angebotenen Bögen: | Number too long for every sheet: |
 | Skipped | Nummer nicht als Barcode darstellbar: | Number cannot be shown as a barcode: |
 | Confirm | PDF öffnen | Open PDF |
 | Failure | Das PDF konnte nicht geöffnet werden. | The PDF could not be opened. |
@@ -105,9 +113,3 @@ Singular forms follow the existing `…One` / `…Many` keys.
 - [Barcodes at 0.25 mm on small labels read poorly on weak printers] → Barcode labels default to 4677; hardware check by hand.
 - [A wrong bar pattern in the table] → Tests check all 107 patterns against the structure of the standard; a scan by hand confirms print and reader.
 - [The temporary PDF is removed when the application closes] → The viewer can save a copy; labels are made again in seconds.
-
-## Open Questions
-
-- Should the search accept "-" for "/" for scanners that cannot be configured? Proposed: no, until a library has such a scanner.
-- Should Avery Zweckform sheets be added (for example L7651)? Only HERMA's margins were verified against a maker's drawing; a further preset is one table row.
-- Should Enter in the search select its text, so that scans can follow each other without Ctrl+F? Left to `stocktaking`, which handles series of scans.
