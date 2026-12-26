@@ -429,7 +429,130 @@ try {
   assert.ok(refused.every(outcome => outcome.includes("ERR_INPUT")), refused.join(" | "));
   assert.equal(await record("Fiktion abgelehnt"), undefined);
 
-  console.log("Cataloguing UI passed: preset language, ISBN notice, suggestions, another copy.");
+  // From the notice. Imported copies bring their own numbers, so that the one last added that is not retired is
+  // neither the first nor the last of the notice.
+  const several = "9783150000014", onlyRetired = "9783000002007";
+  await page.evaluate(async ({ several, onlyRetired }) => {
+    const rows = [["Fiktion zuerst", "20/19", several], ["Fiktion danach", "1/19", several], ["Fiktion zuletzt", "7/19", several], ["Fiktion zuletzt ausgesondert", "30/19", several], ["Fiktion weg früher", "9/18", onlyRetired], ["Fiktion weg später", "2/18", onlyRetired]];
+    await window.library.parity.importCsv(new TextEncoder().encode(`title,catalog_id,isbn\n${rows.map(row => row.join(",")).join("\n")}\n`), { duplicate_handling: "skip", default_language: "German" });
+  }, { several, onlyRetired });
+  const id = async title => (await record(title)).id;
+  await page.evaluate(({ ids, today }) => window.library.acquisitions.retire({ itemIds: ids, date: today, reason: "worn_out", note: "" }),
+    { ids: [await id("Fiktion zuletzt ausgesondert"), await id("Fiktion weg früher"), await id("Fiktion weg später")], today });
+  // A later change to an earlier copy does not make it the last added one.
+  await page.evaluate(async id => {
+    const item = (await window.library.parity.listCatalog()).find(entry => entry.id === id);
+    const { cover, ...rest } = item;
+    await window.library.parity.saveCatalog({ ...rest, location: "Regal 1" });
+  }, await id("Fiktion zuerst"));
+  const questionsAsked = [];
+  let accept = false;
+  page.on("dialog", dialog => { questionsAsked.push(dialog.message()); void (accept ? dialog.accept() : dialog.dismiss()); });
+  const fromNotice = number => known.getByRole("button", { name: `Weiteres Exemplar von ${number}`, exact: true });
+  const titleFocused = () => field("Titel").evaluate(input => input === document.activeElement);
+
+  // With only the ISBN entered, the form is filled at once.
+  await add();
+  await field("ISBN").fill("978-3-15-000001-4");
+  await known.locator("li").nth(3).waitFor();
+  assert.deepEqual((await lines()).map(line => line[0]), ["1/19", "7/19", "20/19", "30/19"]);
+  await fromNotice("7/19").press("Enter");
+  await heading.getByText("Weiteres Exemplar von 7/19").waitFor();
+  assert.deepEqual([questionsAsked.length, await value("Titel"), await value("ISBN")], [0, "Fiktion zuletzt", several]);
+  assert.equal(await titleFocused(), true);
+  // The form of another copy names them without the button.
+  await known.locator("li").nth(3).waitFor();
+  assert.equal(await known.getByRole("button").count(), 0);
+  const fromList = await saveCopy();
+  assert.equal(fromList.title, "Fiktion zuletzt");
+  assert.ok((await page.locator(".detail-head .eyebrow").textContent()).includes(fromList.catalog_id));
+  // Only retired ones: the one last added.
+  await add();
+  await field("ISBN").fill(onlyRetired);
+  await fromNotice("2/18").click();
+  await heading.getByText("Weiteres Exemplar von 2/18").waitFor();
+  assert.equal(await value("Titel"), "Fiktion weg später");
+  await button("Abbrechen");
+  await add();
+  await button("English");
+  await field("ISBN").fill(onlyRetired);
+  await known.getByRole("button", { name: "Add another copy of 2/18", exact: true }).waitFor();
+  await button("Deutsch");
+  await button("Abbrechen");
+
+  // Any other input would be replaced, so it is asked for; declining keeps the form, accepting replaces it.
+  // The copy just saved is the last added one now.
+  const latest = fromList.catalog_id;
+  const changes = [
+    ["a typed location", () => field("Standort").fill("Fiktives Fach")],
+    ["a chosen status", () => status.selectOption("damaged")],
+    ["a chosen type", () => type.selectOption("dvd")],
+    ["a changed language", () => field("Sprache").fill("French")],
+    ["a chosen cover", async () => {
+      await page.getByLabel("Bilddatei als Cover").setInputFiles({ name: "fiktion.jpg", mimeType: "image/jpeg", buffer: own });
+      await page.getByRole("button", { name: "Cover entfernen" }).waitFor();
+    }]
+  ];
+  for (const [name, change] of changes) {
+    await add();
+    await field("ISBN").fill(several);
+    await change();
+    const draft = async () => [await Promise.all(fields.map(value)), await type.inputValue(), await status.inputValue(), await page.locator(".cover-previews > div").count()];
+    const before = await draft();
+    questionsAsked.length = 0;
+    accept = false;
+    await fromNotice(latest).click();
+    assert.deepEqual(questionsAsked, [`Die bisherigen Eingaben durch die Angaben von Exemplar ${latest} ersetzen?`], name);
+    assert.deepEqual([await draft(), await heading.textContent()], [before, "Hinzufügen"], `${name}: declining keeps the form`);
+    accept = true;
+    await fromNotice(latest).click();
+    await heading.getByText(`Weiteres Exemplar von ${latest}`).waitFor();
+    assert.equal(await value("Titel"), "Fiktion zuletzt", name);
+    assert.deepEqual([await value("Standort"), await value("Sprache"), await type.inputValue(), await status.inputValue(), await page.locator(".cover-previews > div").count()], ["", "German", "book", "available", 0], name);
+    assert.equal(await titleFocused(), true);
+    await button("Abbrechen");
+  }
+
+  // A file still being read is not in the form yet, but would be lost. It is decoded when the test lets it.
+  await page.evaluate(() => {
+    const decode = window.createImageBitmap.bind(window);
+    window.held = [];
+    window.createImageBitmap = async (file, options) => {
+      if (file.name?.startsWith("held")) await new Promise(resolve => window.held.push(resolve));
+      return decode(file, options);
+    };
+  });
+  await add();
+  await field("ISBN").fill(several);
+  await page.getByLabel("Bilddatei als Cover").setInputFiles({ name: "held.jpg", mimeType: "image/jpeg", buffer: own });
+  await page.waitForFunction(() => window.held.length === 1);
+  questionsAsked.length = 0;
+  accept = false;
+  await fromNotice(latest).click();
+  assert.equal(questionsAsked.length, 1, "asked while the file is read");
+  assert.deepEqual([await value("ISBN"), await heading.textContent(), await page.locator(".cover-previews > div").count()], [several, "Hinzufügen", 0]);
+  await page.evaluate(() => window.held.shift()());
+  await page.locator(".cover-previews").scrollIntoViewIfNeeded();
+  assert.deepEqual(await picture(".cover-previews"), [120, 180], "the chosen picture follows");
+  assert.equal(await value("ISBN"), several);
+  await button("Abbrechen");
+
+  // A lookup still running is dropped with the form it was started in.
+  await add();
+  await field("ISBN").fill(english);
+  await button("Angaben suchen");
+  await page.locator(".lookup-status p").getByText("Suche läuft…").waitFor();
+  questionsAsked.length = 0;
+  await known.getByRole("button").click();
+  await heading.getByText("Weiteres Exemplar von").waitFor();
+  const filled = await Promise.all(fields.map(value));
+  assert.deepEqual(filled.slice(1), keys.slice(1).map(key => details[key]), "the details of the existing record");
+  await page.waitForTimeout(2500);
+  assert.deepEqual(await Promise.all(fields.map(value)), filled);
+  assert.deepEqual([await offers.count(), await page.locator(".lookup-status p").count(), questionsAsked.length], [0, 0, 0]);
+  await button("Abbrechen");
+
+  console.log("Cataloguing UI passed: preset language, ISBN notice, suggestions, another copy, from the notice.");
 } finally {
   await app.close();
 }

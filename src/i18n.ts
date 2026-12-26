@@ -422,6 +422,8 @@ const messages = {
   isbnKnown: ["Diese ISBN ist schon im Katalog:", "This ISBN is already in the catalog:"],
   addAnotherCopy: ["Weiteres Exemplar", "Add another copy"],
   anotherCopyOf: ["Weiteres Exemplar von {number}", "Another copy of {number}"],
+  addAnotherCopyOf: ["Weiteres Exemplar von {number}", "Add another copy of {number}"],
+  replaceWithCopy: ["Die bisherigen Eingaben durch die Angaben von Exemplar {number} ersetzen?", "Replace what you entered with the details of copy {number}?"],
   offered: ["Gefunden: {value}", "Found: {value}"],
   take: ["Übernehmen", "Use"],
   takeField: ["{field} übernehmen: {value}", "Use {field}: {value}"],

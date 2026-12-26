@@ -103,9 +103,10 @@ type IsbnProps = {
   lookup: Lookup;
   /** The media of the library, where a new one is described: copies with this ISBN are named. */
   books?: Book[];
+  onCopy?: (source: Book) => void;
 };
 /** The ISBN with the button that looks it up, what came of it, and the copies the library already has. */
-export function IsbnField({ language, value, onChange, lookup, books }: IsbnProps) {
+export function IsbnField({ language, value, onChange, lookup, books, onCopy }: IsbnProps) {
   return <div className="isbn-field">
     <div className="isbn-row">
       <label>ISBN<input value={value} onChange={event => onChange(event.target.value)}/></label>
@@ -113,7 +114,7 @@ export function IsbnField({ language, value, onChange, lookup, books }: IsbnProp
       <button type="button" aria-disabled={lookup.busy} onClick={() => { if (!lookup.busy) void lookup.find(); }}>{translate(language, "lookupButton")}</button>
     </div>
     <div className="lookup-status" role="status">{lookup.messages.map(key => <p key={key}>{translate(language, key)}</p>)}</div>
-    {books && <KnownIsbn language={language} books={books} isbn={value}/>}
+    {books && <KnownIsbn language={language} books={books} isbn={value} onCopy={onCopy}/>}
   </div>;
 }
 

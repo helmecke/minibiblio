@@ -27,12 +27,14 @@ type Props = {
   retired: boolean;
   onClose: () => void;
   onChanged: () => void;
+  /** Opens the form of another copy of this record in place of this one. */
+  onCopy: (id: string) => void;
   /** Another copy was saved; its page shows the new inventory number. */
   onCopied: (id: string) => Promise<void>;
 };
 
 /** Adds a catalog item (`itemId` "new") or edits an existing one. */
-export default function CatalogEditor({ api, language, books, itemId, copyOf, retired, onClose, onChanged, onCopied }: Props) {
+export default function CatalogEditor({ api, language, books, itemId, copyOf, retired, onClose, onChanged, onCopy, onCopied }: Props) {
   const t = (key: MessageKey) => translate(language, key);
   const status = useScreenStatus(language);
   const blank = itemId === "new" && !copyOf;
@@ -95,6 +97,12 @@ export default function CatalogEditor({ api, language, books, itemId, copyOf, re
       return saved ? { ...rest, cover: null } : rest;
     });
   }
+  /** Asks first if filling the form from a record would drop more than the ISBN. A file being read is not in the draft yet. */
+  function copyFromNotice(source: Book) {
+    const besidesIsbn = (draft: CatalogInput | null) => JSON.stringify(draft && { ...draft, isbn: "" });
+    if ((reading || besidesIsbn(edit) !== besidesIsbn(loaded)) && !window.confirm(translate(language, "replaceWithCopy", { number: source.catalogId ?? "" }))) return;
+    onCopy(source.id);
+  }
   async function chooseCover(input: HTMLInputElement) {
     const file = input.files?.[0];
     // Choosing the same file again counts too.
@@ -117,7 +125,7 @@ export default function CatalogEditor({ api, language, books, itemId, copyOf, re
       }); }}>
         <h2>{copyOf ? translate(language, "anotherCopyOf", { number: sourceNumber }) : t(edit.id ? "edit" : "add")}</h2>
         <div className="parity-grid">
-          {textFields.map(key => key === "isbn" ? <IsbnField key={key} language={language} value={edit.isbn} onChange={isbn => change({ isbn })} lookup={lookup} books={itemId === "new" ? books : undefined}/> : <div key={key}>
+          {textFields.map(key => key === "isbn" ? <IsbnField key={key} language={language} value={edit.isbn} onChange={isbn => change({ isbn })} lookup={lookup} books={itemId === "new" ? books : undefined} onCopy={blank ? copyFromNotice : undefined}/> : <div key={key}>
             <label>{t(key)}<input autoFocus={key === "title" && Boolean(copyOf)} required={key === "title"} type={key === "year" ? "number" : "text"} value={edit[key]} list={suggestions[key] && `${listId}${key}`} onChange={e => { if (key === "language") lookup.touchLanguage(); change({ [key]: e.target.value }); }}/></label>
             {suggestions[key] && <datalist id={`${listId}${key}`}>{suggestions[key].map(value => <option key={value} value={value}/>)}</datalist>}
             {offerable(key) && <Offer language={language} field={key} current={edit[key]} lookup={lookup}/>}
