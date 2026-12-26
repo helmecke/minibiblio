@@ -205,5 +205,20 @@ try {
     await page.getByLabel(/Ich habe die Vorschau geprüft/).check();
     await pages("25-migration-preview");
   }
+
+  // Last, because of the clock: four years ahead, so that today's media count as not borrowed for three.
+  const later = new Date();
+  later.setFullYear(later.getFullYear() + 4);
+  await page.clock.setFixedTime(later);
+  for (theme of ["light", "dark"]) {
+    if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+    for (const [language, catalog, filter, other] of [["de", "Katalog", "Nicht ausgeliehen seit", "English"], ["en", "Catalog", "Not borrowed for", "Deutsch"]]) {
+      await nav(catalog);
+      await page.getByRole("checkbox", { name: filter }).check();
+      await page.locator("tbody input[type=checkbox]").first().check();
+      await shot(`26-media-unused-${language}`);
+      await button(other);
+    }
+  }
   console.log(`${files.length} images in ${output}:\n${files.join("\n")}\nDisposable profile: ${directory}`);
 } finally { await app.close().catch(() => {}); }
