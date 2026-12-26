@@ -14,7 +14,7 @@
 
 ## Goals / Non-Goals
 
-**Goals:** one writer and one reader that share their column table and protection rule.
+**Goals:** one writer and one reader that share their column table, format marker and protection rule.
 
 **Non-Goals:** XLSX, a choice of columns or separators, streaming, atomic replacement of an existing export, changes to the preview table's columns. See proposal.md for scope.
 
@@ -33,7 +33,7 @@ Staff look for CSV there, and import and export of one format belong together. T
 | Success | CSV-Datei gespeichert. | CSV file saved. |
 | Too large | CSV-Datei gespeichert. Sie ist größer als 16 MB und kann nicht wieder importiert werden. | CSV file saved. It is larger than 16 MB and cannot be imported again. |
 | Export notice | Die Datei enthält nur Katalogdaten; Text in Katalogfeldern wird unverändert übernommen. Ein Import stellt Status, Aussonderung, Ausleihen und Cover nicht wieder her. | The file contains catalog data only; text in catalog fields is included as typed. An import does not restore status, retirement, loans or covers. |
-| Preview, update mode | Werden überschrieben (leere Zellen nicht): … | Will be overwritten (not by empty cells): … |
+| Preview, update mode | Kann überschrieben werden (leere oder ungültige Zellen ändern nichts): … | Can be overwritten (empty or invalid cells change nothing): … |
 | Preview | Zeilen ausgesonderter Exemplare: {count} | Rows of retired copies: {count} |
 | Checkbox, off by default | Ausgesonderte Exemplare als verfügbar importieren | Import retired copies as available |
 | Warnings | Jahr ist ungültig und wird nicht übernommen. / Medientyp ist unbekannt und wird nicht übernommen. / Altersangabe ist ungültig und wird nicht übernommen. | Year is invalid and is not imported. / Media type is unknown and is not imported. / Age is invalid and is not imported. |
@@ -65,7 +65,7 @@ Columns in this order, written in the application's language (like the yearly PD
 | Ausgesondert am | Retired on | retirement date | a filled cell marks a retired row |
 | Aussonderungsgrund | Retirement reason | retirement reason | ignored |
 
-The last two exist only when retired copies are included. Type, status and reason values come from `translate` in `src/i18n.ts`. The table is an allowlist: the writer takes the catalog record and, for retired copies, only `retired_on` and `reason` from `acq_retirements`, with no other join. The retirement note, `condition_notes`, the timestamps and the placeholder colour are left out.
+The last two exist only when retired copies are included. The format marker column follows them. Type, status and reason values come from `translate` in `src/i18n.ts`. The table is an allowlist: the writer takes the catalog record and, for retired copies, only `retired_on` and `reason` from `acq_retirements`, with no other join. The retirement note, `condition_notes`, the timestamps and the placeholder colour are left out.
 
 ### Format: BOM, semicolons, CRLF, every cell quoted
 
@@ -77,21 +77,23 @@ The writer puts one tab in front of a text value, inside the quotes, when the va
 
 Alternatives: an apostrophe is shown literally by Excel when it opens a CSV; `="…"` is a formula itself and unreadable for other programs.
 
-### The own export is recognised by its header line
+### A format marker column selects the exact reader
 
-A file is MiniBiblio's own when its first line, after the BOM, equals a header line the writer produces (German or English, with or without the retirement columns), character for character including the quotes. No marker column or checksum is needed: Excel quotes only where necessary, so a file saved again by it no longer matches. Header lines of released versions stay recognised if the columns ever change.
+The writer adds a last column with the header `MiniBiblio-CSV 1` and empty cells. A file whose header row holds exactly that cell is read by the rules of that format; the number is its version. The marker names the format. It does not prove who wrote the file or that nobody changed it, and the exact round trip is promised only for the unedited export. A column of its own disturbs Excel least: a line above the header would break the header row, sorting and filtering. A changed set of columns or protection rule gets a new version, and released versions stay readable.
 
-For an own file the reader does not trim, keeps "keine", and removes one leading tab exactly where the rest of the cell is a value the writer protects. A stored value that itself starts with a tab is either protected (two tabs) or not protectable (kept), so this is exactly reversible. All other files keep today's reading: trim, which also removes the tabs of a resaved export, and the "keine" rule. There, numbers that differ only in edge spaces still collide, as today.
+For this format the reader does not trim and keeps "keine", and removes one leading tab exactly where the rest of the cell is a value the writer protects. A stored value that itself starts with a tab is either protected (two tabs) or not protectable (kept), so this is exactly reversible. A blank title or inventory number is still an error, a blank language counts as not given, and a blank cell never overwrites on update; nonblank values keep their edge spaces. Year, age and media type are read ignoring edge spaces.
+
+All other files, including one with the same column names but no marker, keep today's reading: trim and the "keine" rule. There, numbers that differ only in edge spaces still collide, as today.
 
 ### Import: warnings, errors, update and retired rows
 
 An invalid year, media type or age gives a warning and no value; the row is imported, so files that already had such a column do not start failing. Too long text is an error ("Field is too long") with the limits of `electron/records.ts`, checked in the preview so that one row cannot roll back the whole import. New items take `book` and the default language where the file gives none. Update keeps the stored value with `??`, so year 0 and age 0 survive.
 
-The preview returns the recognised details; in update mode the screen lists them. Each row knows whether it has a retirement date. `importCsv` skips those unless `import_retired` is true (counted as skipped, existing copies untouched), and the screen shows their number before the import. One boolean with one default, so it is cheap to change.
+The preview returns the recognised columns; in update mode the screen lists their details as ones that can be overwritten. It does not work out which cells will change something. Each row knows whether it has a retirement date. `importCsv` skips those unless the optional boolean `import_retired` is true (counted as skipped), and the screen shows their number before the import. It defaults to false, so a caller that omits it still works. `CsvImportOptions` (`src/api.ts`), the option check of `parity:importCsv` (`electron/main.ts`, which rejects unknown options today) and `Library.importCsv` take it. Choosing another file resets the screen's checkbox. With it on, an existing retired copy matched in update mode gets the details and stays retired; status is never set.
 
 ### Saving
 
-`parity:exportCsv(includeRetired, language)` checks both arguments, shows the save dialog with `minibiblio-katalog-YYYY-MM-DD.csv` (`minibiblio-catalog-…` in English) and writes with `backups.writeOutside`; it resolves to cancelled, saved, or saved but too large. The 16 MiB limit moves to `src/domain.ts` so that import check and export message share it. Rows are ordered by inventory number as `listCatalog` does. Browser mode needs nothing: management screens already show "Verwaltung ist nur im Desktop verfügbar." (`src/main.tsx`).
+`parity:exportCsv(includeRetired, language)` checks both arguments, shows the save dialog with `minibiblio-katalog-YYYY-MM-DD.csv` (`minibiblio-catalog-…` in English) and writes with `backups.writeOutside`; it resolves to cancelled, saved, or saved but too large. The 16 MiB limit moves to `src/domain.ts` so that import check and export message share it. Rows are in ascending order of `compareInventoryNumbers` (`src/cataloguing.ts`, from `speed-up-cataloguing`). Browser mode needs nothing: management screens already show "Verwaltung ist nur im Desktop verfügbar." (`src/main.tsx`).
 
 ## Risks / Trade-offs
 
@@ -99,13 +101,9 @@ The preview returns the recognised details; in update mode the screen lists them
 - [Excel may drop the protection or reformat values on editing or saving] → No promise beyond opening the original export.
 - [A text starting with a month name, such as "Mai 2026", may still be read as a date] → Accepted; protecting every cell would put tabs into all data.
 - [Other programs see the leading tab] → Accepted for protected cells only.
-- [A third-party file with a year, location or similar column is now read] → The preview lists what update mode overwrites.
+- [A third-party file with a year, location or similar column is now read] → The preview lists what update mode can overwrite.
 - [`writeOutside` writes in place, so an interrupted export leaves a partial file] → Export again; the library is not touched.
 
 ## Migration Plan
 
 No library format change and nothing to migrate. Rolling back removes the export; files already written stay readable for the previous version's details.
-
-## Open Questions
-
-- The owner is being asked whether skipping retired rows by default is right.

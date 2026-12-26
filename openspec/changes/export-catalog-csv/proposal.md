@@ -7,8 +7,8 @@ A library can bring its catalog into MiniBiblio from CSV but cannot take it out 
 ## What Changes
 
 - Staff export the whole catalog as one CSV file to a path they choose, with or without retired copies. It opens in German Excel and holds catalog fields only. Staff are told when the file is too large to be imported again.
-- Formulas, and values German Excel would rewrite (inventory numbers, ISBNs, leading zeros), are protected. The import recognises MiniBiblio's own unchanged export, removes exactly that protection and takes every value as written, so inventory numbers come back exactly. Other files are read as before.
-- CSV import also reads year, language, location, description, media type, call number, recommended age, series and volume, and the headers "Inventory number", "Kategorie" and "Category". In update mode the preview lists the details that will be overwritten.
+- Formulas, and values German Excel would rewrite (inventory numbers, ISBNs, leading zeros), are protected. The file names its format and version in a last, empty column; the import then removes exactly that protection and takes every value as written, so an unedited export brings inventory numbers back exactly. Other files are read as before.
+- CSV import also reads year, language, location, description, media type, call number, recommended age, series and volume, and the headers "Inventory number", "Kategorie" and "Category". In update mode the preview lists the details that can be overwritten.
 - Status, loans and covers do not come back. Rows with a retirement date are skipped, with their number shown first; staff can choose to import them as available copies.
 - The sidebar entry "CSV-Import" / "CSV import" becomes "CSV-Dateien" / "CSV files" and holds both export and import.
 
@@ -24,7 +24,7 @@ A library can bring its catalog into MiniBiblio from CSV but cannot take it out 
 
 ## Dependency
 
-Lands after `add-shelving-details`, which adds the call number, recommended age, series and volume fields. It needs nothing else from earlier changes and nothing from later ones.
+Lands after `speed-up-cataloguing`, whose inventory number order the export uses, and after `add-shelving-details`, which adds the call number, recommended age, series and volume fields. It needs nothing from later changes.
 
 ## Impact
 
