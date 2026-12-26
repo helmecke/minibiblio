@@ -14,7 +14,7 @@ Use English for all development work, including code, identifiers, comments, doc
 
 - `electron/lookup.ts` alone names the external services, and the session made by `lookupFetch()` in `electron/main.ts` is the only way out; share that instance. It reaches only the permitted hosts.
 - A picture of the German National Library is display only: never write it to the library, a backup, a file or a save call. The library keeps its ISBN.
-- Automated tests never contact the real services. `MINIBIBLIO_TEST_LOOKUP=tests/fixtures/lookup` replaces the network in a test profile; without it, a test profile refuses every request. Fixture pictures are self-made, not real covers.
+- Automated tests never contact the real services. `MINIBIBLIO_TEST_LOOKUP=tests/fixtures/lookup` replaces the network in a test profile; without it, a test profile refuses every request. Only `scripts/desktop-isolated.mjs` sets the value `network`, which lets its profile reach the real services for testing by hand. Fixture pictures are self-made, not real covers.
 - The media list and item page show the cover or the spine (`src/Cover.tsx`); Lending, Loans and person lists keep the spine.
 - The catalog form and new copies share `src/screens/LookupField.tsx`.
 
@@ -22,7 +22,7 @@ Use English for all development work, including code, identifiers, comments, doc
 
 - Run `npm ci` at the root with Node.js 24+ (Windows CI uses 26). This is a Windows-first Electron development preview; the retired Next.js/FastAPI stack, PostgreSQL, and Docker are not desktop dependencies.
 - `src/main.tsx` uses `window.library` (`src/api.ts`) through the sandboxed `electron/preload.ts`; `electron/main.ts` handles IPC and owns `node:sqlite` via `electron/database.ts`. Electron loads the built renderer at `minibiblio://app/index.html`. Vite dev uses fictional in-memory circulation data that resets on reload; use Electron to verify IPC, management, migration, or persistence.
-- Use `npm run desktop:isolated` for hands-on testing. It builds and seeds a disposable `minibiblio-test-*` profile under the OS temp directory via `MINIBIBLIO_TEST_DIR`. Plain `npm run desktop` opens the normal `%APPDATA%\MiniBiblio\MiniBiblio.sqlite` profile, which starts empty and never automatically migrates the old Preview profile. Test only with fictional data and backups.
+- Use `npm run desktop:isolated` for hands-on testing. It builds and seeds a disposable `minibiblio-test-*` profile under the OS temp directory via `MINIBIBLIO_TEST_DIR`, and its ISBN lookup contacts the real services unless the caller has set `MINIBIBLIO_TEST_LOOKUP`. Plain `npm run desktop` opens the normal `%APPDATA%\MiniBiblio\MiniBiblio.sqlite` profile, which starts empty and never automatically migrates the old Preview profile. Test only with fictional data and backups.
 
 ## Verification
 

@@ -6,12 +6,15 @@ import type { Fetch } from "./lookup";
 /** What `index.json` holds per address. Without `file`, `status` alone is the answer. */
 export type Answer = { file?: string; status?: number; location?: string; delay?: number; fail?: boolean };
 
+/** The value of `MINIBIBLIO_TEST_LOOKUP` with which a test profile uses the network, for testing by hand. */
+const NETWORK = "network";
+
 /**
- * Where the lookup's requests go. Recorded answers replace the network only in a test profile, which without them
- * reaches nothing. A normal profile ignores the variable that names them.
+ * Where the lookup's requests go. A test profile reaches nothing unless the variable names a folder of recorded answers,
+ * which replace the network, or chooses the network. A normal profile ignores the variable.
  */
-export function lookupSource(testProfile: string | undefined, folder: string | undefined): { recordings: string | undefined; refuseAll: boolean } {
-  return { recordings: testProfile ? folder || undefined : undefined, refuseAll: Boolean(testProfile) && !folder };
+export function lookupSource(testProfile: string | undefined, choice: string | undefined): { recordings: string | undefined; refuseAll: boolean } {
+  return { recordings: testProfile && choice !== NETWORK ? choice || undefined : undefined, refuseAll: Boolean(testProfile) && !choice };
 }
 
 /** Serves the answers of `folder`. An address that is not listed gets 404. */

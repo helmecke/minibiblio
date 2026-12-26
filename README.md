@@ -26,6 +26,7 @@ legacy web servers, Python, PostgreSQL, or Docker.
 For an isolated Electron session with fictional seed data, run
 `npm run desktop:isolated`. It creates a new `minibiblio-test-*` directory under
 the system temporary directory and prints its path. It does not open the normal profile.
+An ISBN lookup there contacts the real catalog services.
 
 For browser-only UI work, run `npm run dev` from the repository root and open
 <http://127.0.0.1:5173/>. The browser uses synthetic in-memory data that resets on

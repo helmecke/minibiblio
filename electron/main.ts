@@ -96,7 +96,8 @@ function checkpointForTests(checkpoint: string): void {
 }
 /**
  * The only way out to the internet: a session held in memory, without cache or cookies, that reaches nothing but the
- * permitted services. A test profile never uses the network: recorded answers take its place, or all is refused.
+ * permitted services. In a test profile all is refused, unless `lookupSource` finds recorded answers, which take the
+ * network's place, or the choice of the network itself.
  */
 function lookupFetch(): Fetch {
   const network = session.fromPartition("lookup", { cache: false });

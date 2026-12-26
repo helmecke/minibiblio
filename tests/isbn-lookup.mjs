@@ -58,9 +58,10 @@ test("the preset language counts as empty until it is changed", () => {
 const { addresses, allowedAddress, createLookup } = await bundle("electron/lookup.ts");
 const { lookupSource, recordedAnswers } = await bundle("electron/recorded-lookup.ts");
 
-test("only a test profile takes recorded answers in place of the network", () => {
-  assert.deepEqual(lookupSource(undefined, "tests/fixtures/lookup"), { recordings: undefined, refuseAll: false }, "a normal profile ignores the variable");
-  assert.deepEqual(lookupSource(undefined, undefined), { recordings: undefined, refuseAll: false });
+test("a test profile uses the network only by choice, and only a test profile takes recorded answers", () => {
+  for (const ignored of [undefined, "", "network", "tests/fixtures/lookup"])
+    assert.deepEqual(lookupSource(undefined, ignored), { recordings: undefined, refuseAll: false }, "a normal profile ignores the variable");
+  assert.deepEqual(lookupSource("minibiblio-test-x", "network"), { recordings: undefined, refuseAll: false });
   assert.deepEqual(lookupSource("minibiblio-test-x", "answers"), { recordings: "answers", refuseAll: false });
   for (const none of [undefined, ""]) assert.deepEqual(lookupSource("minibiblio-test-x", none), { recordings: undefined, refuseAll: true });
 });

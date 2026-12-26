@@ -197,7 +197,9 @@ there, `MINIBIBLIO_TEST_LOOKUP` names a folder of recorded answers that takes th
 place of the network, such as `tests/fixtures/lookup`; its `index.json` maps each
 address to a file, a status, a redirect, a delay or a failure. A test profile
 without it refuses all outgoing requests. Each request that reaches the
-recorded answers is noted in `lookup-requests.log` in the test profile.
+recorded answers is noted in `lookup-requests.log` in the test profile. The
+value `network` is reserved: it lets a test profile reach the real services,
+through the same restricted session and host filter as a normal profile.
 
 ```powershell
 npm run test:isbn
@@ -215,9 +217,9 @@ network restrictions, the connections over a local server, the catalog form,
 the re-encoding of pictures, and the display and storage of covers. New copies
 on invoices and donations are covered by `npm run test:acquisitions-ui`.
 
-Checking against the real services is a manual step with a few public ISBNs, on
-a disposable Windows account or VM with its normal, still empty profile. A test
-profile, also the one of `npm run desktop:isolated`, never uses the network.
+Checking against the real services is a manual step with a few public ISBNs.
+`npm run desktop:isolated` does it in a disposable profile: it sets
+`MINIBIBLIO_TEST_LOOKUP=network` unless the variable is already set.
 
 ## Windows development
 
