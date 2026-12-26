@@ -23,7 +23,7 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 ## 4. Guidance and overall check
 
 - [x] 4.1 Describe the notice, another copy, suggestions, and the preset language in `DESKTOP.md`, and update affected statements in `PARITY_REVIEW.md`; verify each against the running application
-- [ ] 4.2 Add the notice and the form of another copy to `tests/screenshots-ui.mjs`; verify by eye in both themes at 1366 by 688 that nothing is clipped, and that `npm run test:theme` passes
+- [x] 4.2 Add the notice and the form of another copy to `tests/screenshots-ui.mjs`; verify by eye in both themes at 1366 by 688 that nothing is clipped, and that `npm run test:theme` passes
 - [ ] 4.3 Run `npm run build`, `npm test`, `npm run test:browser`, `npm run test:behavior`, `node tests/cataloguing-ui.mjs`, `node tests/isbn-lookup-ui.mjs`, `node tests/covers-ui.mjs`, `node tests/acquisitions-ui.mjs`, `node tests/staff-catalog.mjs`, `node tests/workspace-ui.mjs`, and `openspec validate speed-up-cataloguing --strict`; verify that all pass
 
 ## Workflow follow-up

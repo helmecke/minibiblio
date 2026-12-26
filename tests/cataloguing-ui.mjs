@@ -1,7 +1,7 @@
 import { _electron as electron } from "playwright";
-import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 
@@ -16,6 +16,9 @@ const english = "9780141439518";
 const index = JSON.parse(await readFile(join(recordings, "index.json"), "utf8"));
 for (const [address, answer] of Object.entries(index)) if (address.includes(english)) answer.delay = 1500;
 await writeFile(join(recordings, "index.json"), JSON.stringify(index));
+/** Images of every language, theme and width, for review by eye. */
+const output = resolve("evidence/cataloguing");
+await mkdir(output, { recursive: true });
 /** The one moment the renderer's clock shows, so that the test cannot straddle midnight. */
 const NOW = new Date();
 NOW.setHours(12, 0, 0, 0);
@@ -552,7 +555,75 @@ try {
   assert.deepEqual([await offers.count(), await page.locator(".lookup-status p").count(), questionsAsked.length], [0, 0, 0]);
   await button("Abbrechen");
 
-  console.log("Cataloguing UI passed: preset language, ISBN notice, suggestions, another copy, from the notice.");
+  // In both languages and themes and at narrower widths nothing is covered or cut off. The clicks are real ones,
+  // which fail on a covered button. The longest title is one without a space to break at.
+  const wordy = "9783000002021";
+  await create({ title: "Fiktivesdonaudampfschifffahrtsgesellschaftskapitänsmützenverzeichnisnachschlagewerk mit einem sehr langen Titel", isbn: wordy, genre: "Atlas", location: "Regal 1" });
+  const words = {
+    de: { catalog: "Katalog", acquisitions: "Erwerbung", invoices: "Rechnungen", newInvoice: "Neue Rechnung", newCopy: "Neues Exemplar", copy: "Exemplar 1", another: "Weiteres Exemplar", from: "Weiteres Exemplar von", cancel: "Abbrechen", view: "ansehen", sections: "Bereiche der Erwerbung" },
+    en: { catalog: "Catalog", acquisitions: "Acquisitions", invoices: "Invoices", newInvoice: "New invoice", newCopy: "New copy", copy: "Copy 1", another: "Add another copy", from: "Add another copy of", cancel: "Cancel", view: "view", sections: "Acquisition sections" }
+  };
+  /** Nothing is wider than its place, and the parts of the notice and the item actions are inside the window. */
+  const fits = async name => {
+    const outside = await page.evaluate(() => {
+      const main = document.getElementById("main"), bounds = main.getBoundingClientRect();
+      const parts = [...main.querySelectorAll(".known-isbn, .known-isbn *, .detail-actions button, .parity-form h2, .parity-actions button")];
+      return [
+        ...(main.scrollWidth > main.clientWidth ? [`main scrolls sideways by ${main.scrollWidth - main.clientWidth}`] : []),
+        ...parts.filter(part => { const box = part.getBoundingClientRect(); return box.width && (box.left < bounds.left - 1 || box.right > bounds.right + 1 || part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== "inline"); })
+          .map(part => `${part.tagName} ${part.textContent.slice(0, 40)}`)
+      ];
+    });
+    assert.deepEqual(outside, [], name);
+    await page.screenshot({ path: join(output, `${name}.png`), animations: "disabled" });
+  };
+  let images = 0;
+  for (const theme of ["light", "dark"]) {
+    if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+    for (const language of ["de", "en"]) {
+      const text = words[language];
+      if (await page.locator("html").getAttribute("lang") !== language) await page.locator("button.theme").nth(1).click();
+      for (const width of [1366, 1050, 900, 701]) {
+        const at = screen => `${screen}-${width}-${language}-${theme}`;
+        await page.setViewportSize({ width, height: 688 });
+
+        // The item page, with the most actions a medium can have: lent.
+        const number = (await entry(source)).catalog_id;
+        await nav(text.catalog);
+        await page.locator("tbody tr").filter({ has: page.getByRole("cell", { name: number, exact: true }) }).locator(".row-arrow").click();
+        await fits(at("item"));
+        await page.locator(".detail-actions").getByRole("button", { name: text.another, exact: true }).click();
+        await heading.getByText(number).waitFor();
+        await known.locator("li").first().waitFor();
+        await fits(at("copy"));
+        await button(text.cancel);
+
+        // The notice with its button, for a long title.
+        await add(text.catalog);
+        await field("ISBN").fill(wordy);
+        await known.locator("li").waitFor();
+        await known.getByRole("button").scrollIntoViewIfNeeded();
+        await fits(at("notice"));
+        await known.getByRole("button", { name: text.from }).click();
+        await heading.locator("xpath=self::*[contains(., '/')]").waitFor();
+        await button(text.cancel);
+
+        // A long list beside the other fields of a new copy.
+        await nav(text.acquisitions);
+        await page.getByRole("group", { name: text.sections }).getByRole("button", { name: text.invoices, exact: true }).click();
+        await page.getByRole("button", { name: text.newInvoice, exact: true }).click();
+        await page.getByRole("button", { name: text.newCopy, exact: true }).click();
+        await page.getByRole("group", { name: text.copy }).getByLabel("ISBN", { exact: true }).fill("9783423282383");
+        await known.locator("li").nth(29).waitFor({ state: "attached" });
+        await known.scrollIntoViewIfNeeded();
+        await fits(at("invoice"));
+        await button(text.cancel);
+        images += 4;
+      }
+    }
+  }
+
+  console.log(`Cataloguing UI passed: preset language, ISBN notice, suggestions, another copy, from the notice; ${images} images in ${output}.`);
 } finally {
   await app.close();
 }
