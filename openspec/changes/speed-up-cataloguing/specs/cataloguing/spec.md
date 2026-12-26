@@ -51,7 +51,7 @@ The same notice SHALL appear for each new copy on an invoice or donation form. I
 - **THEN** the existing copy is named without "Add another copy", and the donation can be saved
 
 ### Requirement: Staff can add another copy of a medium
-The desktop application SHALL offer "Add another copy" on the item page in Catalog, also of a retired copy, and in the ISBN notice of the catalog form. It SHALL open the add form filled from the record, naming the inventory number it was filled from. Nothing SHALL be stored until staff save. From the notice it SHALL take the named copy last added to this library that is not retired, or else the retired one last added.
+The desktop application SHALL offer "Add another copy" on the item page in Catalog, also of a retired copy, and in the ISBN notice of an add form not yet filled from a record. It SHALL open the add form filled from the record, naming the inventory number it was filled from. Nothing SHALL be stored until staff save. From the notice it SHALL take the named copy last added to this library that is not retired, or else the retired one last added.
 
 #### Scenario: From the item page
 - **WHEN** a staff member chooses "Add another copy" on a record and saves

@@ -7,7 +7,7 @@ Staff add media one by one and cannot see while doing so that the library alread
 ## What Changes
 
 - While a medium is added, an ISBN that is already in the catalog is named with the title, inventory number, and status of each copy, retired ones included. This informs and never blocks saving. The same notice appears for new copies on invoices and donations.
-- "Add another copy" (German "Weiteres Exemplar") on the item page and in that notice opens the add form filled from the existing record: bibliographic details, category, location, and cover. Inventory number, status, loans, origin, and retirement are not taken over.
+- "Add another copy" (German "Weiteres Exemplar") on the item page and in that notice in the catalog form opens the add form filled from the existing record: bibliographic details, category, location, and cover. Inventory number, status, loans, origin, and retirement are not taken over; the status defaults to available.
 - Saving another copy opens the new record, so that staff see its inventory number.
 - The category and location fields of the catalog form suggest values already in use. Any other text can still be typed.
 - A new medium in the catalog form is preset to the interface language instead of always "English".
@@ -26,7 +26,7 @@ None. Existing requirements stay true: the lookup still counts an untouched pres
 
 ## Dependency
 
-None. This is the first of the planned changes. Later ones build on it: fields they add to a catalog record are taken over by "Add another copy" unless they exclude them.
+None. This is the first of the planned changes. Later ones build on it: fields they add to a catalog record are taken over by "Add another copy" unless they exclude them, and changes that order by inventory number use its comparison.
 
 ## Impact
 
