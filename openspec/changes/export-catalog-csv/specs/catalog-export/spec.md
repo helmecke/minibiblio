@@ -28,13 +28,18 @@ The desktop application SHALL let staff save the whole catalog as one CSV file, 
 - **THEN** the file holds the whole catalog
 
 ### Requirement: The export contains catalog details only
-Each row SHALL hold inventory number, title, author, publisher, year, ISBN, category, media type, language, location, call number, recommended age, series, volume, description and status. The file SHALL NOT contain borrowers or other people, loan history, donors, suppliers, prices, retirement notes or cover contents.
+The file SHALL hold only these: inventory number, title, author, publisher, year, ISBN, category, media type, language, location, call number, recommended age, series, volume, description, status and, for retired copies, retirement date and reason. No value SHALL come from borrower, donor, supplier, price, loan, cover or note records. Text in a catalog field is exported as typed.
 
 #### Scenario: A copy with loan, donor and cover
 - **GIVEN** a copy on loan that was donated and has a cover
 - **WHEN** it is exported
 - **THEN** its row shows the status "on loan" and its catalog details
 - **AND** the file contains neither the borrower's nor the donor's name, nor any picture
+
+#### Scenario: A name typed into a description
+- **GIVEN** a copy whose description names a person
+- **WHEN** it is exported
+- **THEN** the description is in the file as typed
 
 #### Scenario: Header and value language
 - **WHEN** a staff member exports with the application in German or English
@@ -46,21 +51,46 @@ The file SHALL be UTF-8 with a byte order mark, separated by semicolons, so that
 #### Scenario: Open the export
 - **GIVEN** a copy titled "Über Bäume; ein Jahr" with inventory number "1/26", an ISBN of 13 digits and a description of two lines
 - **WHEN** the exported file is opened in German Excel
-- **THEN** each value is in its own column, the umlauts are correct
+- **THEN** each value is in its own column and the umlauts are correct
 - **AND** the inventory number and ISBN are shown in full as written
 
-### Requirement: Exported text is never run as a formula
-A text value that a spreadsheet would treat as a formula SHALL be written so that the spreadsheet shows it as text, and importing the unchanged file SHALL give the original value.
+### Requirement: Excel shows the original export's text without running it
+When German Excel opens the file as exported, every text value that Excel would treat as a formula SHALL be shown as text. This promise SHALL NOT extend to other programs or to a file edited or saved again.
 
-#### Scenario: A title that looks like a formula
-- **GIVEN** a copy titled "=1+1"
-- **WHEN** it is exported, the file is opened in a spreadsheet, and the unchanged file is imported into an empty library
-- **THEN** the spreadsheet shows "=1+1" as text and the imported title is "=1+1"
+#### Scenario: Text that looks like a formula
+- **GIVEN** titles that begin with "=", "+", "-", "@" or their full-width forms, some after spaces, tabs or line breaks, some containing quotes and semicolons
+- **WHEN** the exported file is opened in German Excel
+- **THEN** each is shown as text in its own cell and none is evaluated
 
-#### Scenario: A value that begins with an apostrophe
-- **GIVEN** a copy titled "'=Zitat"
-- **WHEN** it is exported and imported into an empty library
-- **THEN** the imported title is "'=Zitat"
+### Requirement: An unchanged export imports exactly
+The import SHALL recognise MiniBiblio's own unchanged export and take every value it reads exactly as stored, including spaces at its start or end. A file from elsewhere, or an export saved again by another program, SHALL be read as before: values are trimmed and the ISBN "keine" means none.
+
+#### Scenario: Inventory numbers that differ only in spaces
+- **GIVEN** an export of copies numbered "  1/26" and "1/26"
+- **WHEN** it is imported into an empty library
+- **THEN** there are two copies with exactly these numbers
+
+#### Scenario: Update from an unchanged export
+- **GIVEN** a library with copies "  1/26" and "1/26"
+- **WHEN** its unchanged export is imported in update mode
+- **THEN** each row updates the copy with exactly its number
+
+#### Scenario: Values that look like protection or a marker
+- **GIVEN** copies with the ISBN "keine" and titles "=1+1", "'=Zitat" and one beginning with a tab
+- **WHEN** they are exported and the unchanged file is imported into an empty library
+- **THEN** ISBN and titles are exactly as before
+
+#### Scenario: A file from elsewhere
+- **WHEN** a file not exported by MiniBiblio has spaces around values and the ISBN "keine"
+- **THEN** the values are imported without the spaces and without an ISBN
+
+### Requirement: Staff are told when an export is too large to import
+When the saved file exceeds the size the import accepts, 16 MB, the application SHALL still save it and SHALL say that it cannot be imported again.
+
+#### Scenario: Very large catalog
+- **WHEN** a staff member saves an export larger than 16 MB
+- **THEN** the file is written
+- **AND** the message says that it cannot be imported again
 
 ### Requirement: An export never overwrites the library
 The application SHALL refuse to save the export over the library file, and SHALL report a destination it cannot write.
@@ -77,9 +107,9 @@ The application SHALL refuse to save the export over the library file, and SHALL
 CSV import SHALL read, besides the columns it already reads, year, language, location, description, media type, call number, recommended age, series and volume, under their German and English export headers. Headers accepted before SHALL keep working. A file without a column SHALL be imported as before for that detail.
 
 #### Scenario: Import an export into an empty library
-- **GIVEN** an export made in German or English
+- **GIVEN** an unchanged export of at most 16 MB, made in German or English
 - **WHEN** it is imported into an empty library
-- **THEN** every copy has the same inventory number and the same details, apart from spaces at the start or end of a value
+- **THEN** every imported copy has the same inventory number and the same details
 
 #### Scenario: A file without the new columns
 - **WHEN** a file with only title and inventory number is imported
@@ -94,7 +124,7 @@ CSV import SHALL read, besides the columns it already reads, year, language, loc
 - **WHEN** a row has a text value longer than the catalog allows
 - **THEN** the row is reported as an error and not imported
 
-### Requirement: Empty cells never clear a value on update
+### Requirement: An update writes only readable values
 When CSV import updates an existing copy, an empty cell, a missing column or a value that cannot be read SHALL keep the stored value, for every detail.
 
 #### Scenario: Update with empty cells
@@ -102,13 +132,37 @@ When CSV import updates an existing copy, an empty cell, a missing column or a v
 - **WHEN** a row for its inventory number with empty cells for these and for media type is imported in update mode
 - **THEN** it is still a DVD with the same year, location and series
 
-### Requirement: An import does not restore state
-CSV import SHALL ignore the status, retirement date and retirement reason columns and SHALL create no loans or covers. The export screen SHALL say so before staff export.
+#### Scenario: Update with invalid values
+- **GIVEN** a copy with year 0 and recommended age 0
+- **WHEN** a row for it with an invalid year, age and media type is imported in update mode
+- **THEN** year, age and media type are unchanged
 
-#### Scenario: Import copies that were lent or retired
-- **GIVEN** an export with a copy on loan, a retired copy and a copy with a cover
+### Requirement: The preview lists what an update writes
+Before staff confirm an import in update mode, the preview SHALL name the details that filled cells of this file will overwrite.
+
+#### Scenario: A file with a location column
+- **WHEN** staff preview a file with inventory number, title and location and choose to update duplicates
+- **THEN** title and location are listed as details that will be overwritten
+
+### Requirement: Retired rows are skipped unless chosen
+CSV import SHALL skip rows that have a retirement date and SHALL show their number before staff confirm. Staff SHALL be able to choose, off by default, to import them; new copies from them are available and in the collection.
+
+#### Scenario: Default
+- **GIVEN** an export with two retired copies
+- **WHEN** it is imported into an empty library without changing the choice
+- **THEN** the preview has shown two retired rows and neither is imported
+
+#### Scenario: Import them
+- **WHEN** staff choose to import retired rows
+- **THEN** they are imported as available copies without retirement
+
+### Requirement: An import does not restore state
+CSV import SHALL NOT set status, retirement or retirement reason from a file and SHALL create no loans or covers. The export screen SHALL say so before staff export.
+
+#### Scenario: Import copies that were lent or had a cover
+- **GIVEN** an export with a copy on loan and a copy with a cover
 - **WHEN** it is imported into an empty library
-- **THEN** all three are available copies in the collection, without loans, retirement or cover
+- **THEN** both are available copies without loan or cover
 
 #### Scenario: Read the notice
 - **WHEN** a staff member opens the CSV files screen
