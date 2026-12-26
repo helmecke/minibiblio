@@ -16,7 +16,7 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 ## 3. Guidance and acceptance
 
 - [x] 3.1 Describe the filter and its limits (the four points in `design.md`) in `DESKTOP.md`; verify each statement against the running application.
-- [ ] 3.2 Run `npm run build`, `npm test`, `npm run test:browser`, `node tests/collection-review-ui.mjs`, `node tests/workspace-ui.mjs` and `openspec validate review-unborrowed-media --strict`, and confirm they pass.
+- [x] 3.2 Run `npm run build`, `npm test`, `npm run test:browser`, `node tests/collection-review-ui.mjs`, `node tests/workspace-ui.mjs` and `openspec validate review-unborrowed-media --strict`, and confirm they pass.
 
 ## Workflow follow-up
 
