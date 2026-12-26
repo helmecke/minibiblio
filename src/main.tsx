@@ -28,7 +28,7 @@ import DiscardDialog from "./DiscardDialog";
 import { hasUnsaved, useUnsaved } from "./unsaved";
 import { wrapTitle } from "./wrap-title";
 import { searchMedia } from "./media-search";
-import { isOnShelf } from "./collection-review";
+import { isOnShelf, lastLoanDate, reviewBoundary, reviewPeriods, unusedMedia } from "./collection-review";
 import { spineColor } from "./spine";
 import Cover, { itemCover } from "./Cover";
 import BorrowerField from "./BorrowerField";
@@ -79,6 +79,9 @@ function App() {
   // Only what the page shows counts: nothing without collected media, or for who may not borrow.
   useUnsaved(person?.status === "active" && people.lending.items.length ? people.lending : null, noLending);
   const [onlyAvailable, setOnlyAvailable] = useState(false);
+  /** The "Not borrowed for" filter. The period stays chosen while the application runs. */
+  const [onlyUnused, setOnlyUnused] = useState(false);
+  const [unusedYears, setUnusedYears] = useState(3);
   const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("theme") === "dark" ? "dark" : "light");
   const [checkingOut, setCheckingOut] = useState(false);
   /** Chosen anew in every checkout dialog. */
@@ -172,8 +175,12 @@ function App() {
       setBooks(items); setPatrons(people);
     }).catch(() => setError("loadFailed"));
   }, []);
+  // Desktop only, and not for the retired view. Ordered before the search, so that exact hits stay first.
+  const reviewing = onlyUnused && mediaView === "all" && Boolean(window.library);
+  const today = new Date();
+  const boundary = reviewBoundary(unusedYears, today);
   // Retired copies appear only in their own view and never count as available.
-  const filtered = searchMedia(books.filter(item =>
+  const filtered = searchMedia((reviewing ? unusedMedia(books, unusedYears, today) : books).filter(item =>
     Boolean(item.retirement) === retiredView && (!onlyAvailable || (!item.retirement && mediaStatus(item) === "available"))
   ), query);
   const selectable = mediaView === "all" && Boolean(window.library);
@@ -193,6 +200,7 @@ function App() {
     if (next === "catalog") {
       setMediaView("all");
       setOnlyAvailable(false);
+      setOnlyUnused(false);
     }
     // Loans may have become overdue since the last load.
     if (next === "catalog" || next === "loans" || next === "patrons") {
@@ -413,7 +421,7 @@ function App() {
             <div className="catalog-top">
               <div>
                 <h2>{t(retiredView ? "retiredMedia" : "catalogOverview")}</h2>
-                <p>{filtered.length} {t(filtered.length === 1 ? "itemCountOne" : "itemCountMany")} {t("shown")}{browserMode && <> · {t("sampleCatalog")}</>}</p>
+                <p>{filtered.length} {t(filtered.length === 1 ? "itemCountOne" : "itemCountMany")} {t("shown")}{browserMode && <> · {t("sampleCatalog")}</>}{reviewing && <> · {translate(language, "unusedSince", { date: boundary })}</>}</p>
               </div>
               {mediaView === "all" && parityApi && <button className="primary" onClick={() => { leaveView(); setCatalogEditor("new"); }}>{t("add")}</button>}
               {/* Without the desktop there is no retired view, so nothing to switch. */}
@@ -421,10 +429,21 @@ function App() {
                 <button className="tab" aria-pressed={mediaView === "all"} onClick={() => showMedia("all")}>{t("allMedia")}</button>
                 <button className="tab" aria-pressed={retiredView} onClick={() => showMedia("retired")}>{t("retired")}</button>
               </div>}
-              <label className="availability-filter">
-                <input type="checkbox" checked={onlyAvailable} onChange={event => setOnlyAvailable(event.target.checked)} />
-                {t("onlyAvailable")}
-              </label>
+              <div className="list-filters">
+                <label className="check-filter availability-filter">
+                  <input type="checkbox" checked={onlyAvailable} onChange={event => setOnlyAvailable(event.target.checked)} />
+                  {t("onlyAvailable")}
+                </label>
+                {window.library && !retiredView && <div className="unused-filter">
+                  <label className="check-filter">
+                    <input type="checkbox" checked={onlyUnused} onChange={event => setOnlyUnused(event.target.checked)} />
+                    {t("notBorrowedFor")}
+                  </label>
+                  {onlyUnused && <select aria-label={t("unusedPeriod")} value={unusedYears} onChange={event => setUnusedYears(Number(event.target.value))}>
+                    {reviewPeriods.map(years => <option key={years} value={years}>{years === 1 ? t("periodOneYear") : translate(language, "periodYears", { count: String(years) })}</option>)}
+                  </select>}
+                </div>}
+              </div>
               <label className="search">
                 <Search size={18} aria-hidden="true"/>
                 <span className="sr-only">{t("searchItems")}</span>
@@ -436,7 +455,7 @@ function App() {
               <button className="secondary" disabled={!chosen.length} onClick={event => openRetire(chosen, event.currentTarget)}>{t("retire")}</button>
               <button className="secondary" disabled={!chosen.length} onClick={() => setSelection(new Set())}>{t("clearSelection")}</button>
             </div>}
-            <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t("itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} disabled={!canRetire(item)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => openRecord(item.id)}><Cover url={itemCover(item.id, item.cover)} color={spineColor(item.category)}/><span><strong>{wrapTitle(item.title)}</strong><small>{[item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => openRecord(item.id)}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t("noMatchingItems")}</div>}</div>
+            <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t("itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}{reviewing && <><th>{t("lastLoan")}</th><th>{t("addedOn")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} disabled={!canRetire(item)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => openRecord(item.id)}><Cover url={itemCover(item.id, item.cover)} color={spineColor(item.category)}/><span><strong>{wrapTitle(item.title)}</strong><small>{[item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}{reviewing && <><td>{lastLoanDate(item) ?? t("neverLent")}</td><td>{localDate(item.addedAt!)}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => openRecord(item.id)}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t(reviewing ? "noUnusedItems" : "noMatchingItems")}</div>}</div>
           </div>
         </section>}
       </main>
