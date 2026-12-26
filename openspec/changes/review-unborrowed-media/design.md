@@ -40,17 +40,17 @@ Consequences to state in `DESKTOP.md`:
 
 The last loan is the latest `checkoutAt` in the history, whatever its status, as a local date (`localDate`). `returnedAt` and extensions are ignored. The maximum is computed, not taken from the first history entry, because the stored strings can carry different time zone offsets. An undone return leaves an open loan, so the copy drops out.
 
-### The boundary is a calendar date compared as text
+### The boundary is a real calendar date
 
-The boundary is today's local date with the year reduced by the period, written `YYYY-MM-DD`. A copy is listed if `localDate(addedAt)` and the last loan date are both smaller as strings. This needs no date arithmetic and gives 29 February a clear meaning ("2027-02-29" lies between 28 February and 1 March).
+The boundary is today's local date with the year reduced by the period, written `YYYY-MM-DD`; where that date does not exist (29 February), it is 1 March, so that the hint never names an impossible date. A copy is eligible if `localDate(addedAt)` and the last loan date are both before it.
 
 ### One small module holds the rule
 
-`src/collection-review.ts` takes the books, the period and `now` and returns the listed books in order: `lastLoan ?? addedAt` ascending, then title, then inventory number. It also provides the last loan date and the boundary for the row and the hint. Its test for "on loan or retired" is the one `canRetire` uses today; `canRetire` calls it, so that a later change to what is selectable (`print-labels`) does not change this list.
+`src/collection-review.ts` takes the books, the period and `now` and returns the listed books in order: `lastLoan ?? addedAt` ascending, then title, then inventory number (natural text order until `add-shelving-details` defines the order of inventory numbers). It also provides the last loan date and the boundary for the row and the hint. Its test for "on loan or retired" is the one `canRetire` uses today; `canRetire` calls it, so that a later change to what is selectable (`print-labels`) does not change this list.
 
 `main.tsx` applies the module before `searchMedia`, so exact number and ISBN hits stay first and the existing ranking requirement holds. The availability filter applies as today.
 
-This change offers no other order. `add-shelving-details`, which lands later, adds a sort choice whose first entry "Standard" is the list's own order (longest unused first while this filter is on); any other choice replaces it. The requirement is worded for that.
+This change offers no other order. `add-shelving-details`, which lands later, adds a sort choice: at "Standard" the order stays exact matches first, then longest unused, without its tier for matches in additional details; a chosen sort replaces the longest-unused order. Its filters also keep the empty text below while this filter is on.
 
 ### Labels
 
@@ -63,7 +63,7 @@ This change offers no other order. `add-shelving-details`, which lands later, ad
 | Never lent | Nie ausgeliehen |
 | Added | Erfasst am |
 | No loan since {date}. Only loans recorded here count. | Keine Ausleihe seit {date}. Nur hier erfasste Ausleihen zählen. |
-| No matching items. Newly added media appear only after the period has passed. | Keine passenden Medien. Neu erfasste Medien erscheinen erst nach Ablauf des Zeitraums. |
+| No matching items. Newly added or imported media appear only after the period has passed. | Keine passenden Medien. Neu erfasste oder importierte Medien erscheinen erst nach Ablauf des Zeitraums. |
 
 The hint joins the count line under the list heading. The two date columns come before the row arrow. Dates are written as the retirement date already is (`YYYY-MM-DD`).
 
@@ -81,11 +81,3 @@ The hint joins the count line under the list heading. The two date columns come 
 ## Migration Plan
 
 No data or format change. Rollback reverts the commits.
-
-## Open Questions
-
-Choices made within the brief that the maintainer may want to revisit; none blocks implementation.
-
-- The added date is the record's creation, not the origin date (see above). A copy with an older recorded purchase or donation is still not listed early.
-- The last loan is dated by its beginning, not its return.
-- This change has no sort control: the list is sorted longest unused first while the filter is on.

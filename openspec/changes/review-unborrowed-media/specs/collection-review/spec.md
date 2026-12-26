@@ -27,7 +27,7 @@ The desktop application SHALL offer in the list of all media a filter "Not borro
 - **THEN** no such filter is offered
 
 ### Requirement: Only copies unused for the whole period are listed
-With the filter on, the list SHALL contain exactly the copies that are not retired, not on loan, were added before the period began and have no loan that began within it. A copy counts as added when its catalog record was created. Loans are counted by the day they began.
+With the filter on, a copy is eligible only if it is not retired or on loan, was added before the period began and has no loan that began within it. The list SHALL show the eligible copies that also match the search and the other filters. A copy counts as added when its catalog record was created. Loans are counted by the day they began.
 
 #### Scenario: Never lent and old enough
 - **GIVEN** a copy added four years ago that was never lent
@@ -60,7 +60,7 @@ With the filter on, the list SHALL contain exactly the copies that are not retir
 - **THEN** both are listed with their status
 
 ### Requirement: The period is counted in local calendar days
-The period SHALL begin on the local calendar date the chosen number of years before today. A copy added or lent on that date or later SHALL NOT be listed.
+The period SHALL begin on the local calendar date the chosen number of years before today, or on 1 March if that year has no 29 February. A copy added or lent on that date or later SHALL NOT be listed.
 
 #### Scenario: On the first day of the period
 - **GIVEN** today is 26 December 2026
@@ -72,6 +72,7 @@ The period SHALL begin on the local calendar date the chosen number of years bef
 - **GIVEN** today is 29 February 2028
 - **WHEN** a staff member filters for 1 year
 - **THEN** a copy last lent on 28 February 2027 is listed and one last lent on 1 March 2027 is not
+- **AND** the list names 1 March 2027 as the start of the period
 
 ### Requirement: The filtered list shows why a copy is listed
 With the filter on, each row SHALL show the date of the last loan or "Never lent" and the date the copy was added. The list SHALL name the date the period began and say that only loans recorded in the application count.
@@ -83,7 +84,7 @@ With the filter on, each row SHALL show the date of the last loan or "Never lent
 
 #### Scenario: Nothing to show
 - **WHEN** the filter is on and no copy matches
-- **THEN** the list says that nothing matches and that newly added media appear only after the period has passed
+- **THEN** the list says that nothing matches and that newly added or imported media appear only after the period has passed
 
 ### Requirement: Longest unused copies come first
 With the filter on and no other sort order chosen, the list SHALL be ordered by the date a copy was last lent, or added if never lent, oldest first, and then by title. With a search, exact inventory number and ISBN matches SHALL still come first.
