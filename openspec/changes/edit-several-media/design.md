@@ -53,7 +53,7 @@ Suggestions are native `datalist`s filled by `valuesInUse` from the copies that 
 
 ### One normalization for review and write
 
-A new module `src/edit-several.ts` without React holds the five fields and their normalization, used by the dialog and by the library. A value is a string or `null`: an absent or empty value is `null`, `"0"` stays age 0, and nothing stored is trimmed, so that " Krimi" to "Krimi" is a change. Only an entered value is trimmed, and it must be non-empty and valid; `clear` is the explicit `null`. So the review counts exactly the copies the library writes, and a no-op never sets `updated_at`.
+A new module `src/edit-several.ts` without React holds the five fields and their normalization, used by the dialog and by the library. A value is a string or `null`: an absent or empty value is `null`, `"0"` stays age 0, and nothing stored is trimmed, so that " Krimi" to "Krimi" is a change. Only an entered value is trimmed, and it must be non-empty and valid; an entered age is one or two digits, as `add-shelving-details` accepts, and becomes its canonical decimal string ("00" is "0") before the review, the stale check, and the write. `clear` is the explicit `null`. So the review counts exactly the copies the library writes, and a no-op never sets `updated_at`.
 
 German and English labels:
 
