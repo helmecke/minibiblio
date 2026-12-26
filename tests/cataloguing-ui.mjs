@@ -198,7 +198,50 @@ try {
   await button("Abbrechen");
   assert.equal(await requests(), asked, "no request");
 
-  console.log("Cataloguing UI passed: preset language, ISBN notice.");
+  // Category and location offer the values of the current collection, each once and as written.
+  for (const [genre, location] of [["Krimi", "Regal 2"], ["krimi", "Regal 1"], ["Krimi", "Regal 1"]]) await create({ title: `Fiktion ${genre} ${location}`, genre, location });
+  const discarded = await create({ title: "Fiktion Keller", genre: "Alte Karten", location: "Keller" });
+  await page.evaluate(({ discarded, today }) => window.library.acquisitions.retire({ itemIds: [discarded], date: today, reason: "worn_out", note: "" }),
+    { discarded, today: `${NOW.getFullYear()}-${String(NOW.getMonth() + 1).padStart(2, "0")}-${String(NOW.getDate()).padStart(2, "0")}` });
+  /** The values bound to a field. The popup itself is the browser's. */
+  const offered = name => field(name).evaluate(input => [...(input.list?.options ?? [])].map(option => option.value));
+  const inUse = key => records().then(entries => entries.filter(entry => entry.id !== discarded && entry[key]).map(entry => entry[key]));
+  const stored = JSON.stringify(await records());
+  await add();
+  for (const [name, key] of [["Kategorie", "genre"], ["Standort", "location"]]) {
+    const values = await offered(name);
+    assert.deepEqual(values, [...new Set(await inUse(key))].sort((a, b) => a.localeCompare(b, "de")), name);
+  }
+  assert.deepEqual((await offered("Kategorie")).filter(value => value.toLowerCase() === "krimi"), ["krimi", "Krimi"]);
+  assert.deepEqual((await offered("Standort")).filter(value => value.startsWith("Regal ")).slice(0, 2), ["Regal 1", "Regal 2"]);
+  assert.ok(!(await offered("Standort")).includes("Keller") && !(await offered("Kategorie")).includes("Alte Karten"), "only on retired copies");
+  for (const name of ["Titel", "Autor/in", "Verlag", "Sprache"]) assert.equal(await field(name).getAttribute("list"), null, name);
+  assert.equal(JSON.stringify(await records()), stored, "no record changed");
+  // Typing offers the matching values and choosing one fills the field. The popup is the browser's own, which only
+  // input sent to the window reaches: what Playwright types stays in the page.
+  const send = events => app.evaluate(async ({ BrowserWindow }, events) => {
+    for (const event of events) { BrowserWindow.getAllWindows()[0].webContents.sendInputEvent(event); await new Promise(done => setTimeout(done, 100)); }
+  }, events);
+  const key = keyCode => ["keyDown", "keyUp"].map(type => ({ type, keyCode }));
+  const box = await field("Standort").boundingBox();
+  await send(["mouseDown", "mouseUp"].map(type => ({ type, x: Math.round(box.x + 40), y: Math.round(box.y + box.height / 2), button: "left", clickCount: 1 })));
+  await send([..."gal"].flatMap(keyCode => ["keyDown", "char", "keyUp"].map(type => ({ type, keyCode }))));
+  await page.waitForTimeout(500);
+  assert.equal(await value("Standort"), "gal");
+  await send([...key("Down"), ...key("Down"), ...key("Enter")]);
+  await page.waitForTimeout(300);
+  assert.equal(await value("Standort"), "Regal 2", "the second of the matching values");
+  assert.equal(await form.count(), 1, "choosing does not save");
+  // Any other text is saved as typed and offered for the next medium.
+  await field("Titel").fill("Fiktion neuer Wert");
+  await field("Kategorie").fill(" Lyrik & Mehr");
+  await save();
+  assert.equal((await record("Fiktion neuer Wert")).genre, " Lyrik & Mehr");
+  await add();
+  assert.ok((await offered("Kategorie")).includes(" Lyrik & Mehr"));
+  await button("Abbrechen");
+
+  console.log("Cataloguing UI passed: preset language, ISBN notice, suggestions.");
 } finally {
   await app.close();
 }

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Book, ParityApi } from "../api";
+import { valuesInUse } from "../cataloguing";
 import { itemCover } from "../Cover";
 import { catalogStatuses, catalogTypes, type CatalogInput, type CatalogStatus, type CatalogType, type CoverInfo } from "../domain";
 import { translate, type Language, type MessageKey } from "../i18n";
@@ -57,6 +58,13 @@ export default function CatalogEditor({ api, language, books, itemId, retired, o
     setUnusable(false);
     return ++coverAction.current;
   }
+  // What media of the current collection have already, offered while typing; any other text stays possible.
+  const listId = useId();
+  const inUse = books.filter(book => !book.retirement);
+  const suggestions: Partial<Record<(typeof textFields)[number], string[]>> = {
+    genre: valuesInUse(inUse.map(book => book.category), language),
+    location: valuesInUse(inUse.map(book => book.location ?? ""), language)
+  };
   function removeCover() {
     newCoverAction();
     setEdit(current => {
@@ -85,7 +93,8 @@ export default function CatalogEditor({ api, language, books, itemId, retired, o
         <h2>{t(edit.id ? "edit" : "add")}</h2>
         <div className="parity-grid">
           {textFields.map(key => key === "isbn" ? <IsbnField key={key} language={language} value={edit.isbn} onChange={isbn => change({ isbn })} lookup={lookup} books={itemId === "new" ? books : undefined}/> : <div key={key}>
-            <label>{t(key)}<input required={key === "title"} type={key === "year" ? "number" : "text"} value={edit[key]} onChange={e => { if (key === "language") lookup.touchLanguage(); change({ [key]: e.target.value }); }}/></label>
+            <label>{t(key)}<input required={key === "title"} type={key === "year" ? "number" : "text"} value={edit[key]} list={suggestions[key] && `${listId}${key}`} onChange={e => { if (key === "language") lookup.touchLanguage(); change({ [key]: e.target.value }); }}/></label>
+            {suggestions[key] && <datalist id={`${listId}${key}`}>{suggestions[key].map(value => <option key={value} value={value}/>)}</datalist>}
             {offerable(key) && <Offer language={language} field={key} current={edit[key]} lookup={lookup}/>}
           </div>)}
           <label>{t("type")}<select value={edit.type} onChange={e => change({ type: e.target.value as CatalogType })}>{catalogTypes.map(v => <option key={v} value={v}>{t(v)}</option>)}</select></label>
