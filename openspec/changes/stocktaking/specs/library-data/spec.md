@@ -26,7 +26,7 @@ The desktop application SHALL upgrade an existing library to support acquisition
 
 #### Scenario: Failed upgrade
 - **GIVEN** a library from the last format before shelving details
-- **WHEN** the upgrade fails before it is finished
+- **WHEN** the step that adds shelving details fails
 - **THEN** the library is still in that format with unchanged records
 
 #### Scenario: Failure late in a long upgrade
