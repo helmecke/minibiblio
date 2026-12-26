@@ -11,7 +11,7 @@ New media need a spine label and a barcode before they go on the shelf, and Mini
 - Four sheet presets taken from the manufacturer's die templates, a first free label for partly used sheets, optional label outlines for a test print, and remembered kind and sheet.
 - A copy without a call number gets no spine label, and a number that cannot be drawn scannably on the chosen sheet gets no barcode label. The dialog names these copies before the PDF is made.
 - The selection in the media list accepts every copy that is not retired, including copies on loan. Retiring is not offered while the selection holds a copy on loan.
-- Media search tells apart inventory numbers that differ only in case or surrounding spaces, and ranks an inventory number match before an ISBN match.
+- Media search tells apart inventory numbers that differ only in case or surrounding spaces, and ranks an inventory number match before an ISBN match among what view and filters show. Loans keep their order.
 - The user documentation says how to print without scaling and how to set up a keyboard-style scanner for inventory numbers containing "/".
 
 ## Capabilities

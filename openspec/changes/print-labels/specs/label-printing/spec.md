@@ -119,7 +119,7 @@ The application SHALL remember on this computer the last used kind of label and,
 - **THEN** barcode labels on HERMA 4272 are preselected
 
 ### Requirement: A scanned barcode finds the copy
-The barcode SHALL hold the inventory number exactly as stored, surrounding spaces included. A scanner set to the computer's keyboard layout that types it into the empty media search SHALL list that copy first, if the view and filters show it.
+The barcode SHALL hold the inventory number exactly as stored, surrounding spaces included. A scanner set to the computer's keyboard layout that types it into the empty catalog search SHALL list that copy first, if the view and filters show it.
 
 #### Scenario: Scan a number with a slash
 - **GIVEN** a scanner set to the computer's keyboard layout

@@ -9,7 +9,7 @@ See `proposal.md` for motivation and dependency. Current state:
 - `src/main.tsx` holds the selection. `canRetire` (not retired, no open loan, status not `borrowed`) disables the checkbox, prunes the selection when `books` changes, filters `chosen`, and disables Retire on the item page. The selection bar exists for the view of all media when `window.library` is present. Edit, Retire and Delete on the item page are offered only when `screen === "catalog"`.
 - `electron/acquisitions.ts` `retire` already refuses a copy on loan (`ERR_RETIRE_ON_LOAN`) and retires all or nothing.
 - Inventory numbers are free text of up to 20 characters (`electron/records.ts`). The default format is `{number}/{year}`; a format such as `{number:5d}` pads with spaces (`src/domain.ts`).
-- `src/media-search.ts` trims and lowercases the query, and puts inventory number and ISBN matches in one first tier, ignoring case. Inventory numbers are unique only byte for byte (`catalog_id TEXT NOT NULL UNIQUE`, `electron/migrations.ts`), so "A1", "a1" and " A1" can all exist.
+- `src/media-search.ts` trims and lowercases the query, and puts inventory number and ISBN matches in one first tier, ignoring case. Inventory numbers are unique only byte for byte (`catalog_id TEXT NOT NULL UNIQUE`, `electron/migrations.ts`), so "A1", "a1" and " A1" can all exist. A book without `catalogId` (browser mode) is matched by its record id. `openLoans` in `src/loans.ts` sorts the search result again, by due date and title.
 - `printPdf` hands its page to the hidden window through one variable, `summaryPage`, across `await`s.
 - `add-shelving-details` adds an optional call number of at most 50 characters to copies; its field names are taken from its code when applying.
 
@@ -68,7 +68,16 @@ Alternatives: encode a layout-proof substitute instead of "/" (no longer the inv
 
 ### Finding a copy by its inventory number
 
-A new pure module `src/inventory-match.ts`, usable by renderer and main process, returns for an entry: the copy whose stored number equals it exactly; otherwise all copies whose number matches after trimming both and ignoring case. One result identifies a copy; several are ambiguous and none is chosen. `searchMedia` passes the untrimmed query and ranks these first, then ISBN matches, then the rest. It judges among the media it is given, so a filtered-out copy does not count. `stocktaking` reuses the module.
+A new pure module `src/inventory-match.ts`, usable by renderer and main process:
+
+```ts
+matchInventoryNumber<T extends { id: string; catalogId?: string }>(entry: string, copies: T[]):
+  { kind: "none" } | { kind: "one"; copy: T } | { kind: "several"; copies: T[] }
+```
+
+It takes the raw entry and reads each copy's number as `catalogId ?? id`. An exact stored number wins; otherwise numbers are compared trimmed and case-insensitively, and `copies` keeps the input order. A blank entry matches nothing. `several` is ambiguous: none is chosen. `stocktaking` calls the same function.
+
+The caller applies view, filters and eligibility first. `searchMedia` passes the untrimmed query and returns the inventory matches, then ISBN matches, then the rest, each in the order it was given or `add-shelving-details`' comparator sets. So the Standard order, including longest unused first, only orders within these tiers. Loans keep sorting the result by due date and need no change.
 
 The barcode therefore holds the stored number verbatim. Trimming it would drop the only difference between "A1" and " A1", also for a number added after the label was printed. The text under the bars is trimmed. The price: space padding (`{number:5d}`) counts towards the width limit.
 
