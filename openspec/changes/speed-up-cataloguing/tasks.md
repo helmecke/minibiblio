@@ -1,0 +1,31 @@
+# Tasks
+
+Every task ends with `npm run build` and `npm test` passing and is committed on its own. Interface scripts need a current build and use test profiles. A test is changed only where the spec delta changes what it asserts.
+
+`tests/cataloguing-ui.mjs` is one new Electron script that grows with groups 2 and 3.
+
+## 1. Rules and library
+
+- [ ] 1.1 Add `src/cataloguing.ts` with `isbnKey`, `copiesWithIsbn`, `copyDraft`, and `valuesInUse`, and `coverFrom` to `CatalogInput`; verify with a new headless `tests/cataloguing.mjs`, added to `npm test` and the Windows CI job: ISBN-10 against ISBN-13, spaces and hyphens, a wrong check digit matching only itself, partial input matching nothing, order and chosen copy with and without retired ones, a copy draft without ID, inventory number, cover, or status but with every other field, and suggestions that keep different spellings
+- [ ] 1.2 Let `saveCatalog` return the record ID and copy the cover named by `coverFrom` for a new record without `cover`; pass it through `electron/main.ts` with its check, `electron/preload.ts`, and `src/api.ts`; verify in `tests/library-rules.mjs` that a stored cover and a DNB reference are copied identically (the latter without a picture), that `cover: null` and a new cover take precedence, that editing ignores `coverFrom`, that changing the source's cover leaves the copy's, and that the returned ID names the saved record
+
+## 2. Catalog form
+
+- [ ] 2.1 Preset a new medium's language from the interface language; verify in `tests/cataloguing-ui.mjs` that the add form holds "German" in the German and "English" in the English interface, that an untouched preset is replaced by a looked-up language and a typed one is not, and that `node tests/isbn-lookup-ui.mjs` passes
+- [ ] 2.2 Add `src/screens/KnownIsbn.tsx` to `IsbnField` for new media in the catalog form and for new copies in `CopyLines`, with its texts in both languages; verify in `tests/cataloguing-ui.mjs` title, number, and status of available, on-loan, and retired copies for differently written ISBNs, no notice for unknown or partial input or while editing, saving despite the notice without a question, the notice on an invoice and a donation line, a long list that scrolls, and that no request is made
+- [ ] 2.3 Add the `datalist` suggestions to the category and location fields; verify in `tests/cataloguing-ui.mjs` the offered values, two spellings both offered, a value of retired copies only left out, and a new value saved and offered for the next medium; open the popup by hand in both themes with `npm run desktop:isolated`
+
+## 3. Another copy
+
+- [ ] 3.1 Add `copyOf` to `CatalogEditor` and `src/main.tsx` and the button on the item page: filled form with its heading, copied cover, and the new record opened after saving; verify in `tests/cataloguing-ui.mjs` that a copy of a lent, purchased record and of a retired one has all details but a new number, status available, no history, origin, or retirement; that a stored cover appears and can be removed or replaced; that a DNB cover is shown and stored as reference only; that cancel adds nothing, an untouched form raises no question on Ctrl+F and a changed one does; and that browser mode offers no button (`npm run test:browser`)
+- [ ] 3.2 Add the button to the notice; verify in `tests/cataloguing-ui.mjs` that with only the ISBN entered it fills the form at once from the newest copy that is not retired, that with other input it asks, that declining keeps the draft and accepting replaces it, that focus is on the title, and that a lookup still running does not change the new form
+
+## 4. Guidance and overall check
+
+- [ ] 4.1 Describe the notice, another copy, suggestions, and the preset language in `DESKTOP.md`, and update affected statements in `PARITY_REVIEW.md`; verify each against the running application
+- [ ] 4.2 Add the notice and the form of another copy to `tests/screenshots-ui.mjs`; verify by eye in both themes at 1366 by 688 that nothing is clipped, and that `npm run test:theme` passes
+- [ ] 4.3 Run `npm run build`, `npm test`, `npm run test:browser`, `npm run test:behavior`, `node tests/cataloguing-ui.mjs`, `node tests/isbn-lookup-ui.mjs`, `node tests/covers-ui.mjs`, `node tests/acquisitions-ui.mjs`, `node tests/staff-catalog.mjs`, `node tests/workspace-ui.mjs`, and `openspec validate speed-up-cataloguing --strict`; verify that all pass
+
+## Workflow follow-up
+
+- Archive the change on its branch with the canonical spec synced, after review.
