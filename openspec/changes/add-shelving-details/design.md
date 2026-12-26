@@ -7,13 +7,14 @@ See `proposal.md` for the motivation. What shapes the approach, on `main` at ver
 - A catalog record is one row of `parity_catalog_items`. `category` is stored as `genre`; `location` and `publisher` exist already (`electron/records.ts`). `Records.addCatalogItem` fills absent optional values with null.
 - The catalog form works on `Catalog`, whose values are strings (`src/domain.ts`); `CatalogEditor` renders its text fields from one list and holds one draft for `useUnsaved`. `electron/main.ts` accepts only the listed fields on `parity:saveCatalog`.
 - The media list, Loans, lending from a person page and the copy picker of invoices and donations take `Book` (`src/api.ts`) from `listBooks()` and search with `searchMedia` (`src/media-search.ts`). `Book` has no media type and no shelving details.
+- Each migration step commits on its own (`electron/migrations.ts`), so a library of version 3 or 4 that fails at a later step stays at the last completed version.
 - The list order today is the order of `listBooks()`, `ORDER BY c.rowid`: oldest record first, apart from exact search matches. (`listCatalog()` sorts differently but does not feed the list.)
 - Lending from a person page shows the first 6 matches, the copy picker the first 8 (`src/screens/Lending.tsx`, `src/screens/acquisitions/CopyLines.tsx`).
 - Restore copies each table with `INSERT INTO main.t SELECT * FROM restore_source.t` (`electron/backup.ts`), which needs equal column counts and order.
 - Legacy import accepts exactly its old columns (`electron/legacy.ts`); CSV update changes only the columns it reads (`electron/library.ts`).
 - `tests/workspace-ui.mjs` requires eight complete rows at 1366 by 688 and nothing wider than the workspace.
 
-`speed-up-cataloguing` and `review-unborrowed-media` are planned, not yet implemented. The former adds `src/cataloguing.ts` with `copyDraft` (behind "Add another copy") and `valuesInUse`, native `datalist` suggestions for category and location, and passes `books` to `CatalogEditor`. The latter adds a "Not borrowed for" checkbox beside the availability filter, which orders the list longest unused first while no sort order is chosen.
+`speed-up-cataloguing` and `review-unborrowed-media` are planned, not yet implemented. The former adds `src/cataloguing.ts` with `copyDraft` (behind "Add another copy"), `valuesInUse` and `compareInventoryNumbers`, native `datalist` suggestions for category and location, and passes `books` to `CatalogEditor`. The latter adds a "Not borrowed for" checkbox beside the availability filter, which orders the list longest unused first while no sort order is chosen, applies its rule before `searchMedia` and has its own empty-list text.
 
 ## Goals / Non-Goals
 
@@ -33,7 +34,7 @@ See `proposal.md` for the motivation. What shapes the approach, on `main` at ver
 
 ### Four nullable columns in version 6
 
-`parity_catalog_items` gets `call_number TEXT`, `min_age INTEGER CHECK (min_age BETWEEN 0 AND 99)`, `series TEXT` and `series_volume TEXT`, all nullable, added with `ALTER TABLE` in one transaction after `ensureSafetyCopy(db, path + ".before-v6", 5, …)` over the version 5 tables, with the checkpoint `schema-v6-before-commit`. `validateCatalog` enforces 50, 0–99 integer, 255 and 20. Legacy import needs no code: its rows lack the columns and get null.
+`parity_catalog_items` gets `call_number TEXT`, `min_age INTEGER CHECK (min_age IS NULL OR (typeof(min_age) = 'integer' AND min_age BETWEEN 0 AND 99))`, `series TEXT` and `series_volume TEXT`, all nullable, added with `ALTER TABLE` in one transaction after `ensureSafetyCopy(db, path + ".before-v6", 5, …)` over the version 5 tables, with the checkpoint `schema-v6-before-commit`. `validateCatalog` enforces 50, 0–99 integer, 255 and 20. A plain range check would accept 1.5, and restore writes rows without `validateCatalog`; with the type check such a backup makes restore fail and roll back. Legacy import needs no code: its rows lack the columns and get null.
 
 *Alternative:* a separate table. It would avoid touching restore but add a join and a second write for four values of the same record.
 
@@ -57,22 +58,28 @@ Call number and series each get a native `datalist` with `valuesInUse` of the co
 
 ### One search, two tiers
 
-`searchMedia(books, query, compare?)` returns exact inventory number and ISBN matches first, as now. The other matches are split into those whose words are all found in today's fields, then those that need a new field. Without `compare` they are returned in that order, so every result found today keeps its relative position and new ones follow. This keeps the short pickers useful: a word such as "Roman" cannot push title matches out of the first six. With `compare` (a chosen sort order) both groups are sorted together.
+`searchMedia(books, query, order?)` returns exact inventory number and ISBN matches first, as now, and keeps the record ID as the stand-in for a missing inventory number (exact and word match). For the other matches, `order` decides:
 
-Loans keeps its own order by due date (`src/loans.ts`) and simply finds more. Ranking by call number as an exact match is not added.
+| `order` | Order of the other matches | Caller |
+| --- | --- | --- |
+| absent | words all found in today's fields first, then those needing a new field, each in input order | Catalog at Standard; lending from a person page; the copy picker |
+| `"input"` | input order, no tiers | Catalog at Standard with "Not borrowed for" on (longest unused first); Loans |
+| a comparator | sorted together | a chosen sort order |
+
+Loans then sorts by due date and title as today (`src/loans.ts`); its stable sort must not receive the tier order. The tiers keep the short pickers useful: a word such as "Roman" cannot push title matches out of the first six. Ranking by call number as an exact match is not added.
 
 ### Filtering and sorting live in `src/catalog-list.ts`
 
-The module takes the books and the filter values and returns the listed books, the number hidden only for lack of an age, and the value lists; and it provides the comparator per sort key. It has no runtime imports, so Node tests load it like `media-search.ts`.
+The module takes the books that already passed the view, the availability filter, "Not borrowed for" and the query words, plus the filter values, and returns the listed books, the number hidden only for lack of an age, and the value lists; and it provides the comparator per sort key. Its test bundles it with esbuild, like `tests/isbn-lookup.mjs`, because it imports from `cataloguing.ts`.
 
 - **Values:** category, location and language lists hold the trimmed values of the current view's media, grouped without regard to case, sorted as German text; a chosen value stays listed even if no medium has it any more. Matching uses the same folding. Unlike the form suggestions, which show each spelling so that staff notice and correct them, a filter is for finding and joins them. Media type offers the fixed `catalogTypes`. Language is included because it costs one more list of the same kind.
 - **Age:** `minAge` set and at most the entered number. Hiding media without an age is deliberate: listing them would offer unclassified adult titles to a child. The count line says how many are hidden, so an unfilled library does not look empty without explanation.
-- **Sorting:** one `Intl.Collator("de", { numeric: true, sensitivity: "base" })`. Missing values last; ties by title, then inventory number. Year compares numbers. Series compares series, then volume. A volume without a series sorts with "no series". Author compares the surname: the text as written if it contains a comma, otherwise its last word first, since records hold "First Last" (the ISBN lookup stores it so).
-- **Standard order:** the input order is left alone. While "Not borrowed for" is on, that is its longest-unused order; any chosen sort replaces it.
+- **Sorting:** inventory numbers use `compareInventoryNumbers` from `speed-up-cataloguing`; no second rule is defined here (numbering restarts each year, `electron/library.ts`). Text uses one `Intl.Collator("de", { numeric: true, sensitivity: "base" })`. Missing values last; ties by title, then inventory number. Year compares numbers. Series compares series, then volume. A volume without a series sorts with "no series". Author compares the surname: the text as written if it contains a comma, otherwise its last word first, since records hold "First Last" (the ISBN lookup stores it so).
+- **Standard order:** the input order is left alone. While "Not borrowed for" is on, that is its longest-unused order; any chosen sort replaces it and stays when that filter is turned off.
 
 ### Layout: sort beside the availability filter, filters on demand
 
-The second row of the list header gains a "Sort by" select and a "Filters" button (`aria-expanded`). The button opens a third, wrapping row with the five filters; that row stays while one of them is set, so no filter is ever hidden. "Clear filters" appears whenever any filter, including availability and "Not borrowed for", is active, and also in the empty state. Without filters the header is as high as today, so eight rows still fit at 1366 by 688. With the filter row open, eight rows must still fit at 1366 by 768, the size the specification names.
+The second row of the list header gains a "Sort by" select and a "Filters" button (`aria-expanded`). The button opens a third, wrapping row with the five filters; that row stays while one of them is set, so no filter is ever hidden. "Clear filters" appears whenever any filter, including availability and "Not borrowed for", is active, and also in the empty state. Without filters the header is as high as today, so eight rows still fit at 1366 by 688. With the filter row open, also together with "Not borrowed for", eight rows must still fit at 1366 by 768, the size the specification names.
 
 While sorted by call number or series, the small line under the title starts with that value; no column is added.
 
@@ -90,7 +97,7 @@ State lives in `App` next to `onlyAvailable`; `navigate("catalog")` resets it, o
 | Volume | Band |
 | Filters | Filter |
 | Category / Location / Language (existing) | Kategorie / Standort / Sprache |
-| Media type | Medienart |
+| Media type (existing `type`) | Medientyp |
 | Suitable for age | Geeignet für Alter |
 | All (filter choice) | Alle |
 | Clear filters | Filter zurücksetzen |
@@ -101,7 +108,7 @@ State lives in `App` next to `onlyAvailable`; `navigate("catalog")` resets it, o
 | Title / Author / Inventory number (existing fields) | Titel / Autor / Inventarnummer |
 | Call number / Year / Series and volume | Signatur / Erscheinungsjahr / Reihe und Band |
 
-The empty text applies while a filter is active; otherwise today's text stays.
+The empty text applies while one of these filters or availability is active and "Not borrowed for" is off; with it on, the text of `collection-review` stays; without any filter, today's text stays.
 
 ## Risks / Trade-offs
 
@@ -114,14 +121,3 @@ The empty text applies while a filter is active; otherwise today's text stays.
 ## Migration Plan
 
 Upgrade happens on first start as above. Rollback: close the application and restore `MiniBiblio.sqlite.before-v6.bak` as `DESKTOP.md` describes; changes made after the upgrade are lost. `stocktaking` takes version 7 and will modify the upgrade requirement again.
-
-## Open Questions
-
-Choices made within the brief that the maintainer may want to revisit; none blocks implementation.
-
-- Media without a recommended age are hidden by the age filter.
-- "Natural number order" compares inventory numbers from left to right. With the format "{number}/{year}", numbers of different years interleave; it does not group by year.
-- Author sorting uses the last word as surname.
-- Sorting is ascending only; "newest year first" is not offered.
-- Leading articles ("Der", "The") count in title sorting.
-- Invoice and donation lines do not get the new fields.

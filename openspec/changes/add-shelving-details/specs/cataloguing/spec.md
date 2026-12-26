@@ -21,8 +21,8 @@ The desktop catalog form SHALL let staff enter for each copy an optional call nu
 - **WHEN** a staff member saves the volume "3a"
 - **THEN** the copy shows "3a"
 
-#### Scenario: CSV update of a copy with details
-- **WHEN** a CSV import in update mode matches a copy with shelving details
+#### Scenario: CSV update without these values
+- **WHEN** a CSV import in update mode matches a copy with shelving details and supplies no values for them
 - **THEN** the details stay as they were
 
 ### Requirement: The item page shows the shelving details that are filled

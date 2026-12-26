@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Search matches each query word across searchable fields
-The shared media search SHALL match every non-empty query word against title, author, inventory number, ISBN, borrower, call number, series, category, location and publisher, regardless of word order or which of these fields contains a word.
+The shared media search SHALL match every non-empty query word against title, author, inventory number (and the record identifier that stands in for a missing one), ISBN, borrower, call number, series, category, location and publisher, regardless of word order or which of these fields contains a word.
 
 #### Scenario: Match words in different fields and order
 - **GIVEN** a medium has "Pippi Longstocking" as its title and "Astrid Lindgren" as its author

@@ -41,6 +41,11 @@ With "suitable for age" set, the list SHALL contain only media whose recommended
 - **WHEN** a staff member sets the age 12
 - **THEN** only the one from 6 is listed and the list says that two without an age are hidden
 
+#### Scenario: Count only what the age alone hides
+- **GIVEN** media without an age, of which some do not match the search, the category, availability or "Not borrowed for"
+- **WHEN** a staff member sets an age
+- **THEN** only those matching everything else are counted as hidden
+
 #### Scenario: No age set
 - **WHEN** the age field is empty
 - **THEN** media with and without an age are listed
@@ -54,8 +59,19 @@ While any filter of the list is active, the list SHALL show the chosen filters a
 - **THEN** all three filters are off and the list shows all matches of the search
 
 #### Scenario: Nothing matches
+- **GIVEN** "Not borrowed for" is off
 - **WHEN** search and filters leave no medium
 - **THEN** the list says that nothing matches them and offers to clear the filters
+
+#### Scenario: Nothing matches with "Not borrowed for"
+- **GIVEN** "Not borrowed for" is on, alone or with other filters
+- **WHEN** no medium matches
+- **THEN** the list keeps that filter's explanation about newly added media and offers to clear the filters
+
+#### Scenario: Turn off only "Not borrowed for"
+- **GIVEN** "Not borrowed for" and a category are chosen and the list is sorted by title
+- **WHEN** a staff member turns "Not borrowed for" off
+- **THEN** the category stays chosen and the list stays sorted by title
 
 #### Scenario: Return from a record
 - **GIVEN** filters and a sort order are chosen
@@ -68,16 +84,11 @@ While any filter of the list is active, the list SHALL show the chosen filters a
 - **THEN** no filter is active and the list is in its standard order
 
 ### Requirement: The media list can be sorted
-The desktop media list SHALL offer sorting by title, author, inventory number, call number, year, and series with volume, all ascending. It SHALL start with the standard order: the order in which media were added, or the order of an active filter that has its own.
+The desktop media list SHALL offer sorting by title, author, inventory number, call number, year, and series with volume, all ascending. It SHALL start with the standard order: the order in which media were added or, while "Not borrowed for" is on, longest unused first. Exact inventory number and ISBN matches SHALL stay first in every order.
 
 #### Scenario: Standard order
 - **WHEN** a staff member opens Catalog
 - **THEN** media appear in the order in which they were added
-
-#### Scenario: Inventory numbers count as numbers
-- **GIVEN** the inventory numbers "9/26", "10/26" and "100/26"
-- **WHEN** a staff member sorts by inventory number
-- **THEN** they appear in that order
 
 #### Scenario: Series with volumes
 - **GIVEN** volumes "10", "2" and "1" of one series
@@ -98,14 +109,28 @@ The desktop media list SHALL offer sorting by title, author, inventory number, c
 - **WHEN** a staff member enters an exact inventory number that also occurs in other titles
 - **THEN** the medium with that number is first and the other matches follow by title
 
-#### Scenario: Replace the order of another filter
+#### Scenario: Replace longest unused first
 - **GIVEN** the "Not borrowed for" filter is on
 - **WHEN** a staff member sorts by title
 - **THEN** the filtered media are ordered by title
+- **AND** they stay ordered by title when the filter is turned off
 
 #### Scenario: See what the order follows
 - **WHEN** a staff member sorts by call number or series
 - **THEN** each row shows the call number, or the series and volume, it has
+
+### Requirement: Inventory numbers sort by year and number
+Sorted by inventory number, numbers of the form number/year SHALL come first, ordered by year and then number, and all other numbers SHALL follow in natural text order, in which digits count as numbers.
+
+#### Scenario: Numbering restarts each year
+- **GIVEN** the inventory numbers "100/25", "10/26" and "9/26"
+- **WHEN** a staff member sorts by inventory number
+- **THEN** they appear as "100/25", "9/26", "10/26"
+
+#### Scenario: Numbers of another form
+- **GIVEN** the inventory numbers "MB-10", "MB-9" and "3/26"
+- **WHEN** a staff member sorts by inventory number
+- **THEN** they appear as "3/26", "MB-9", "MB-10"
 
 ### Requirement: Filtering and sorting keep the selection
 Changing a filter or the sort order SHALL keep the selected copies, and the application SHALL count those not displayed.
@@ -116,9 +141,19 @@ Changing a filter or the sort order SHALL keep the selected copies, and the appl
 - **THEN** two copies are selected, one of them reported as not displayed
 
 ### Requirement: Direct matches come before matches in additional details
-Without a chosen sort order, search results SHALL list media matching by title, author, inventory number, ISBN or borrower before media that match only with the help of call number, series, category, location or publisher. This SHALL apply wherever media are searched, after exact inventory number and ISBN matches.
+Ordinary catalog search in the standard order, and the short pickers, SHALL list matches by title, author, inventory number, ISBN or borrower before matches that need call number, series, category, location or publisher, after exact matches. A chosen sort order, "Not borrowed for" and Loans SHALL keep their own order.
 
-#### Scenario: A word that is also a category
-- **GIVEN** a medium titled "Der Roman der Rose" and many media of the category "Roman"
-- **WHEN** a staff member searches for "Roman" while lending from a person page
+#### Scenario: Catalog search and pickers
+- **GIVEN** a medium titled "Der Roman der Rose", added after many media of the category "Roman"
+- **WHEN** a staff member searches for "Roman" in Catalog in the standard order, or while lending from a person page or picking a copy for an invoice
 - **THEN** "Der Roman der Rose" comes before the media that match by category only
+
+#### Scenario: Longest unused first
+- **GIVEN** "Not borrowed for" is on and the sort is Standard
+- **WHEN** a search matches an older unused copy by its location and a newer one by its title
+- **THEN** the older unused copy comes first
+
+#### Scenario: Loans
+- **GIVEN** a loan matching by category that is due before a loan matching by title
+- **WHEN** a staff member searches Loans for that word
+- **THEN** the loan due earlier comes first

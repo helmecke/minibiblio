@@ -3,10 +3,10 @@
 ## MODIFIED Requirements
 
 ### Requirement: Existing libraries upgrade without changing records
-The desktop application SHALL upgrade an existing library to support acquisitions, covers and shelving details after making a safety copy, without changing existing records. If the safety copy or the upgrade fails, the library SHALL remain as it was.
+The desktop application SHALL upgrade an existing library to support acquisitions, covers and shelving details after making a safety copy, without changing existing records. If the safety copy or the upgrade fails, every record SHALL remain as it was, in the last library format that was completed.
 
 #### Scenario: Open an existing library
-- **GIVEN** a library from the previous application version, with acquisitions data and covers
+- **GIVEN** a library from before shelving details, with acquisitions data and covers
 - **WHEN** the new version opens it
 - **THEN** a safety copy of the previous state exists, all records including acquisitions data and covers are unchanged and no copy has a call number, recommended age, series or volume
 
@@ -23,6 +23,11 @@ The desktop application SHALL upgrade an existing library to support acquisition
 - **WHEN** the upgrade fails before it is finished
 - **THEN** the library is still in the previous version with unchanged records
 
+#### Scenario: Failure late in a long upgrade
+- **GIVEN** a library from before acquisitions or covers
+- **WHEN** the step that adds shelving details fails
+- **THEN** all records are unchanged, the library is in the format completed before that step and the next start finishes the upgrade
+
 ## ADDED Requirements
 
 ### Requirement: Shelving details follow backup, restore and import
@@ -35,7 +40,7 @@ A backup SHALL contain every copy's call number, recommended age, series and vol
 
 #### Scenario: Restore an earlier backup
 - **GIVEN** a library with shelving details
-- **WHEN** a staff member restores a backup from the previous application version
+- **WHEN** a staff member restores a backup from before shelving details
 - **THEN** a safety copy is made, the backup's records and covers are restored and no copy has shelving details
 
 #### Scenario: Legacy import

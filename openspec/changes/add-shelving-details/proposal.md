@@ -28,7 +28,7 @@ A record says what a medium is, but not where it goes on the shelf or for whom i
 
 ## Dependency
 
-- `speed-up-cataloguing` must land first: this change extends its "Add another copy" and reuses its suggestions.
+- `speed-up-cataloguing` must land first: this change extends its "Add another copy" and reuses its suggestions and inventory number comparison.
 - `review-unborrowed-media` lands before this one. Its "Not borrowed for" filter combines with the filters here, and a chosen sort order replaces its ordering.
 
 ## Impact
