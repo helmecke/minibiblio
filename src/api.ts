@@ -15,6 +15,8 @@ export type Book = {
   publisher?: string;
   language?: string;
   location?: string;
+  /** Desktop only: when the catalog record was created. */
+  addedAt?: string;
   /** Desktop only; absent while no origin is recorded. */
   origin?: Origin;
   /** Desktop only; present while the copy is retired. */

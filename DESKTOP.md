@@ -70,6 +70,28 @@ nobody is preselected.
 Browser mode has Loans and returns, but no person page and no lending of several
 media. `node tests/loans-ui.mjs` checks all of this in the desktop application.
 
+## Media not borrowed for a while
+
+For the yearly review of the collection, "Not borrowed for" in the list of all
+media shows the copies that were neither added nor lent within 1, 2, 3 (the
+preset) or 5 years, with the date of the last loan and the date added, longest
+unused first. A loan counts by the day it began. Retired copies and copies on
+loan are never listed. Staff select and retire from the list as usual; nothing
+is retired automatically. Browser mode has no such filter.
+
+The limits follow from what the application can know:
+
+- "Added" is when the catalog record was created, not a purchase or donation
+  date. Loans from before MiniBiblio are unknown unless a legacy import brought
+  them.
+- A library that filled its catalog by CSV import gets an empty list until the
+  chosen period has passed since the import.
+- A legacy import keeps the creation date of the old system, which is when the
+  record was entered there.
+- Deleting a record and entering the copy again starts the period anew.
+
+`node tests/collection-review-ui.mjs` checks this in the desktop application.
+
 ## Acquisitions
 
 The desktop application records invoices with their files, donated media, money
@@ -260,6 +282,7 @@ node tests/backup-restore-ui.mjs
 node tests/crash-recovery.mjs
 node tests/workspace-ui.mjs
 node tests/loans-ui.mjs
+node tests/collection-review-ui.mjs
 node tests/screenshots-ui.mjs
 node tests/isbn-lookup-ui.mjs
 node tests/covers-ui.mjs

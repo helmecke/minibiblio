@@ -15,6 +15,12 @@ const { openLibrary } = createRequire(import.meta.url)(outfile);
 const domainFile = join(directory, "domain.cjs");
 await build({ entryPoints: ["src/domain.ts"], outfile: domainFile, platform: "node", format: "cjs", bundle: true });
 const { extendedDueDate, loanStatusAt, localDate } = createRequire(import.meta.url)(domainFile);
+const cataloguingFile = join(directory, "cataloguing.cjs");
+await build({ entryPoints: ["src/cataloguing.ts"], outfile: cataloguingFile, platform: "node", format: "cjs", bundle: true });
+const { compareInventoryNumbers } = createRequire(import.meta.url)(cataloguingFile);
+const reviewFile = join(directory, "collection-review.cjs");
+await build({ entryPoints: ["src/collection-review.ts"], outfile: reviewFile, platform: "node", format: "cjs", bundle: true });
+const { calendarDay, lastLoanDate, reviewBoundary, unusedMedia } = createRequire(import.meta.url)(reviewFile);
 
 let sequence = 0;
 const nextPath = () => join(directory, `library-${++sequence}.sqlite`);
@@ -790,4 +796,139 @@ test("borrowers are the active patrons with their membership numbers, ordered by
     assert.ok(first.membershipId < second.membershipId, "namesakes by number");
     assert.ok([first.id, second.id].includes(patronId));
   } finally { close(); }
+});
+
+test("inventory numbers of the form number/year sort by year, then number, before all others", () => {
+  const today = new Date(2026, 5, 15);
+  const sorted = list => [...list].sort((a, b) => compareInventoryNumbers(a, b, today));
+  assert.deepEqual(sorted(["MB-10", "1/2010", "    3/9", "1/200", "2/09", "MB-2", "1/98", "1/9"]),
+    ["1/98", "1/9", "2/09", "    3/9", "1/2010", "1/200", "MB-2", "MB-10"]);
+  assert.deepEqual(sorted(["10 / 26", "2/26", "11/25"]), ["11/25", "2/26", "10 / 26"]);
+  // The current two-digit year belongs to this century, the next one to the last.
+  assert.deepEqual(sorted(["1/26", "1/27", "1/2000"]), ["1/27", "1/2000", "1/26"]);
+  assert.ok(compareInventoryNumbers("1/27", "1/26", new Date(2027, 0, 1)) > 0);
+  // Texts the collator takes for equal still have one order, and mixed forms order consistently.
+  const ordered = sorted(["1/26", "01/26", " 1/26", "1/2026", "MB-1", "MB-01", "1/200", "9", "09"]);
+  assert.deepEqual(sorted([...ordered].reverse()), ordered);
+  for (let first = 0; first < ordered.length; first++) {
+    for (let second = first + 1; second < ordered.length; second++) {
+      assert.ok(compareInventoryNumbers(ordered[first], ordered[second], today) < 0, `${ordered[first]} before ${ordered[second]}`);
+      assert.ok(compareInventoryNumbers(ordered[second], ordered[first], today) > 0, `${ordered[second]} after ${ordered[first]}`);
+    }
+  }
+});
+
+test("a medium carries the time its record was created as the date it was added", () => {
+  const before = new Date().toISOString();
+  const { path, library: rules, close, bookId } = library();
+  const added = id => rules.listBooks().find(book => book.id === id).addedAt;
+  try {
+    const created = added(bookId);
+    assert.ok(created >= before && created <= new Date().toISOString());
+    // An old creation date shows that later changes keep it.
+    sql(path, db => db.prepare("UPDATE parity_catalog_items SET created_at='2020-05-01T10:00:00Z' WHERE id=?").run(bookId));
+    rules.saveCatalog({ ...item, id: bookId, title: "Renamed" });
+    assert.equal(added(bookId), "2020-05-01T10:00:00Z", "edit");
+    const number = rules.listCatalog()[0].catalog_id;
+    const imported = new Date().toISOString();
+    assert.equal(rules.importCsv(Buffer.from(`title,catalog_id\nUpdated,${number}\n`), "update").updated_count, 1);
+    assert.equal(rules.importCsv(Buffer.from("title,catalog_id\nInserted,C-9\n")).success_count, 1);
+    assert.equal(added(bookId), "2020-05-01T10:00:00Z", "CSV update");
+    assert.ok(rules.listBooks().find(book => book.catalogId === "C-9").addedAt >= imported, "CSV insert");
+    assert.ok(!unusedMedia(rules.listBooks(), 1, new Date()).some(book => book.catalogId === "C-9"), "a CSV insert is not unused");
+    const stamp = "2019-03-04T05:06:07+01:00", id = "11111111-1111-4111-8111-111111111111";
+    const patron = "22222222-2222-4222-8222-222222222222", lentAt = "2022-06-15T12:00:00Z";
+    rules.replaceLegacy({ data: {
+      catalog_items: [{ id, catalog_id: "1/19", type: "book", title: "Old", author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "German", location: null, status: "available", created_at: stamp, updated_at: stamp }],
+      patrons: [{ id: patron, membership_id: "LIB-22", first_name: "Fictional", last_name: "Patron", email: null, phone: null, address: null, birthdate: null, status: "active", created_at: stamp, updated_at: stamp }],
+      loans: [{ id: "33333333-3333-4333-8333-333333333333", loan_id: "L-1", catalog_item_id: id, patron_id: patron, checkout_date: lentAt, due_date: "2022-06-29T12:00:00Z", return_date: "2022-06-20T12:00:00Z", status: "returned", notes: null, created_at: lentAt, updated_at: lentAt }],
+      app_settings: []
+    } });
+    assert.equal(added(id), stamp, "legacy import");
+    const [listed] = unusedMedia(rules.listBooks(), 3, new Date(2026, 11, 26, 12));
+    assert.deepEqual([listed?.id, calendarDay(listed?.addedAt), lastLoanDate(listed)], [id, localDate(stamp), localDate(lentAt)], "eligible with both exported dates");
+  } finally { close(); }
+});
+
+/** A copy as the media list holds it, added long ago and never lent unless said otherwise. */
+const copy = (title, change = {}) => ({ id: title, catalogId: title, title, status: "available", addedAt: local(2020, 1, 1).toISOString(), history: [], ...change });
+const lentOn = (...days) => days.map(([year, month, day]) => ({ checkoutAt: local(year, month, day).toISOString(), returnedAt: local(2026, 12, 1).toISOString() }));
+const titles = books => books.map(book => book.title);
+/** Made inside each test: the zone checks above can leave another zone in effect. */
+const reviewDay = () => local(2026, 12, 26);
+
+test("only copies neither added nor lent within the period are listed", () => {
+  assert.equal(reviewBoundary(3, reviewDay()), "2023-12-26");
+  const books = [
+    copy("never lent"),
+    copy("lent the day before", { history: lentOn([2023, 12, 25]) }),
+    copy("lent on the first day", { history: lentOn([2023, 12, 26]) }),
+    copy("added the day before", { addedAt: local(2023, 12, 25, 23, 59).toISOString() }),
+    copy("added on the first day", { addedAt: local(2023, 12, 26, 0, 0).toISOString() }),
+    // Returned this month, but the loan itself began before the period.
+    copy("returned lately", { history: lentOn([2022, 5, 1]) }),
+    copy("lent again", { history: lentOn([2024, 1, 1], [2021, 1, 1]) }),
+    copy("retired", { retirement: { date: "2025-01-01", reason: "lost", note: "", locked: false } }),
+    copy("on loan", { patron: "Anna Beispiel", status: "borrowed" }),
+    copy("borrowed without a loan", { status: "borrowed" }),
+    copy("damaged", { status: "damaged" }),
+    copy("lost", { status: "lost" }),
+    copy("without a date", { addedAt: undefined })
+  ];
+  assert.deepEqual(titles(unusedMedia(books, 3, reviewDay())).sort(), ["added the day before", "damaged", "lent the day before", "lost", "never lent", "returned lately"]);
+  assert.deepEqual(titles(unusedMedia(books, 5, reviewDay())).sort(), ["damaged", "lost", "never lent"]);
+});
+
+test("the period begins on a local calendar date, on 1 March for a missing 29 February", () => {
+  const leapDay = local(2028, 2, 29);
+  assert.equal(reviewBoundary(1, leapDay), "2027-03-01");
+  assert.deepEqual(titles(unusedMedia([copy("28 February", { history: lentOn([2027, 2, 28]) }), copy("1 March", { history: lentOn([2027, 3, 1]) })], 1, leapDay)), ["28 February"]);
+  // An ordinary day keeps its month and day, also in a year without 29 February.
+  assert.equal(reviewBoundary(1, local(2028, 7, 15)), "2027-07-15");
+  assert.equal(reviewBoundary(1, local(2028, 3, 1)), "2027-03-01");
+  inTimeZones(() => {
+    // The later moment has the earlier text.
+    const history = [{ checkoutAt: "2023-12-26T00:30:00+14:00" }, { checkoutAt: "2023-12-25T20:00:00-10:00" }];
+    assert.equal(lastLoanDate(copy("offsets", { history })), "2023-12-26");
+    assert.deepEqual(unusedMedia([copy("offsets", { history })], 3, reviewDay()), []);
+  }, ["Europe/Berlin"]);
+});
+
+test("the longest unused copy comes first, then by title and inventory number", () => {
+  const books = [
+    copy("lent four years ago", { addedAt: local(2018, 1, 1).toISOString(), history: lentOn([2022, 6, 1]) }),
+    copy("lent five years ago", { history: lentOn([2021, 6, 1]) }),
+    copy("B", { catalogId: "1/20" }),
+    copy("A", { catalogId: "10/26" }),
+    copy("A", { catalogId: "2/26" }),
+    copy("A", { catalogId: "10/25" }),
+    copy("added six years ago", { addedAt: local(2020, 1, 1).toISOString() })
+  ];
+  assert.deepEqual(unusedMedia(books, 3, reviewDay()).map(book => [book.title, book.catalogId]), [
+    ["A", "10/25"], ["A", "2/26"], ["A", "10/26"], ["added six years ago", "added six years ago"], ["B", "1/20"],
+    ["lent five years ago", "lent five years ago"], ["lent four years ago", "lent four years ago"]
+  ]);
+});
+
+test("a stored date without a time is that calendar day, a moment its local day", () => inTimeZones(() => {
+  // 9 March 2025 is the day the clocks change in New York.
+  assert.equal(calendarDay("2025-03-09"), "2025-03-09");
+  assert.equal(calendarDay(local(2025, 3, 9, 0, 0).toISOString()), "2025-03-09");
+  assert.equal(calendarDay(local(2025, 3, 8, 23, 59).toISOString()), "2025-03-08");
+  const lent = checkoutAt => copy(checkoutAt, { history: [{ checkoutAt }] });
+  const books = ["2025-03-09", "2025-03-08", local(2025, 3, 9, 0, 0).toISOString(), local(2025, 3, 8, 23, 59).toISOString()].map(lent);
+  assert.deepEqual(titles(unusedMedia(books, 3, local(2028, 3, 9))).sort(), [books[1].title, books[3].title].sort());
+  assert.deepEqual(titles(unusedMedia([copy("added on the day", { addedAt: "2025-03-09" }), copy("added before", { addedAt: "2025-03-08" })], 3, local(2028, 3, 9))), ["added before"]);
+}));
+
+test("a copy with a date that cannot be read is not listed", () => {
+  const old = lentOn([2020, 6, 1])[0];
+  for (const value of ["", "unknown", "2020-13-45"]) assert.equal(calendarDay(value), undefined, value);
+  const books = [
+    copy("readable", { history: [old] }),
+    copy("added unreadable", { addedAt: "unknown" }),
+    copy("only loan unreadable", { history: [{ checkoutAt: "unknown" }] }),
+    copy("one loan unreadable", { history: [old, { checkoutAt: "" }] })
+  ];
+  assert.deepEqual(titles(unusedMedia(books, 3, reviewDay())), ["readable"]);
 });
