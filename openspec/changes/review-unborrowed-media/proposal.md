@@ -24,7 +24,7 @@ None. Retiring, selection, search ranking, the availability filter and returning
 
 ## Dependency
 
-Lands after `speed-up-cataloguing` (release order) but needs nothing from it.
+Depends on `speed-up-cataloguing`, which lands first: the list breaks ties with its `compareInventoryNumbers`.
 
 ## Impact
 

@@ -19,6 +19,7 @@ The desktop application SHALL offer in the list of all media a filter "Not borro
 - **THEN** the copy appears in the list
 
 #### Scenario: Turn the filter off
+- **GIVEN** no other filter or sort is active
 - **WHEN** a staff member turns the filter off
 - **THEN** the list shows all media in its usual order without the two date columns
 
@@ -60,7 +61,7 @@ With the filter on, a copy is eligible only if it is not retired or on loan, was
 - **THEN** both are listed with their status
 
 ### Requirement: The period is counted in local calendar days
-The period SHALL begin on the local calendar date the chosen number of years before today, or on 1 March if that year has no 29 February. A copy added or lent on that date or later SHALL NOT be listed.
+The period SHALL begin on the local calendar date the chosen number of years before today. If today is 29 February and that year has none, it SHALL begin on 1 March. A copy added or lent on that date or later SHALL NOT be listed.
 
 #### Scenario: On the first day of the period
 - **GIVEN** today is 26 December 2026

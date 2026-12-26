@@ -42,11 +42,11 @@ The last loan is the latest `checkoutAt` in the history, whatever its status, as
 
 ### The boundary is a real calendar date
 
-The boundary is today's local date with the year reduced by the period, written `YYYY-MM-DD`; where that date does not exist (29 February), it is 1 March, so that the hint never names an impossible date. A copy is eligible if `localDate(addedAt)` and the last loan date are both before it.
+The boundary is today's local date with the year reduced by the period, written `YYYY-MM-DD`; if today is 29 February and that year has none, it is 1 March, so that the hint never names an impossible date. A copy is eligible if `localDate(addedAt)` and the last loan date are both before it.
 
 ### One small module holds the rule
 
-`src/collection-review.ts` takes the books, the period and `now` and returns the listed books in order: `lastLoan ?? addedAt` ascending, then title, then inventory number (natural text order until `add-shelving-details` defines the order of inventory numbers). It also provides the last loan date and the boundary for the row and the hint. Its test for "on loan or retired" is the one `canRetire` uses today; `canRetire` calls it, so that a later change to what is selectable (`print-labels`) does not change this list.
+`src/collection-review.ts` takes the books, the period and `now` and returns the listed books in order: `lastLoan ?? addedAt` ascending, then title, then inventory number by `compareInventoryNumbers` from `src/cataloguing.ts`, which `speed-up-cataloguing` adds. It also provides the last loan date and the boundary for the row and the hint. Its test for "on loan or retired" is the one `canRetire` uses today; `canRetire` calls it, so that a later change to what is selectable (`print-labels`) does not change this list.
 
 `main.tsx` applies the module before `searchMedia`, so exact number and ISBN hits stay first and the existing ranking requirement holds. The availability filter applies as today.
 

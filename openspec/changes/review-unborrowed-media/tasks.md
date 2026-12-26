@@ -1,11 +1,11 @@
 # Tasks
 
-Every task ends with `npm run build` and `npm test` passing and is committed on its own. UI scripts need a current build and use disposable profiles.
+Start after `speed-up-cataloguing` is on `main`. Every task ends with `npm run build` and `npm test` passing and is committed on its own. UI scripts need a current build and use disposable profiles.
 
 ## 1. Rule
 
 - [ ] 1.1 Send `created_at` as `addedAt` from `listBooks` (`electron/library.ts`, `src/api.ts`); verify in `tests/library-rules.mjs` that a new item has its creation time, that editing it and a CSV update keep it, that a CSV insert gets the import time, and that a legacy import keeps the exported value.
-- [ ] 1.2 Add `src/collection-review.ts` with the filter, order, last loan date and boundary of `design.md`, and let `canRetire` use its test; verify in `tests/library-rules.mjs` (bundled like `src/domain.ts`), with a fixed `now`: never lent and old; lent on the day before and on the first day of the period; added on the first day; 29 February, with 1 March as the boundary; several loans with different offsets; a returned loan that began before the period; retired, on loan, `borrowed` without a loan, damaged and lost copies; and the order with ties.
+- [ ] 1.2 Add `src/collection-review.ts` with the filter, order, last loan date and boundary of `design.md`, and let `canRetire` use its test; verify in `tests/library-rules.mjs` (bundled like `src/domain.ts`), with a fixed `now`: never lent and old; lent on the day before and on the first day of the period; added on the first day; 29 February, with 1 March as the boundary; an ordinary day whose target year is not a leap year, which keeps its own month and day; several loans with different offsets; a returned loan that began before the period; retired, on loan, `borrowed` without a loan, damaged and lost copies; and the order, with ties on date and title broken by `compareInventoryNumbers` ("2/26" before "10/26", "10/25" before "2/26").
 
 ## 2. Catalog
 
