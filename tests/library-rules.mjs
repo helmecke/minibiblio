@@ -15,6 +15,9 @@ const { openLibrary } = createRequire(import.meta.url)(outfile);
 const domainFile = join(directory, "domain.cjs");
 await build({ entryPoints: ["src/domain.ts"], outfile: domainFile, platform: "node", format: "cjs", bundle: true });
 const { extendedDueDate, loanStatusAt, localDate } = createRequire(import.meta.url)(domainFile);
+const cataloguingFile = join(directory, "cataloguing.cjs");
+await build({ entryPoints: ["src/cataloguing.ts"], outfile: cataloguingFile, platform: "node", format: "cjs", bundle: true });
+const { compareInventoryNumbers } = createRequire(import.meta.url)(cataloguingFile);
 
 let sequence = 0;
 const nextPath = () => join(directory, `library-${++sequence}.sqlite`);
@@ -790,4 +793,15 @@ test("borrowers are the active patrons with their membership numbers, ordered by
     assert.ok(first.membershipId < second.membershipId, "namesakes by number");
     assert.ok([first.id, second.id].includes(patronId));
   } finally { close(); }
+});
+
+test("inventory numbers of the form number/year sort by year, then number, before all others", () => {
+  const today = new Date(2026, 5, 15);
+  const sorted = list => [...list].sort((a, b) => compareInventoryNumbers(a, b, today));
+  assert.deepEqual(sorted(["MB-10", "1/2010", "    3/9", "1/200", "2/09", "MB-2", "1/98", "1/9"]),
+    ["1/98", "1/9", "2/09", "    3/9", "1/2010", "1/200", "MB-2", "MB-10"]);
+  assert.deepEqual(sorted(["10 / 26", "2/26", "11/25"]), ["11/25", "2/26", "10 / 26"]);
+  // The current two-digit year belongs to this century, the next one to the last.
+  assert.deepEqual(sorted(["1/26", "1/27", "1/2000"]), ["1/27", "1/2000", "1/26"]);
+  assert.ok(compareInventoryNumbers("1/27", "1/26", new Date(2027, 0, 1)) > 0);
 });
