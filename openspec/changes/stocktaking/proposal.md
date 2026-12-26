@@ -17,9 +17,10 @@ A small library cannot check whether the copies in its records are still on the 
 
 Out of scope: several computers at once, importing files from memory scanners, RFID, entering ISBNs, exporting or printing the lists, deleting or editing finished stocktakes, and sounds.
 
-Depends on three changes that land before this one:
+Depends on four changes that land before this one:
 
-- `add-shelving-details`: the call number (Signatur), the library format version this change builds on, the matching of locations and categories, and the order of inventory numbers.
+- `speed-up-cataloguing`: the order of inventory numbers.
+- `add-shelving-details`: the call number (Signatur), library format 6, on which this change builds format 7, and the matching of locations and categories.
 - `export-catalog-csv`: the sidebar with "CSV files", which the navigation delta builds on.
 - `print-labels`: how a scanned or typed inventory number finds a copy.
 

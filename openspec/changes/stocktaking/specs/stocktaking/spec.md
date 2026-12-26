@@ -79,9 +79,9 @@ An entry SHALL find the copy whose stored inventory number equals it exactly, ot
 - **THEN** both are named as matching and nothing is recorded
 
 #### Scenario: Scan a printed label
-- **GIVEN** a copy whose number is padded with spaces and whose barcode label was made by the application, and no other copy matching that number
-- **WHEN** a scanner reads the label into the field
-- **THEN** that copy is recorded
+- **GIVEN** copies numbered " A1", with a leading space, and "A1"
+- **WHEN** a scanner reads the barcode label of " A1" into the field
+- **THEN** only the copy " A1" is recorded
 
 #### Scenario: Unknown number
 - **WHEN** a staff member enters a number that no copy has

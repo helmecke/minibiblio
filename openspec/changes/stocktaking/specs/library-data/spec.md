@@ -1,14 +1,50 @@
 # Spec Delta
 
+## MODIFIED Requirements
+
+### Requirement: Existing libraries upgrade without changing records
+The desktop application SHALL upgrade an existing library to support acquisitions, covers, shelving details and stocktakes after making a safety copy, without changing existing records. If the safety copy or the upgrade fails, every record SHALL remain as it was, in the last library format that was completed.
+
+#### Scenario: Open an existing library
+- **GIVEN** a library from before shelving details, with acquisitions data and covers
+- **WHEN** the new version opens it
+- **THEN** a safety copy of the previous state exists, all records including acquisitions data and covers are unchanged, no copy has a call number, recommended age, series or volume, and there is no stocktake
+
+#### Scenario: Open a library from before stocktaking
+- **GIVEN** a library from before stocktaking, with shelving details
+- **WHEN** the new version opens it
+- **THEN** a safety copy of the previous state exists, all records including shelving details are unchanged and there is no stocktake
+
+#### Scenario: Open a library from before acquisitions
+- **GIVEN** a library from an application version without acquisitions
+- **WHEN** the new version opens it
+- **THEN** a safety copy of the previous state exists, all records are unchanged, every copy's origin is not recorded, no copy is retired, no medium has a cover, no copy has shelving details and there is no stocktake
+
+#### Scenario: Interrupted upgrade
+- **WHEN** the upgrade is interrupted and the application is started again
+- **THEN** the upgrade completes without overwriting the safety copy
+
+#### Scenario: Failed upgrade
+- **GIVEN** a library from the last format before shelving details
+- **WHEN** the upgrade fails before it is finished
+- **THEN** the library is still in that format with unchanged records
+
+#### Scenario: Failure late in a long upgrade
+- **GIVEN** a library from before acquisitions or covers
+- **WHEN** the step that adds shelving details fails
+- **THEN** all records are unchanged, the library is in the format completed before that step
+- **AND** once the cause of the failure is gone, the next start finishes the upgrade
+
+#### Scenario: Failure of the stocktaking step
+- **GIVEN** a library from before shelving details
+- **WHEN** the step that adds stocktakes fails
+- **THEN** all records are unchanged, the library is in the format with shelving details
+- **AND** once the cause of the failure is gone, the next start finishes the upgrade
+
 ## ADDED Requirements
 
 ### Requirement: Stocktakes belong to the library
-The application SHALL upgrade an existing library to support stocktakes after making a safety copy, without changing its records. Backup and restore SHALL include the running and the finished stocktakes. Restoring a backup from before stocktaking, and a legacy import, SHALL leave none, and legacy import SHALL say so beforehand.
-
-#### Scenario: Upgrade
-- **GIVEN** a library from the previous application version
-- **WHEN** the new version opens it
-- **THEN** a safety copy of the previous state exists, all records are unchanged and there is no stocktake
+Backup and restore SHALL include the running and the finished stocktakes. Restoring a backup from before stocktaking, and a legacy import, SHALL leave none, and legacy import SHALL say so beforehand.
 
 #### Scenario: Back up and restore
 - **GIVEN** a library with a finished and a running stocktake
