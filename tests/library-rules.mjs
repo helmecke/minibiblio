@@ -18,6 +18,9 @@ const { extendedDueDate, loanStatusAt, localDate } = createRequire(import.meta.u
 const cataloguingFile = join(directory, "cataloguing.cjs");
 await build({ entryPoints: ["src/cataloguing.ts"], outfile: cataloguingFile, platform: "node", format: "cjs", bundle: true });
 const { compareInventoryNumbers } = createRequire(import.meta.url)(cataloguingFile);
+const reviewFile = join(directory, "collection-review.cjs");
+await build({ entryPoints: ["src/collection-review.ts"], outfile: reviewFile, platform: "node", format: "cjs", bundle: true });
+const { lastLoanDate, reviewBoundary, unusedMedia } = createRequire(import.meta.url)(reviewFile);
 
 let sequence = 0;
 const nextPath = () => join(directory, `library-${++sequence}.sqlite`);
@@ -827,4 +830,64 @@ test("a medium carries the time its record was created as the date it was added"
     rules.replaceLegacy({ data: { catalog_items: [{ id, catalog_id: "1/19", type: "book", title: "Old", author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "German", location: null, status: "available", created_at: stamp, updated_at: stamp }], patrons: [], loans: [], app_settings: [] } });
     assert.equal(added(id), stamp, "legacy import");
   } finally { close(); }
+});
+
+/** A copy as the media list holds it, added long ago and never lent unless said otherwise. */
+const copy = (title, change = {}) => ({ id: title, catalogId: title, title, status: "available", addedAt: local(2020, 1, 1).toISOString(), history: [], ...change });
+const lentOn = (...days) => days.map(([year, month, day]) => ({ checkoutAt: local(year, month, day).toISOString(), returnedAt: local(2026, 12, 1).toISOString() }));
+const titles = books => books.map(book => book.title);
+/** Made inside each test: the zone checks above can leave another zone in effect. */
+const reviewDay = () => local(2026, 12, 26);
+
+test("only copies neither added nor lent within the period are listed", () => {
+  assert.equal(reviewBoundary(3, reviewDay()), "2023-12-26");
+  const books = [
+    copy("never lent"),
+    copy("lent the day before", { history: lentOn([2023, 12, 25]) }),
+    copy("lent on the first day", { history: lentOn([2023, 12, 26]) }),
+    copy("added the day before", { addedAt: local(2023, 12, 25, 23, 59).toISOString() }),
+    copy("added on the first day", { addedAt: local(2023, 12, 26, 0, 0).toISOString() }),
+    // Returned this month, but the loan itself began before the period.
+    copy("returned lately", { history: lentOn([2022, 5, 1]) }),
+    copy("lent again", { history: lentOn([2024, 1, 1], [2021, 1, 1]) }),
+    copy("retired", { retirement: { date: "2025-01-01", reason: "lost", note: "", locked: false } }),
+    copy("on loan", { patron: "Anna Beispiel", status: "borrowed" }),
+    copy("borrowed without a loan", { status: "borrowed" }),
+    copy("damaged", { status: "damaged" }),
+    copy("lost", { status: "lost" }),
+    copy("without a date", { addedAt: undefined })
+  ];
+  assert.deepEqual(titles(unusedMedia(books, 3, reviewDay())).sort(), ["added the day before", "damaged", "lent the day before", "lost", "never lent", "returned lately"]);
+  assert.deepEqual(titles(unusedMedia(books, 5, reviewDay())).sort(), ["damaged", "lost", "never lent"]);
+});
+
+test("the period begins on a local calendar date, on 1 March for a missing 29 February", () => {
+  const leapDay = local(2028, 2, 29);
+  assert.equal(reviewBoundary(1, leapDay), "2027-03-01");
+  assert.deepEqual(titles(unusedMedia([copy("28 February", { history: lentOn([2027, 2, 28]) }), copy("1 March", { history: lentOn([2027, 3, 1]) })], 1, leapDay)), ["28 February"]);
+  // An ordinary day keeps its month and day, also in a year without 29 February.
+  assert.equal(reviewBoundary(1, local(2028, 7, 15)), "2027-07-15");
+  assert.equal(reviewBoundary(1, local(2028, 3, 1)), "2027-03-01");
+  inTimeZones(() => {
+    // The later moment has the earlier text.
+    const history = [{ checkoutAt: "2023-12-26T00:30:00+14:00" }, { checkoutAt: "2023-12-25T20:00:00-10:00" }];
+    assert.equal(lastLoanDate(copy("offsets", { history })), "2023-12-26");
+    assert.deepEqual(unusedMedia([copy("offsets", { history })], 3, reviewDay()), []);
+  }, ["Europe/Berlin"]);
+});
+
+test("the longest unused copy comes first, then by title and inventory number", () => {
+  const books = [
+    copy("lent four years ago", { addedAt: local(2018, 1, 1).toISOString(), history: lentOn([2022, 6, 1]) }),
+    copy("lent five years ago", { history: lentOn([2021, 6, 1]) }),
+    copy("B", { catalogId: "1/20" }),
+    copy("A", { catalogId: "10/26" }),
+    copy("A", { catalogId: "2/26" }),
+    copy("A", { catalogId: "10/25" }),
+    copy("added six years ago", { addedAt: local(2020, 1, 1).toISOString() })
+  ];
+  assert.deepEqual(unusedMedia(books, 3, reviewDay()).map(book => [book.title, book.catalogId]), [
+    ["A", "10/25"], ["A", "2/26"], ["A", "10/26"], ["added six years ago", "added six years ago"], ["B", "1/20"],
+    ["lent five years ago", "lent five years ago"], ["lent four years ago", "lent four years ago"]
+  ]);
 });

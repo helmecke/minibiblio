@@ -28,6 +28,7 @@ import DiscardDialog from "./DiscardDialog";
 import { hasUnsaved, useUnsaved } from "./unsaved";
 import { wrapTitle } from "./wrap-title";
 import { searchMedia } from "./media-search";
+import { isOnShelf } from "./collection-review";
 import { spineColor } from "./spine";
 import Cover, { itemCover } from "./Cover";
 import BorrowerField from "./BorrowerField";
@@ -469,9 +470,9 @@ function App() {
     </Dialog.Root>
   </div>;
 }
-/** A copy on loan, by an open loan or its status, cannot be retired. */
+/** A copy on loan cannot be retired. */
 function canRetire(book: Book): boolean {
-  return !book.retirement && !book.patron && book.status !== "borrowed";
+  return isOnShelf(book);
 }
 function originText({ origin }: Book, language: Language): string {
   if (!origin) return translate(language, "originNotRecorded");
