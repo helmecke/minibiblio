@@ -80,6 +80,12 @@ The file SHALL name its format and version. A file that does SHALL be read by th
 - **WHEN** they are exported and the unedited file is imported into an empty library
 - **THEN** ISBN and titles are exactly as before
 
+#### Scenario: Whitespace-only text creates and updates differently
+- **GIVEN** an export of a copy whose description is only spaces
+- **WHEN** it is imported into an empty library
+- **THEN** the new copy's description is those spaces
+- **AND** importing it in update mode over a copy with a description leaves that description unchanged
+
 #### Scenario: Same column names without the format
 - **WHEN** a file with the export's column names, all quoted, but without the format column has spaces around values and the ISBN "keine"
 - **THEN** the values are imported without the spaces and without an ISBN
