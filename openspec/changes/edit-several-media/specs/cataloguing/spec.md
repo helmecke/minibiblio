@@ -45,6 +45,11 @@ Each offered field SHALL start as "leave unchanged". Removing a value SHALL requ
 - **WHEN** a staff member chooses to set the category and leaves the value empty or only spaces
 - **THEN** they cannot continue
 
+#### Scenario: Age zero
+- **GIVEN** selected copies of which some have the minimum age 0 and some none
+- **WHEN** a staff member reviews setting the minimum age to 0
+- **THEN** only the copies without an age count as changing
+
 #### Scenario: Nothing to change
 - **WHEN** every field is left unchanged, or every selected copy already has the chosen values
 - **THEN** nothing can be saved
@@ -78,12 +83,17 @@ Before anything is saved, the application SHALL show how many selected copies wi
 - **AND** going back keeps what was chosen and entered
 
 ### Requirement: Editing several media is all or nothing
-The application SHALL save the change to all selected copies or to none. It SHALL refuse the whole change if a selected copy no longer exists or has been retired, and SHALL say that nothing was changed.
+The application SHALL save the change to all selected copies or to none. It SHALL refuse the whole change if a selected copy no longer exists or has been retired, or if a value of a chosen field differs from what was reviewed, and SHALL say that nothing was changed.
 
 #### Scenario: A copy vanished
 - **GIVEN** a review of three copies of which one has since been deleted
 - **WHEN** a staff member confirms
 - **THEN** no copy is changed and staff are told that nothing was changed
+
+#### Scenario: The review is out of date
+- **GIVEN** a review of setting the location for three copies, one of which has since been given another location
+- **WHEN** a staff member confirms
+- **THEN** no copy is changed, staff are told that nothing was changed, and the review shows the present values
 
 #### Scenario: A value is not accepted
 - **WHEN** a change contains a value that is not accepted for its field
@@ -106,7 +116,7 @@ The media list SHALL let staff add every currently displayed copy to the selecti
 - **THEN** selecting all shown is not offered
 
 ### Requirement: Editing several media suggests values in use
-When setting category, location, or series for several media, the application SHALL suggest values already in use and SHALL also accept a new value.
+When setting category, location, or series for several media, the application SHALL suggest the values that copies in the current collection have, each once and as written, and SHALL also accept a new value.
 
 #### Scenario: Pick an existing spelling
 - **GIVEN** media with the category "Kinderbuch"
