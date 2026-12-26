@@ -61,6 +61,7 @@ try {
   assert.equal(new Set(catalogIds).size, 56);
   const availability = page.getByRole("checkbox", { name: "Nur verfügbare Medien" });
   assert.equal(await availability.isChecked(), false);
+  assert.equal(await page.getByRole("checkbox", { name: "Nicht ausgeliehen seit" }).count(), 0);
   await availability.check();
   const statuses = page.locator("tbody .status");
   assert.equal(await statuses.count(), 54);
