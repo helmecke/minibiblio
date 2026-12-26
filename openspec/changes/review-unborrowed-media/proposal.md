@@ -24,11 +24,11 @@ None. Retiring, selection, search ranking, the availability filter and returning
 
 ## Dependency
 
-Depends on `speed-up-cataloguing`, which lands first: the list breaks ties with its `compareInventoryNumbers`.
+None. This change is implemented before `speed-up-cataloguing`, so it brings that change's `compareInventoryNumbers` (`src/cataloguing.ts`) itself, and only that function; `speed-up-cataloguing` adds its other functions to the same file.
 
 ## Impact
 
-- Renderer: `src/main.tsx`, a new `src/collection-review.ts`, `src/api.ts`, `src/i18n.ts`, `src/style.css`.
+- Renderer: `src/main.tsx`, new `src/collection-review.ts` and `src/cataloguing.ts`, `src/api.ts`, `src/i18n.ts`, `src/style.css`.
 - Library: `electron/library.ts` also gives the renderer the creation date of each catalog record.
 - Tests: `tests/library-rules.mjs`, `tests/browser.mjs`, `tests/screenshots-ui.mjs`, a new `tests/collection-review-ui.mjs`; `DESKTOP.md`.
 - No change to the library format, backup, restore, legacy import or dependencies.

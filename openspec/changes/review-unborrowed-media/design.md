@@ -46,11 +46,15 @@ The boundary is today's local date with the year reduced by the period, written 
 
 ### One small module holds the rule
 
-`src/collection-review.ts` takes the books, the period and `now` and returns the listed books in order: `lastLoan ?? addedAt` ascending, then title, then inventory number by `compareInventoryNumbers` from `src/cataloguing.ts`, which `speed-up-cataloguing` adds. It also provides the last loan date and the boundary for the row and the hint. Its test for "on loan or retired" is the one `canRetire` uses today; `canRetire` calls it, so that a later change to what is selectable (`print-labels`) does not change this list.
+`src/collection-review.ts` takes the books, the period and `now` and returns the listed books in order: `lastLoan ?? addedAt` ascending, then title, then inventory number by `compareInventoryNumbers`. It also provides the last loan date and the boundary for the row and the hint. Its test for "on loan or retired" is the one `canRetire` uses today; `canRetire` calls it, so that a later change to what is selectable (`print-labels`) does not change this list.
 
 `main.tsx` applies the module before `searchMedia`, so exact number and ISBN hits stay first and the existing ranking requirement holds. The availability filter applies as today.
 
 This change offers no other order. `add-shelving-details`, which lands later, adds a sort choice: at "Standard" the order stays exact matches first, then longest unused, without its tier for matches in additional details; a chosen sort replaces the longest-unused order. Its filters also keep the empty text below while this filter is on.
+
+### The order of inventory numbers
+
+`src/cataloguing.ts` holds `compareInventoryNumbers(a, b, today = new Date())`, as `speed-up-cataloguing` describes it: a standard number is digits, "/" and a year of one, two or four digits, spaces around either part ignored. Standard numbers sort by year, then number, before all others, which sort in natural text order, as do standard numbers of equal year and number. A one- or two-digit year above the current two-digit year counts as 19xx, else as 20xx. `today` sets that pivot, so that tests do not depend on the day they run.
 
 ### Labels
 
