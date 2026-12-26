@@ -20,9 +20,9 @@ type Props = {
   held?: string[];
 };
 
-type NewCopyProps = { language: Language; copy: NewCopy; onChange: (change: (copy: NewCopy) => NewCopy) => void; children: ReactNode };
+type NewCopyProps = { books: Book[]; language: Language; copy: NewCopy; onChange: (change: (copy: NewCopy) => NewCopy) => void; children: ReactNode };
 /** A copy to be added to the catalog, which the ISBN lookup can complete. */
-function NewCopyFields({ language, copy, onChange, children }: NewCopyProps) {
+function NewCopyFields({ books, language, copy, onChange, children }: NewCopyProps) {
   const t = (key: MessageKey) => translate(language, key);
   const set = (values: Found) => onChange(current => ({ ...current, ...values }));
   // Its language is preset from the interface.
@@ -34,7 +34,7 @@ function NewCopyFields({ language, copy, onChange, children }: NewCopyProps) {
   return <div className="new-copy">
     <div className="parity-grid">
       {/* First, because a lookup starts here. */}
-      <IsbnField language={language} value={copy.isbn} onChange={isbn => onChange(current => ({ ...current, isbn }))} lookup={lookup}/>
+      <IsbnField language={language} value={copy.isbn} onChange={isbn => onChange(current => ({ ...current, isbn }))} lookup={lookup} books={books}/>
       <label>{t("type")}<select value={copy.type} onChange={event => onChange(current => ({ ...current, type: event.target.value as CatalogType }))}>{catalogTypes.map(type => <option key={type} value={type}>{t(type)}</option>)}</select></label>
       {field("title")}
       {field("author")}
@@ -60,7 +60,7 @@ export default function CopyLines({ books, language, lines, onChange, priced = f
   return <fieldset className="copy-lines">
     <legend>{t("copies")}</legend>
     {lines.map((line, index) => <div className="copy-line" role="group" aria-label={`${t("copy")} ${index + 1}`} key={line.key}>
-      {"itemId" in line ? <><strong>{line.label}</strong>{price(line)}</> : <NewCopyFields language={language} copy={line.copy} onChange={changeOf => changeCopy(line.key, changeOf)}>{price(line)}</NewCopyFields>}
+      {"itemId" in line ? <><strong>{line.label}</strong>{price(line)}</> : <NewCopyFields books={books} language={language} copy={line.copy} onChange={changeOf => changeCopy(line.key, changeOf)}>{price(line)}</NewCopyFields>}
       <button type="button" onClick={() => onChange(current => current.filter(other => other.key !== line.key))}>{t("removeCopy")}</button>
     </div>)}
     <label>{t("pickCopy")}<input type="search" value={query} placeholder={t("searchPlaceholder")} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }}/></label>

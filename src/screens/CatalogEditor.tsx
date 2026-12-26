@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { ParityApi } from "../api";
+import type { Book, ParityApi } from "../api";
 import { itemCover } from "../Cover";
 import { catalogStatuses, catalogTypes, type CatalogInput, type CatalogStatus, type CatalogType, type CoverInfo } from "../domain";
 import { translate, type Language, type MessageKey } from "../i18n";
@@ -16,7 +16,7 @@ const textFields = ["title", "author", "isbn", "publisher", "year", "genre", "la
 const offerable = (field: string): field is DetailField => (detailFields as readonly string[]).includes(field);
 
 /** Adds a catalog item (`itemId` "new") or edits an existing one. */
-export default function CatalogEditor({ api, language, itemId, retired, onClose, onChanged }: { api: ParityApi; language: Language; itemId: string; /** A retired copy keeps its status. */ retired: boolean; onClose: () => void; onChanged: () => void }) {
+export default function CatalogEditor({ api, language, books, itemId, retired, onClose, onChanged }: { api: ParityApi; language: Language; books: Book[]; itemId: string; /** A retired copy keeps its status. */ retired: boolean; onClose: () => void; onChanged: () => void }) {
   const t = (key: MessageKey) => translate(language, key);
   const status = useScreenStatus(language);
   const [edit, setEdit] = useState<CatalogInput | null>(() => itemId === "new" ? blankCatalog(language) : null);
@@ -84,7 +84,7 @@ export default function CatalogEditor({ api, language, itemId, retired, onClose,
       {edit && <form className="parity-form" onSubmit={e => { e.preventDefault(); void status.run(async () => { await api.saveCatalog(edit); onChanged(); onClose(); }); }}>
         <h2>{t(edit.id ? "edit" : "add")}</h2>
         <div className="parity-grid">
-          {textFields.map(key => key === "isbn" ? <IsbnField key={key} language={language} value={edit.isbn} onChange={isbn => change({ isbn })} lookup={lookup}/> : <div key={key}>
+          {textFields.map(key => key === "isbn" ? <IsbnField key={key} language={language} value={edit.isbn} onChange={isbn => change({ isbn })} lookup={lookup} books={itemId === "new" ? books : undefined}/> : <div key={key}>
             <label>{t(key)}<input required={key === "title"} type={key === "year" ? "number" : "text"} value={edit[key]} onChange={e => { if (key === "language") lookup.touchLanguage(); change({ [key]: e.target.value }); }}/></label>
             {offerable(key) && <Offer language={language} field={key} current={edit[key]} lookup={lookup}/>}
           </div>)}

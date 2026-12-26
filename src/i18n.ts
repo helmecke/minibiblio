@@ -419,6 +419,7 @@ const messages = {
   lookupOffersCover: ["Ein gefundenes Cover wird zur Übernahme angeboten.", "A found cover is offered for you to use."],
   lookupOffersBoth: ["Abweichende Angaben und ein gefundenes Cover werden zur Übernahme angeboten.", "Differing values and a found cover are offered for you to use."],
   invalidIsbn: ["Die ISBN ist nicht gültig.", "The ISBN is not valid."],
+  isbnKnown: ["Diese ISBN ist schon im Katalog:", "This ISBN is already in the catalog:"],
   offered: ["Gefunden: {value}", "Found: {value}"],
   take: ["Übernehmen", "Use"],
   takeField: ["{field} übernehmen: {value}", "Use {field}: {value}"],

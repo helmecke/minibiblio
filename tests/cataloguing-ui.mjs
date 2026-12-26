@@ -83,7 +83,122 @@ try {
   assert.equal((await record("Fiction title only")).language, "English");
   await button("Deutsch");
 
-  console.log("Cataloguing UI passed: preset language.");
+  // Copies with the same ISBN are named: available, on loan and retired, however the ISBN is written.
+  const known = page.locator(".known-isbn");
+  const lines = () => known.locator("li").evaluateAll(items => items.map(item => [...item.children].map(part => part.textContent.trim())));
+  const requests = async () => {
+    try { return (await readFile(join(directory, "lookup-requests.log"), "utf8")).trim().split("\n").length; }
+    catch (error) { if (error.code === "ENOENT") return 0; throw error; }
+  };
+  const blank = { author: "", publisher: "", year: "", description: "", genre: "", language: "German", location: "", type: "book", status: "available" };
+  const create = values => page.evaluate(item => window.library.parity.saveCatalog(item), { ...blank, isbn: "", ...values });
+  const number = async id => (await records()).find(entry => entry.id === id).catalog_id;
+  const lent = await create({ title: "Fiktion verliehen", isbn: "978-3-551-55167-2" });
+  const old = await create({ title: "Fiktion alt", isbn: "3551551677" });
+  const free = await create({ title: "Fiktion frei", isbn: "978 3551 551672" });
+  await page.evaluate(async ({ lent, old, today }) => {
+    await window.library.checkout(lent, "p1");
+    await window.library.acquisitions.retire({ itemIds: [old], date: today, reason: "worn_out", note: "" });
+  }, { lent, old, today: `${NOW.getFullYear()}-${String(NOW.getMonth() + 1).padStart(2, "0")}-${String(NOW.getDate()).padStart(2, "0")}` });
+  const numbers = { lent: await number(lent), old: await number(old), free: await number(free) };
+  const german = [[numbers.lent, "Fiktion verliehen", "Ausgeliehen"], [numbers.free, "Fiktion frei", "Verfügbar"], [numbers.old, "Fiktion alt", "Ausgesondert"]];
+  const asked = await requests();
+  let questions = 0;
+  const count = dialog => { questions++; void dialog.dismiss(); };
+  page.on("dialog", count);
+  await add();
+  assert.equal(await known.locator("*").count(), 0, "nothing without an ISBN");
+  for (const written of ["9783551551672", "3-551-55167-7", "978 3 551 55167 2"]) {
+    await field("ISBN").fill(written);
+    await known.getByText("Diese ISBN ist schon im Katalog:").waitFor();
+    assert.deepEqual(await lines(), german, written);
+    for (const unknown of ["978-3-551-55167", "9783000002007", ""]) {
+      await field("ISBN").fill(unknown);
+      assert.equal(await known.locator("*").count(), 0, `no notice for "${unknown}"`);
+    }
+  }
+  await field("ISBN").fill("9783551551672");
+  assert.deepEqual([await value("Titel"), await value("Autor/in")], ["", ""], "the form stays");
+  await button("English");
+  await known.getByText("This ISBN is already in the catalog:").waitFor();
+  assert.deepEqual((await lines()).map(line => line[2]), ["On loan", "Available", "Retired"]);
+  await button("Deutsch");
+  // Saving all the same, without a question, gives a copy its own number.
+  const before = (await records()).map(entry => entry.catalog_id);
+  await field("Titel").fill("Fiktion trotzdem");
+  await save();
+  const anyway = await record("Fiktion trotzdem");
+  assert.equal((await records()).length, before.length + 1);
+  assert.ok(!before.includes(anyway.catalog_id));
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(questions, 0);
+  page.off("dialog", count);
+
+  // Editing a medium whose ISBN others share shows no notice.
+  await nav("Katalog");
+  await button("Fiktion frei ansehen");
+  await button("Bearbeiten");
+  await field("ISBN").waitFor();
+  assert.equal(await value("ISBN"), "978 3551 551672");
+  await field("ISBN").fill("9783551551672");
+  assert.equal(await known.count(), 0);
+  await button("Abbrechen");
+
+  // A new copy on an invoice and on a donation is told the same, without a button, and is saved.
+  const panel = name => page.getByRole("region", { name, exact: true });
+  const section = name => page.getByRole("group", { name: "Bereiche der Erwerbung" }).getByRole("button", { name, exact: true }).click();
+  await nav("Erwerbung");
+  for (const [area, open, title, submit, copyTitle] of [["Rechnungen", "Neue Rechnung", "Neue Rechnung", "Rechnung speichern", "Fiktion gekauft"], ["Gespendete Medien", "Spende erfassen", "Spende erfassen", "Speichern", "Fiktion geschenkt"]]) {
+    await section(area);
+    await panel(area).getByRole("button", { name: open, exact: true }).click();
+    const acquisition = panel(title);
+    if (area === "Rechnungen") await acquisition.getByLabel("Lieferant", { exact: true }).fill("Fiktive Buchhandlung");
+    await acquisition.getByRole("button", { name: "Neues Exemplar", exact: true }).click();
+    const copy = acquisition.getByRole("group", { name: "Exemplar 1" });
+    await copy.getByLabel("ISBN", { exact: true }).fill("978-3-551-55167-2");
+    await known.getByText("Diese ISBN ist schon im Katalog:").waitFor();
+    assert.deepEqual((await lines())[0], german[0], area);
+    const titles = (await lines()).map(line => line[1]);
+    assert.ok(german.every(([, name]) => titles.includes(name)) && titles.at(-1) === "Fiktion alt", `${area}: ${titles}`);
+    assert.equal(await known.getByRole("button").count(), 0, "no copy button");
+    assert.equal(await copy.getByLabel("Titel", { exact: true }).inputValue(), "", "the form stays");
+    await copy.getByLabel("Titel", { exact: true }).fill(copyTitle);
+    if (area === "Rechnungen") await copy.getByLabel("Preis inkl. MwSt. (€)", { exact: true }).fill("5");
+    await acquisition.getByRole("button", { name: submit, exact: true }).click();
+    await acquisition.locator("form").waitFor({ state: "hidden" });
+    assert.ok(await record(copyTitle), area);
+  }
+
+  // A long list, such as a class set, scrolls within its own height, also by keyboard.
+  for (let copy = 1; copy <= 30; copy++) await create({ title: `Fiktion Klassensatz ${copy}`, isbn: "9783423282383" });
+  await add();
+  await field("ISBN").fill("9783423282383");
+  const list = known.locator("ul");
+  await list.locator("li").nth(29).waitFor({ state: "attached" });
+  const measure = () => list.evaluate(element => ({ height: element.getBoundingClientRect().height, content: element.scrollHeight, top: element.scrollTop }));
+  const long = await measure();
+  assert.ok(long.height <= 160 && long.content > 3 * long.height, JSON.stringify(long));
+  const last = list.locator("li").last();
+  const visible = async () => {
+    const [box, frame] = [await last.boundingBox(), await list.boundingBox()];
+    return box.y >= frame.y - 1 && box.y + box.height <= frame.y + frame.height + 1;
+  };
+  assert.equal(await visible(), false);
+  await list.hover();
+  await page.mouse.wheel(0, 5000);
+  await page.waitForTimeout(300);
+  assert.equal(await visible(), true, "by the wheel");
+  await list.evaluate(element => { element.scrollTop = 0; });
+  await form.getByRole("button", { name: "Angaben suchen" }).focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await list.evaluate(element => element === document.activeElement), true, "the list takes the focus");
+  await page.keyboard.press("End");
+  await page.waitForTimeout(300);
+  assert.equal(await visible(), true, "by keyboard");
+  await button("Abbrechen");
+  assert.equal(await requests(), asked, "no request");
+
+  console.log("Cataloguing UI passed: preset language, ISBN notice.");
 } finally {
   await app.close();
 }
