@@ -23,8 +23,8 @@ const api: DesktopLibraryApi = {
     getSettings: () => ipcRenderer.invoke("parity:getSettings"),
     saveSettings: settings => ipcRenderer.invoke("parity:saveSettings", settings),
     previewCatalogId: settings => ipcRenderer.invoke("parity:previewCatalogId", settings),
-    backup: () => ipcRenderer.invoke("library:backup"),
-    restore: () => ipcRenderer.invoke("library:restore")
+    backup: (language = "en") => ipcRenderer.invoke("library:backup", language),
+    restore: (language = "en") => ipcRenderer.invoke("library:restore", language)
   },
   acquisitions: {
     overview: () => ipcRenderer.invoke("acquisitions:overview"),

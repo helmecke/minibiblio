@@ -111,7 +111,7 @@ try {
   console.log("Electron: sandbox and isolation enabled; duplicate loan and unknown patron rejected");
   await app.close();
   ({ app, page: globalThis.page } = await open());
-  const loans = page.locator(".sidebar nav").getByRole("button", { name: "Ausleihen", exact: true });
+  const loans = page.locator(".sidebar nav").getByRole("button", { name: "Ausleihe", exact: true });
   await loans.click();
   assert.equal(await loans.getAttribute("aria-current"), "page");
   await page.getByLabel("Ausleihen suchen").fill("Grün");

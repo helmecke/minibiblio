@@ -12,12 +12,19 @@ const app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBL
 try {
   const page = await app.firstWindow();
   await page.getByLabel("Medien suchen").waitFor();
-  await page.getByRole("button", { name: "English", exact: true }).click();
   const ui = page.locator(".parity");
-  await page.locator(".sidebar nav").getByRole("button", { name: "Settings" }).click();
-  await app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }); }, backupPath);
-  await ui.getByRole("button", { name: "Create backup" }).click();
-  await ui.getByText("Backup created.", { exact: true }).waitFor();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Einstellungen" }).click();
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showSaveDialog = async (_window, options) => {
+      if (options.title !== "Sicherung erstellen" || options.filters[0].name !== "SQLite-Sicherung") {
+        throw new Error("Expected German backup dialog labels");
+      }
+      return { canceled: false, filePath: path };
+    };
+  }, backupPath);
+  await ui.getByRole("button", { name: "Sicherung erstellen" }).click();
+  await ui.getByText("Sicherung erstellt.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "English", exact: true }).click();
 
   await page.locator(".sidebar nav").getByRole("button", { name: /Catalog/ }).click();
   await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -25,7 +32,14 @@ try {
   await ui.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("button", { name: /Only in current database/ }).first().waitFor();
   await page.locator(".sidebar nav").getByRole("button", { name: "Settings" }).click();
-  await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, backupPath);
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async (_window, options) => {
+      if (options.title !== "Restore backup" || options.filters[0].name !== "SQLite backup") {
+        throw new Error("Expected English restore dialog labels");
+      }
+      return { canceled: false, filePaths: [path] };
+    };
+  }, backupPath);
 
   page.once("dialog", dialog => dialog.accept());
   await ui.getByRole("button", { name: "Restore backup" }).click();

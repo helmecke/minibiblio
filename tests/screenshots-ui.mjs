@@ -90,7 +90,7 @@ try {
     if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
     await nav("Katalog");
     await shot("01-media-all");
-    await nav("Ausleihen");
+    await nav("Ausleihe");
     await shot("02-loans");
     await nav("Katalog");
     await view("Ausgesondert");
@@ -156,9 +156,9 @@ try {
     await section("Rechnungen");
     await pages("14-acquisitions-invoices");
     await button("Neue Rechnung");
-    await page.getByRole("button", { name: "Neues Medium", exact: false }).click();
+    await page.getByRole("button", { name: "Neues Exemplar", exact: false }).click();
     await pages("15-acquisitions-invoice-form");
-    const copy = page.getByRole("group", { name: "Medium 1" });
+    const copy = page.getByRole("group", { name: "Exemplar 1" });
     await copy.getByLabel("Titel", { exact: true }).fill("Eigener Titel");
     await copy.getByLabel("ISBN", { exact: true }).fill("9783551551672");
     await copy.getByRole("button", { name: "Angaben suchen" }).click();
@@ -190,9 +190,9 @@ try {
     await pages("22-csv-preview");
 
     await nav("Einstellungen");
-    await page.getByLabel("Katalognummernformat").waitFor();
+    await page.getByLabel("Inventarnummernformat").waitFor();
     await pages("23-settings");
-    await page.getByLabel("Katalognummernformat").fill("Fiktiv-{number}");
+    await page.getByLabel("Inventarnummernformat").fill("Fiktiv-{number}");
     await page.keyboard.press("Control+f");
     await page.getByRole("dialog").waitFor();
     await shot("23b-dialog-discard");

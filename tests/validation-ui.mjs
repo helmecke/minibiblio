@@ -28,9 +28,9 @@ try {
   await page.getByText(/Unsupported export version or source revision/).waitFor();
   const ui = page.locator(".parity");
   await page.locator(".sidebar nav").getByRole("button", { name: "Settings" }).click();
-  await ui.getByLabel("Catalog ID format").fill("BAD-{secret}");
-  await ui.getByRole("button", { name: "Preview next catalog ID" }).click();
-  await ui.getByText("Invalid catalog ID format. Use {number} and optionally {year}.").waitFor();
+  await ui.getByLabel("Inventory number format").fill("BAD-{secret}");
+  await ui.getByRole("button", { name: "Preview next inventory number" }).click();
+  await ui.getByText("Invalid inventory number format. Use {number} and optionally {year}.").waitFor();
   assert.equal(await ui.getByText(/ERR_FORMAT|Error invoking|stack/i).count(), 0);
   await page.locator(".sidebar nav").getByRole("button", { name: /Patrons/ }).click();
   page.once("dialog", dialog => dialog.accept());

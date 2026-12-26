@@ -27,7 +27,7 @@ try {
   await page.getByText("Max Muster", { exact: false }).first().waitFor();
   await app.close();
   ({ app, page } = await open());
-  await page.locator(".sidebar nav").getByRole("button", { name: "Ausleihen", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Ausleihe", exact: true }).click();
   assert.equal(await page.getByRole("button", { name: "Hinzufügen", exact: true }).count(), 0);
   await page.getByLabel("Ausleihen suchen").fill("Wildes Grün");
   await page.getByRole("button", { name: /Wildes Grün Johanna/ }).click();

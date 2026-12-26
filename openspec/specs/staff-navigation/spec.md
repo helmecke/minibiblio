@@ -27,7 +27,7 @@ The application SHALL provide one persistent primary sidebar with Catalog, Loans
 
 #### Scenario: Display German translations
 - **WHEN** a staff member selects German
-- **THEN** the sidebar shows "Katalog", "Ausleihen", and "Personen", then the group "Verwaltung" with "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", and "Migration"
+- **THEN** the sidebar shows "Katalog", "Ausleihe", and "Personen", then the group "Verwaltung" with "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", and "Migration"
 - **AND** the active entry is indicated
 
 #### Scenario: Display English translations

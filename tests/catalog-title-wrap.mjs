@@ -49,9 +49,9 @@ try {
   for (const [title] of titles) assert.ok(stored.some(item => item.title === title));
   await page.getByRole("button", { name: /Zurück zu/ }).click();
   await page.getByRole("button", { name: "English", exact: true }).click();
-  assert.ok(await page.getByRole("columnheader", { name: "ITEM NO." }).isVisible());
+  assert.ok(await page.getByRole("columnheader", { name: "Inventory number" }).isVisible());
   await page.getByRole("button", { name: "Deutsch", exact: true }).click();
-  await page.locator(".sidebar nav").getByRole("button", { name: "Ausleihen", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Ausleihe", exact: true }).click();
   assert.ok(await page.getByRole("columnheader", { name: "AUSGELIEHEN AN" }).isVisible());
   console.log(`Catalog title rendering and unchanged SQLite values passed. Isolated profile: ${directory}`);
 } finally {

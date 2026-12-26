@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { openLibrary } from "./database";
 import { clearFolder, readSelection, suggestedName, writeForOpening } from "./files";
 import { summaryHtml } from "./summary-html";
+import { translate } from "../src/i18n";
 import { allowedAddress, createLookup, type Fetch } from "./lookup";
 import { createDnbPictures, pictureType } from "./covers";
 import { lookupSource, recordedAnswers } from "./recorded-lookup";
@@ -264,13 +265,15 @@ else {
       if (typeof value.format !== "string" || value.format.length > 100 || !Array.isArray(value.available_periods) || value.available_periods.length > 100) throw new LibraryError("ERR_INPUT");
       return library.saveSettings(value as unknown as Settings);
     });
-    register("library:backup", 0, async () => {
-      const result = await dialog.showSaveDialog(window!, { title: "Create library backup", defaultPath: "minibiblio-backup.sqlite", filters: [{ name: "SQLite backup", extensions: ["sqlite"] }] });
+    register("library:backup", 1, async language => {
+      if (language !== "de" && language !== "en") throw new LibraryError("ERR_INPUT");
+      const result = await dialog.showSaveDialog(window!, { title: translate(language, "backup"), defaultPath: "minibiblio-backup.sqlite", filters: [{ name: translate(language, "sqliteBackup"), extensions: ["sqlite"] }] });
       if (result.canceled || !result.filePath) return false;
       backups.saveTo(result.filePath); return true;
     });
-    register("library:restore", 0, async () => {
-      const result = await dialog.showOpenDialog(window!, { title: "Restore library backup", properties: ["openFile"], filters: [{ name: "SQLite backup", extensions: ["sqlite", "db", "bak"] }] });
+    register("library:restore", 1, async language => {
+      if (language !== "de" && language !== "en") throw new LibraryError("ERR_INPUT");
+      const result = await dialog.showOpenDialog(window!, { title: translate(language, "restore"), properties: ["openFile"], filters: [{ name: translate(language, "sqliteBackup"), extensions: ["sqlite", "db", "bak"] }] });
       if (result.canceled || result.filePaths.length !== 1) return false;
       backups.restoreFrom(result.filePaths[0], Boolean(testDir && process.env.MINIBIBLIO_TEST_FAIL_RESTORE === "1"));
       library.forgetReturns();

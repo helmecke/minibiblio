@@ -11,7 +11,7 @@ try {
   await page.getByLabel("Medien suchen").waitFor();
   const navigation = page.locator(".sidebar nav");
   for (const { group, main, tools, other } of [
-    { group: "Verwaltung", main: ["Katalog", "Ausleihen", "Personen"], tools: ["Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"], other: "English" },
+    { group: "Verwaltung", main: ["Katalog", "Ausleihe", "Personen"], tools: ["Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"], other: "English" },
     { group: "Management", main: ["Catalog", "Loans", "Patrons"], tools: ["Acquisitions", "Reports", "CSV import", "Settings", "Migration"], other: "Deutsch" }
   ]) {
     assert.deepEqual((await navigation.locator("button").allTextContents()).map(text => text.trim()), [...main, ...tools]);

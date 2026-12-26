@@ -16,12 +16,12 @@ try {
   await page.locator("tbody tr").first().waitFor();
   for (const { language, labels, group, search, available, placeholder } of [
     {
-      language: "de", labels: ["Katalog", "Ausleihen", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"],
-      group: "Medienansicht", search: "Medien suchen", available: "Nur verfügbare Medien", placeholder: "Titel, Autor, Nr., ISBN, Person"
+      language: "de", labels: ["Katalog", "Ausleihe", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"],
+      group: "Medienansicht", search: "Medien suchen", available: "Nur verfügbare Medien", placeholder: "Titel, Autor, Inventarnr., ISBN, Person"
     },
     {
       language: "en", labels: ["Catalog", "Loans", "Patrons", "Acquisitions", "Reports", "CSV import", "Settings", "Migration"],
-      group: "Media view", search: "Search items", available: "Only available media", placeholder: "Title, author, item no., ISBN, borrower"
+      group: "Media view", search: "Search items", available: "Only available media", placeholder: "Title, author, inventory no., ISBN, borrower"
     }
   ]) {
     if (language === "en") await page.getByRole("button", { name: "English", exact: true }).click();
@@ -67,7 +67,7 @@ try {
   assert.deepEqual([...new Set((await statuses.allTextContents()).map(text => text.trim()))], ["Verfügbar"]);
   assert.match(await page.locator(".catalog-top").innerText(), /54 Medien angezeigt/);
   const nav = name => page.locator(".sidebar nav").getByRole("button", { name, exact: true }).click();
-  await nav("Ausleihen");
+  await nav("Ausleihe");
   assert.equal(await statuses.count(), 2);
   assert.equal(await availability.count(), 0);
   await nav("Katalog");
@@ -115,7 +115,7 @@ try {
   await page.locator(".sidebar").evaluate(el => { el.scrollTop = 0; });
   for (const [entry, heading, label, query, expected, fictional] of [
     ["Katalog", "Medienübersicht", "Medien suchen", "Wildes Grün", "1 Medium angezeigt", /Fiktiver Beispielbestand/],
-    ["Ausleihen", "Aktuelle Ausleihen", "Ausleihen suchen", "Zwischen den Zeilen", "1 Ausleihe angezeigt", /Fiktive Beispielausleihen/]
+    ["Ausleihe", "Aktuelle Ausleihen", "Ausleihen suchen", "Zwischen den Zeilen", "1 Ausleihe angezeigt", /Fiktive Beispielausleihen/]
   ]) {
     await nav(entry);
     assert.equal(await page.locator(".sidebar nav").getByRole("button", { name: entry, exact: true }).getAttribute("aria-current"), "page");
@@ -164,7 +164,7 @@ try {
   await page.getByRole("button", { name: "Zurück zu Katalog" }).click();
   const search = page.getByLabel("Medien suchen");
   assert.equal(await search.inputValue(), "Grün");
-  await nav("Ausleihen");
+  await nav("Ausleihe");
   const loanSearch = page.getByLabel("Ausleihen suchen");
   await loanSearch.fill("Grün");
   assert.equal(await page.locator("tbody tr").count(), 1);
@@ -215,7 +215,7 @@ try {
   assert.equal((await badge.innerText()).trim(), "Überfällig");
   assert.notEqual(await colour(badge), lentColour);
   await page.getByRole("button", { name: "Zurück zu Katalog" }).click();
-  await nav("Ausleihen");
+  await nav("Ausleihe");
   assert.equal((await row("Zwischen den Zeilen").locator(".status").innerText()).trim(), "Überfällig");
   assert.equal((await row("Eine Karte für morgen").locator(".status").innerText()).trim(), "Ausgeliehen");
   await row("Zwischen den Zeilen").locator(".book-link").click();
@@ -234,7 +234,7 @@ try {
   // Extending in the row: new date and state; it is still due first, so the order stays.
   await page.reload();
   await page.locator("tbody tr").first().waitFor();
-  await nav("Ausleihen");
+  await nav("Ausleihe");
   const titles = () => page.locator("tbody .book-link strong").allTextContents();
   assert.deepEqual(await titles(), ["Zwischen den Zeilen", "Eine Karte für morgen"]);
   const extend = page.getByRole("button", { name: "Verlängern: Zwischen den Zeilen" });

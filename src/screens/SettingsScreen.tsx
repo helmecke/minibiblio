@@ -31,10 +31,10 @@ export default function SettingsScreen({ api, language, onRestored }: { api: Par
     if (exceedsMaximum(next)) { status.setError("periodTooLong"); return; }
     void status.run(async () => { await api.saveSettings(next); setSettings(next); setStored({ settings: next, periods }); status.setNotice("saved"); });
   }
-  const backup = () => void status.run(async () => { if (await api.backup()) status.setNotice("backupDone"); });
+  const backup = () => void status.run(async () => { if (await api.backup(language)) status.setNotice("backupDone"); });
   const restore = () => {
     if (window.confirm(t("restoreConfirm"))) void status.run(async () => {
-      if (await api.restore()) { onRestored(); show(await api.getSettings()); status.setNotice("restoreDone"); }
+      if (await api.restore(language)) { onRestored(); show(await api.getSettings()); status.setNotice("restoreDone"); }
     });
   };
   return <Screen language={language} status={status}>

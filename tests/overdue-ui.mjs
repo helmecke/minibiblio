@@ -74,7 +74,7 @@ try {
   await open();
 
   for (const { language, loans, overdue, loaned, due, reports, show, active, back } of [
-    { language: "de", loans: "Ausleihen", overdue: "Überfällig", loaned: "Ausgeliehen", due: "Fällig", reports: "Berichte", show: "Anzeigen", active: "Aktive Ausleihen", back: "Zurück zu" },
+    { language: "de", loans: "Ausleihe", overdue: "Überfällig", loaned: "Ausgeliehen", due: "Fällig", reports: "Berichte", show: "Anzeigen", active: "Aktive Ausleihen", back: "Zurück zu" },
     { language: "en", loans: "Loans", overdue: "Overdue", loaned: "On loan", due: "Due", reports: "Reports", show: "Show", active: "Active loans", back: "Back to" }
   ]) {
     const navigation = page.locator(".sidebar nav");
@@ -113,8 +113,8 @@ try {
 
   await openItem("Zwischen den Zeilen");
   const extension = (await page.evaluate(() => window.library.parity.getSettings())).extension_period;
-  await page.getByRole("button", { name: "Extend loan" }).click();
-  await page.getByText("The loan was extended.").waitFor();
+  await page.getByRole("button", { name: "Renew loan" }).click();
+  await page.getByText("The loan was renewed.").waitFor();
   await page.getByText(`Due: ${localDay(inDays(extension))}`).waitFor();
   assert.equal(await page.getByText("· Overdue ·").count(), 0);
   assert.equal((await page.locator(".detail-head .status").innerText()).trim(), "On loan");

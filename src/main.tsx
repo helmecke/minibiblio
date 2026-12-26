@@ -43,7 +43,7 @@ type MediaView = "all" | "retired";
 const tools = ["acquisitions", "reports", "csv", "settings", "migration"] as const;
 type Tool = (typeof tools)[number];
 type Screen = "catalog" | "loans" | "patrons" | Tool;
-const screenLabels: Record<Screen, MessageKey> = { catalog: "catalog", loans: "loans", patrons: "patrons", acquisitions: "acquisitions", reports: "reports", csv: "csvImport", settings: "settings", migration: "migration" };
+const screenLabels: Record<Screen, MessageKey> = { catalog: "catalog", loans: "loansWorkspace", patrons: "patrons", acquisitions: "acquisitions", reports: "reports", csv: "csvImport", settings: "settings", migration: "migration" };
 const screenIcons: Record<Screen, typeof Library> = { catalog: Library, loans: CalendarClock, patrons: Users, acquisitions: Receipt, reports: ChartColumn, csv: FileSpreadsheet, settings: Settings, migration: DatabaseBackup };
 /** The return the notice is about. A refused Undo leaves only the message naming the medium. */
 type Returned = { id: string; title: string; refused?: boolean };

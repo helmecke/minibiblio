@@ -20,7 +20,7 @@ try {
     assert.doesNotMatch(await page.locator("body").innerText(), obsolete);
   }
   await check();
-  for (const name of ["Ausleihen", "Personen", "Einstellungen", "Katalog"]) {
+  for (const name of ["Ausleihe", "Personen", "Einstellungen", "Katalog"]) {
     await page.locator(".sidebar nav").getByRole("button", { name }).click();
     await check();
   }

@@ -24,7 +24,7 @@ try {
     assert.equal(layout.margin, "0px");
   }
   await checkMainWidth();
-  await page.locator(".sidebar nav").getByRole("button", { name: "Ausleihen", exact: true }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "Ausleihe", exact: true }).click();
   await checkMainWidth();
   await page.locator(".sidebar nav").getByRole("button", { name: "Migration" }).click();
   await page.getByRole("heading", { name: "Bibliothek importieren" }).waitFor();
@@ -61,12 +61,12 @@ try {
   await ui.getByLabel("CSV file").setInputFiles({ name: "fiction.csv", mimeType: "text/csv", buffer: Buffer.from("Titel;Inventarnr.;Autor\nBuch Ö;T-100;Änne\nBuch Zwei;T-100;Bob\n") });
   await ui.getByRole("button", { name: "Preview", exact: true }).click();
   await ui.getByText("Buch Ö", { exact: true }).waitFor();
-  await ui.getByText("Duplicate catalog ID", { exact: false }).first().waitFor();
+  await ui.getByText("Duplicate inventory number", { exact: false }).first().waitFor();
   await ui.getByRole("button", { name: "Import", exact: true }).click();
   await ui.getByText(/Imported: 1.*Skipped: 1/).waitFor();
   await ui.getByLabel("CSV file").setInputFiles({ name: "updated.csv", mimeType: "text/csv", buffer: Buffer.from("Titel;Inventarnr.\nBuch Update;T-100\n") });
   await ui.getByRole("button", { name: "Preview", exact: true }).click();
-  await ui.getByText("Duplicate catalog ID", { exact: false }).first().waitFor();
+  await ui.getByText("Duplicate inventory number", { exact: false }).first().waitFor();
   await ui.getByLabel("For duplicates").selectOption("update");
   await ui.getByRole("button", { name: "Import", exact: true }).click();
   await ui.getByText(/Updated: 1/).waitFor();
@@ -88,12 +88,12 @@ try {
   await ui.getByText("Monthly loans", { exact: true }).waitFor();
   await openTool("Settings");
   const savedBeforePreview = await page.evaluate(() => window.library.parity.getSettings());
-  await ui.getByLabel("Catalog ID format").fill("BOOK-{year}-{number:04d}");
-  await ui.getByRole("button", { name: "Preview next catalog ID" }).click();
-  await ui.getByText(/^Next catalog ID:/).waitFor();
+  await ui.getByLabel("Inventory number format").fill("BOOK-{year}-{number:04d}");
+  await ui.getByRole("button", { name: "Preview next inventory number" }).click();
+  await ui.getByText(/^Next inventory number:/).waitFor();
   const previewText = await ui.locator('p[role="status"]').last().innerText();
-  assert.match(previewText, /^Next catalog ID: BOOK-\d{1,2}-\d{4}$/);
-  const expectedId = previewText.replace("Next catalog ID: ", "");
+  assert.match(previewText, /^Next inventory number: BOOK-\d{1,2}-\d{4}$/);
+  const expectedId = previewText.replace("Next inventory number: ", "");
   assert.deepEqual(await page.evaluate(() => window.library.parity.getSettings()), savedBeforePreview);
   await ui.getByRole("button", { name: "Save", exact: true }).click();
   await ui.getByText("Saved.", { exact: true }).waitFor();

@@ -1,5 +1,6 @@
 import type { Catalog, CatalogInput, CatalogStatus, CoverInfo, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
 import type { LookupResult } from "./isbn-lookup";
+import type { Language } from "./i18n";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
 
 /** A borrower to choose; the membership number tells equal names apart. */
@@ -87,8 +88,8 @@ export interface ParityBridge {
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
   previewCatalogId(settings: Settings): Promise<{ next_id: string; current_number: number; current_year: number }>;
-  backup(): Promise<boolean>;
-  restore(): Promise<boolean>;
+  backup(language?: Language): Promise<boolean>;
+  restore(language?: Language): Promise<boolean>;
 }
 export type CsvImportOptions = { duplicate_handling: DuplicateHandling; default_language: string };
 /** Renderer adapter: the bridge takes CSV bytes, the views hand over the selected File. */

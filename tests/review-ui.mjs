@@ -23,7 +23,7 @@ try {
   await page.getByRole("button", { name: "Abbrechen" }).click();
 
   // A return note starts empty on every visit, and a language change keeps view and filter.
-  await nav("Ausleihen");
+  await nav("Ausleihe");
   const views = page.getByRole("group", { name: "Medienansicht" });
   await page.locator(".book-link").first().click();
   await page.getByLabel("Rückgabenotiz").fill("Fictional discarded return");
@@ -77,10 +77,10 @@ try {
   await language("Deutsch");
   assert.equal(await ui.getByLabel("Vorname", { exact: true }).inputValue(), "Unsaved");
   await nav("Einstellungen");
-  await ui.getByLabel("Katalognummernformat").fill("UNSAVED-{number}");
+  await ui.getByLabel("Inventarnummernformat").fill("UNSAVED-{number}");
   await ui.getByLabel(/Verfügbare Leihfristen/).fill("14, 366");
   await language("English");
-  assert.equal(await ui.getByLabel("Catalog ID format").inputValue(), "UNSAVED-{number}");
+  assert.equal(await ui.getByLabel("Inventory number format").inputValue(), "UNSAVED-{number}");
   assert.equal(await ui.getByLabel(/Available loan periods/).inputValue(), "14, 366");
 
   // Longer periods are rejected with a clear message; errors vanish on navigation.

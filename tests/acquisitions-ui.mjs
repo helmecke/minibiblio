@@ -50,7 +50,7 @@ const day = monthDay => [`${thisYear}-${monthDay}`, seedLimit].sort()[0];
 /** Budget: opening balance and money entries, the warning, both languages. */
 async function budget() {
   await acquisitions();
-  assert.deepEqual((await sidebar().locator("button").allTextContents()).map(text => text.trim()), ["Katalog", "Ausleihen", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"]);
+  assert.deepEqual((await sidebar().locator("button").allTextContents()).map(text => text.trim()), ["Katalog", "Ausleihe", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"]);
   assert.equal(await sidebar().getByRole("button", { name: "Erwerbung" }).getAttribute("aria-current"), "page");
   await addMoney("Anfangsbestand", `${day("01-01")}`, "-5,00");
   await ui.locator(".budget-warning", { hasText: "Der Kontostand ist negativ" }).waitFor();
@@ -112,7 +112,7 @@ async function openRecord(title) {
 }
 const origin = () => page.locator(".facts div", { hasText: "Herkunft" }).locator("strong").innerText().then(text => text.replaceAll("\u00a0", " "));
 async function pick(form, query, title) {
-  await field(form, "Vorhandenes Medium suchen").fill(query);
+  await field(form, "Vorhandenes Exemplar suchen").fill(query);
   await button(form, `${title} hinzufügen`).click();
 }
 
@@ -129,9 +129,9 @@ async function invoices() {
   await field(form, "Rechnungsdatum").fill(`${day("02-01")}`);
   await field(form, "Versandkosten (€)").fill("3,95");
   await pick(form, "Wildes", "Wildes Grün");
-  await field(form.getByRole("group", { name: "Medium 1" }), "Preis inkl. MwSt. (€)").fill("7,50");
-  await button(form, "Neues Medium").click();
-  const added = form.getByRole("group", { name: "Medium 2" });
+  await field(form.getByRole("group", { name: "Exemplar 1" }), "Preis inkl. MwSt. (€)").fill("7,50");
+  await button(form, "Neues Exemplar").click();
+  const added = form.getByRole("group", { name: "Exemplar 2" });
   await field(added, "Titel").fill("Fiktive Neuerwerbung");
   await field(added, "Preis inkl. MwSt. (€)").fill("12,99");
   await section("Budget").click();
@@ -139,7 +139,7 @@ async function invoices() {
   await field(panel("Geldbuchungen"), "Betrag (€)").fill("77");
   await section("Rechnungen").click();
   assert.equal(await field(form, "Lieferant").inputValue(), "Fiktive Buchhandlung");
-  assert.equal(await field(form.getByRole("group", { name: "Medium 2" }), "Titel").inputValue(), "Fiktive Neuerwerbung");
+  assert.equal(await field(form.getByRole("group", { name: "Exemplar 2" }), "Titel").inputValue(), "Fiktive Neuerwerbung");
   for (const [price, shipping] of [["-1", "3,95"], ["12,99", "-1"]]) {
     await field(added, "Preis inkl. MwSt. (€)").fill(price);
     await field(form, "Versandkosten (€)").fill(shipping);
@@ -167,18 +167,18 @@ async function invoices() {
   await button(saved, "Bearbeiten").click();
   const correction = panel("Rechnung bearbeiten");
   await field(correction, "Versandkosten (€)").fill("5");
-  await field(correction, "Vorhandenes Medium suchen").fill("Wildes");
-  await correction.getByText("Kein passendes Medium", { exact: false }).waitFor();
-  await field(correction, "Vorhandenes Medium suchen").fill("");
+  await field(correction, "Vorhandenes Exemplar suchen").fill("Wildes");
+  await correction.getByText("Kein passendes Exemplar", { exact: false }).waitFor();
+  await field(correction, "Vorhandenes Exemplar suchen").fill("");
   await button(correction, "Rechnung speichern").click();
   await saved.getByText("25,49", { exact: false }).waitFor();
   await shot("invoice-de");
 
   await button(panel("Rechnungen"), "Neue Rechnung").click();
   await field(form, "Lieferant").fill("Fiktiver Versand");
-  await button(form, "Neues Medium").click();
-  await field(form.getByRole("group", { name: "Medium 1" }), "Titel").fill("Kurz erworben");
-  await field(form.getByRole("group", { name: "Medium 1" }), "Preis inkl. MwSt. (€)").fill("150");
+  await button(form, "Neues Exemplar").click();
+  await field(form.getByRole("group", { name: "Exemplar 1" }), "Titel").fill("Kurz erworben");
+  await field(form.getByRole("group", { name: "Exemplar 1" }), "Preis inkl. MwSt. (€)").fill("150");
   await button(form, "Rechnung speichern").click();
   await ui.locator(".budget-warning").waitFor();
   const doomed = panel(`Rechnung: Fiktiver Versand · ${await today()}`);
@@ -206,8 +206,8 @@ async function donations() {
   await button(list, "Spende erfassen").click();
   await field(form, "Spendendatum").fill(`${day("02-03")}`);
   await field(form, "Spender/in (optional)").fill("Fiktiver Spender");
-  await button(form, "Neues Medium").click();
-  await field(form.getByRole("group", { name: "Medium 1" }), "Titel").fill("Geschenktes Buch");
+  await button(form, "Neues Exemplar").click();
+  await field(form.getByRole("group", { name: "Exemplar 1" }), "Titel").fill("Geschenktes Buch");
   await button(form, "Speichern").click();
   await form.waitFor({ state: "hidden" });
   assert.equal(await list.locator("tbody tr").count(), 2);
@@ -246,18 +246,18 @@ async function lookups() {
   await section("Rechnungen").click();
   await button(panel("Rechnungen"), "Neue Rechnung").click();
   const form = panel("Neue Rechnung");
-  const copy = number => form.getByRole("group", { name: `Medium ${number}` });
+  const copy = number => form.getByRole("group", { name: `Exemplar ${number}` });
   const values = async group => Promise.all(["Titel", "Autor/in", "Verlag", "Jahr", "Sprache"].map(name => field(group, name).inputValue()));
   const found = ["Harry Potter und der Stein der Weisen", "J. K. Rowling", "Carlsen", "1998", "German"];
   for (const number of [1, 2]) {
-    await button(form, "Neues Medium").click();
+    await button(form, "Neues Exemplar").click();
     await field(copy(number), "Preis inkl. MwSt. (€)").fill(number === 1 ? "9,99" : "5");
   }
   await field(copy(1), "ISBN").fill("9783551551672");
   await button(copy(1), "Angaben suchen").click();
   await copy(1).getByText("Angaben gefunden.").waitFor();
   const focused = () => page.evaluate(() => document.activeElement.closest("[role=group]")?.getAttribute("aria-label") + " " + document.activeElement.textContent);
-  assert.equal(await focused(), "Medium 1 Angaben suchen");
+  assert.equal(await focused(), "Exemplar 1 Angaben suchen");
   assert.deepEqual(await values(copy(1)), found);
   assert.deepEqual(await values(copy(2)), ["", "", "", "", "German"], "only the looked-up copy is filled");
   assert.deepEqual([await field(copy(1), "Preis inkl. MwSt. (€)").inputValue(), await field(copy(2), "Preis inkl. MwSt. (€)").inputValue()], ["9,99", "5"]);
@@ -279,7 +279,7 @@ async function lookups() {
   await copy(2).locator(".cover.shown").waitFor();
   await button(copy(2), "Cover entfernen").click();
   assert.equal(await copy(2).locator("img").count(), 0);
-  assert.equal(await focused(), "Medium 2 Angaben suchen");
+  assert.equal(await focused(), "Exemplar 2 Angaben suchen");
   // The search shortcut asks before looked-up input is discarded.
   const asksFirst = async () => {
     await page.keyboard.press("Control+f");
@@ -290,7 +290,7 @@ async function lookups() {
   await asksFirst();
   assert.deepEqual(await values(copy(1)), found);
   // What is typed while a lookup runs stays, in this line and elsewhere.
-  await button(form, "Neues Medium").click();
+  await button(form, "Neues Exemplar").click();
   await field(copy(3), "ISBN").fill("9780141439518");
   await button(copy(3), "Angaben suchen").click();
   await copy(3).getByText("Suche läuft…").waitFor();
@@ -314,7 +314,7 @@ async function lookups() {
   assert.equal(await coverOf(), kept);
   await button(copy(3), "Entfernen").click();
   // A language that staff typed stays.
-  await button(form, "Neues Medium").click();
+  await button(form, "Neues Exemplar").click();
   await field(copy(3), "Sprache").fill("French");
   await field(copy(3), "ISBN").fill("9783551551672");
   await button(copy(3), "Angaben suchen").click();
@@ -333,7 +333,7 @@ async function lookups() {
     window.restoreDecode = () => { window.createImageBitmap = decode; };
   });
   for (const number of [3, 4]) {
-    await button(form, "Neues Medium").click();
+    await button(form, "Neues Exemplar").click();
     await field(copy(number), "ISBN").fill("9783551551672");
     await button(copy(number), "Angaben suchen").click();
   }
@@ -344,7 +344,7 @@ async function lookups() {
   for (const number of [4, 3]) await button(copy(number), "Entfernen").click();
   await field(copy(2), "Titel").fill("Eigener Titel");
   // A removed line drops its running lookup.
-  await button(form, "Neues Medium").click();
+  await button(form, "Neues Exemplar").click();
   await field(copy(3), "ISBN").fill("9780141439518");
   await button(copy(3), "Angaben suchen").click();
   await button(copy(3), "Entfernen").click();
@@ -360,8 +360,8 @@ async function lookups() {
   await section("Gespendete Medien").click();
   await button(panel("Gespendete Medien"), "Spende erfassen").click();
   const gift = panel("Spende erfassen");
-  await button(gift, "Neues Medium").click();
-  const line = gift.getByRole("group", { name: "Medium 1" });
+  await button(gift, "Neues Exemplar").click();
+  const line = gift.getByRole("group", { name: "Exemplar 1" });
   await field(line, "ISBN").fill("9783423282383");
   await button(line, "Angaben suchen").click();
   await line.locator(".cover.shown").waitFor();
@@ -426,7 +426,7 @@ async function retirement() {
     assert.ok(!record.includes(ready) && !record.includes(available));
     assert.equal(await page.getByRole("button", { name: checkout }).count(), 0);
   }
-  await checkRetired({ all: "Alle Medien", loans: "Ausleihen", retired: "Ausgesondert", label: "Ausgesondert", available: "Verfügbar\n", onlyAvailable: "Nur verfügbare Medien", checkout: /ausleihen/, ready: "bereit zur Ausleihe", back: "ansehen" });
+  await checkRetired({ all: "Alle Medien", loans: "Ausleihe", retired: "Ausgesondert", label: "Ausgesondert", available: "Verfügbar\n", onlyAvailable: "Nur verfügbare Medien", checkout: /ausleihen/, ready: "bereit zur Ausleihe", back: "ansehen" });
   await page.locator(".details").getByText("Fiktive Notiz zum Zustand").waitFor();
   await page.locator(".details").getByText("Verschlissen", { exact: true }).waitFor();
   await shot("retired-record-de");
@@ -534,7 +534,7 @@ async function selectionByKeyboard() {
   assert.ok((await books()).every(entry => !entry.retirement));
 
   // Switching the media view or the workspace clears it.
-  await press(sidebar().getByRole("button", { name: "Ausleihen", exact: true }));
+  await press(sidebar().getByRole("button", { name: "Ausleihe", exact: true }));
   await press(sidebar().getByRole("button", { name: /Katalog/ }));
   assert.equal(await count(), "0 ausgewählt");
   await press(box("Geschenktes Buch"), "Space");

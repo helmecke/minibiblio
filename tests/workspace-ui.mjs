@@ -227,7 +227,7 @@ async function readingWidth() {
     await section("Rechnungen");
     await span(panel("Rechnungen").locator("table"), "invoices");
     await page.getByRole("button", { name: "Neue Rechnung" }).click();
-    await page.getByRole("button", { name: "Neues Medium", exact: false }).click();
+    await page.getByRole("button", { name: "Neues Exemplar", exact: false }).click();
     await check(panel("Neue Rechnung").locator("form"), form, "invoice form");
     await span(panel("Rechnungen").locator("table"), "invoices below the form");
     await section("Gespendete Medien");
@@ -678,7 +678,7 @@ async function unsavedInput() {
     save: saved
   });
 
-  const format = field("Katalognummernformat");
+  const format = field("Inventarnummernformat");
   const openSettings = async () => { await nav("Einstellungen"); await format.waitFor(); };
   await openSettings();
   const original = await format.inputValue();
@@ -707,7 +707,7 @@ async function unsavedInput() {
   // An added copy line alone is a change, and a hidden section still counts.
   await section("Rechnungen");
   await press(page, "Neue Rechnung");
-  await page.getByRole("button", { name: "Neues Medium", exact: false }).click();
+  await page.getByRole("button", { name: "Neues Exemplar", exact: false }).click();
   await press(page.getByRole("group", { name: "Bereiche der Erwerbung" }), "Budget");
   await shortcut();
   await page.getByRole("button", { name: "Verwerfen" }).click();
@@ -716,13 +716,13 @@ async function unsavedInput() {
   for (const [name, opener] of [["Rechnungen", "Neue Rechnung"], ["Gespendete Medien", "Spende erfassen"]]) {
     await section(name);
     await press(page, opener);
-    const add = page.getByRole("button", { name: "Neues Medium", exact: false });
+    const add = page.getByRole("button", { name: "Neues Exemplar", exact: false });
     assert.notEqual(await add.evaluate(element => getComputedStyle(element).backgroundColor), paper.light.accent, `${name}: the added copy is a secondary action`);
   }
   await check("invoice form", {
     open: async () => { await section("Rechnungen"); await press(page, "Neue Rechnung"); },
     change: async () => {
-      await page.getByRole("button", { name: "Neues Medium", exact: false }).click();
+      await page.getByRole("button", { name: "Neues Exemplar", exact: false }).click();
       const line = form.locator(".copy-line");
       await field("Lieferant").fill("Fiktive Buchhandlung");
       await line.getByLabel("Preis inkl. MwSt. (€)").fill("5");
@@ -733,7 +733,7 @@ async function unsavedInput() {
   await check("donation form", {
     open: async () => { await section("Gespendete Medien"); await press(page, "Spende erfassen"); },
     change: async () => {
-      await page.getByRole("button", { name: "Neues Medium", exact: false }).click();
+      await page.getByRole("button", { name: "Neues Exemplar", exact: false }).click();
       await form.locator(".copy-line").getByLabel("Titel", { exact: true }).fill("Fiktive Gabe");
       return filled(field("Spender/in (optional)"), "Fiktiver Spender");
     },

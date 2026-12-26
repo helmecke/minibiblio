@@ -455,7 +455,7 @@ async function longContent() {
   const person = await addPerson(...longName);
   await bridge("checkout", await addMedium(longTitle, longAuthor), person);
   await page.setViewportSize({ width: 1366, height: 688 });
-  await nav("Ausleihen");
+  await nav("Ausleihe");
   await row("Die außerordentlich").waitFor();
   await nothingClipped("Loans");
   await nav("Personen");
@@ -473,7 +473,7 @@ const openCount = () => read(db => db.prepare("SELECT COUNT(*) AS n FROM parity_
 async function loansList() {
   await open();
   await returnFixtureLoans();
-  await nav("Ausleihen");
+  await nav("Ausleihe");
   await page.getByText("Zurzeit ist nichts ausgeliehen.").waitFor();
   // Anton is due later in the day than Berta, so only the local date and the title can order them.
   const entries = [
@@ -490,7 +490,7 @@ async function loansList() {
   const header = () => page.locator(".catalog-top").innerText();
   const colour = locator => locator.evaluate(element => getComputedStyle(element).color);
   for (const [language, loans, overdue, onLoan, counted, one, none] of [
-    ["de", "Ausleihen", "Überfällig", "Ausgeliehen", "5 Ausleihen angezeigt", "1 Ausleihe angezeigt", "Keine passenden Ausleihen gefunden."],
+    ["de", "Ausleihe", "Überfällig", "Ausgeliehen", "5 Ausleihen angezeigt", "1 Ausleihe angezeigt", "Keine passenden Ausleihen gefunden."],
     ["en", "Loans", "Overdue", "On loan", "5 loans shown", "1 loan shown", "No matching loans."]
   ]) {
     await nav(loans);
@@ -523,7 +523,7 @@ async function loansList() {
   await page.getByRole("button", { name: "Deutsch", exact: true }).click();
 
   // Extend: the new date, at its new place, with the focus still on that row's button.
-  await nav("Ausleihen");
+  await nav("Ausleihe");
   const today = entries[3];
   const extend = page.getByRole("button", { name: "Verlängern: Heute fällig" });
   await extend.press("Enter");
@@ -567,7 +567,7 @@ async function loansList() {
   const main = page.locator("#main");
   const position = () => main.evaluate(element => Math.round(element.scrollTop));
   await page.getByLabel("Medien suchen").fill("Reihe 05");
-  await nav("Ausleihen");
+  await nav("Ausleihe");
   await search().fill("Reihe");
   await main.evaluate(element => { element.scrollTop = element.scrollHeight; });
   const low = await position();
@@ -594,7 +594,7 @@ async function loansList() {
   assert.equal(await position(), 200);
 
   for (const from of ["list", "medium"]) {
-    await nav("Ausleihen");
+    await nav("Ausleihe");
     await search().fill("Reihe 0");
     if (from === "medium") await page.locator("tbody .book-link").first().click();
     await press("Control+f");

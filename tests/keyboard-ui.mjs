@@ -27,13 +27,13 @@ try {
   await tabTo("nav[aria-label='Hauptnavigation'] button:has-text('Einstellungen')");
   assert.ok(await page.locator(":focus").evaluate(el => parseFloat(getComputedStyle(el).outlineWidth)) >= 2.5);
   await page.keyboard.press("Enter");
-  await page.getByLabel("Katalognummernformat").waitFor();
+  await page.getByLabel("Inventarnummernformat").waitFor();
   await tabTo(".parity-grid > :first-child input");
   await page.keyboard.press("Control+A");
   await page.keyboard.insertText("TEST-{number}");
-  await tabTo("button:has-text('Nächste Katalognummer anzeigen')");
+  await tabTo("button:has-text('Nächste Inventarnummer anzeigen')");
   await page.keyboard.press("Enter");
-  await page.getByText(/^Nächste Katalognummer: TEST-/).waitFor();
+  await page.getByText(/^Nächste Inventarnummer: TEST-/).waitFor();
   await tabTo("button.theme:nth-of-type(1)");
   await page.keyboard.press("Enter");
   assert.equal(await page.locator(".app").getAttribute("data-theme"), "dark");
