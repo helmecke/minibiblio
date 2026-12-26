@@ -6,9 +6,9 @@ A small library cannot check whether the copies in its records are still on the 
 
 ## What Changes
 
-- A new "Stocktake" entry in the Management group of the sidebar (desktop only).
+- A new "Stocktake" entry in the Management group of the sidebar. The stocktake needs the desktop application; in browser mode the entry says so, like the other tools.
 - Staff start a stocktake for the whole collection, one location or one category. One runs at a time; it survives closing the application and is part of backups.
-- Staff enter inventory numbers one after another, by keyboard or with a scanner that types like one, and see at once what each number means: seen, already seen, unknown, not part of this stocktake, marked lost, retired, or on loan according to the records.
+- Staff enter inventory numbers one after another, by keyboard or with a scanner that types like one, and see at once what each means: seen, already seen, unknown, matching several copies, not part of this stocktake, marked lost, retired, or on loan according to the records. Warnings are informational: staff correct loans and status in the existing screens.
 - A copy lent or returned since the start counts as seen. Copies on loan are listed separately.
 - Progress, and a list of the copies not yet seen, sortable by location and call number, to check at the shelves.
 - On finishing, staff can mark chosen missing copies as lost. Nothing is marked without confirmation. Retiring stays a separate action.
@@ -17,7 +17,11 @@ A small library cannot check whether the copies in its records are still on the 
 
 Out of scope: several computers at once, importing files from memory scanners, RFID, entering ISBNs, exporting or printing the lists, deleting or editing finished stocktakes, and sounds.
 
-Depends on `add-shelving-details` (landing before this change): it adds the call number (Signatur) and takes the library format version that this change builds on.
+Depends on three changes that land before this one:
+
+- `add-shelving-details`: the call number (Signatur), the library format version this change builds on, the matching of locations and categories, and the order of inventory numbers.
+- `export-catalog-csv`: the sidebar with "CSV files", which the navigation delta builds on.
+- `print-labels`: how a scanned or typed inventory number finds a copy.
 
 ## Capabilities
 
