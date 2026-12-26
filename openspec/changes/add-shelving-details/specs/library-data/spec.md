@@ -33,14 +33,14 @@ The desktop application SHALL upgrade an existing library to support acquisition
 ## ADDED Requirements
 
 ### Requirement: Shelving details follow backup, restore and import
-A backup SHALL contain every copy's call number, recommended age, series and volume, and restoring it SHALL bring them back. Restoring an earlier backup and importing a legacy export SHALL leave them empty.
+A backup SHALL contain every copy's call number, recommended age, series and volume, and restoring it SHALL bring them back. Restoring a backup from before shelving details and importing a legacy export SHALL leave them empty.
 
 #### Scenario: Back up and restore
 - **GIVEN** copies with shelving details
 - **WHEN** a backup is made, the details are changed and the backup is restored
 - **THEN** every copy has the details it had at backup time
 
-#### Scenario: Restore an earlier backup
+#### Scenario: Restore a backup from before shelving details
 - **GIVEN** a library with shelving details
 - **WHEN** a staff member restores a backup from before shelving details
 - **THEN** a safety copy is made, the backup's records and covers are restored and no copy has shelving details
