@@ -10,7 +10,8 @@ import { useUnsaved } from "../unsaved";
 import { CoverPreview, IsbnField, Offer, previewAddress, useLookup } from "./LookupField";
 import { Screen, useLoaded, useScreenStatus } from "./Screen";
 
-const blankCatalog = (): CatalogInput => ({ title: "", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: "English", location: "", type: "book", status: "available" });
+/** A new medium is preset to the language of the interface when its form opens. */
+const blankCatalog = (language: Language): CatalogInput => ({ title: "", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: language === "de" ? "German" : "English", location: "", type: "book", status: "available" });
 const textFields = ["title", "author", "isbn", "publisher", "year", "genre", "language", "location", "description"] as const;
 const offerable = (field: string): field is DetailField => (detailFields as readonly string[]).includes(field);
 
@@ -18,7 +19,7 @@ const offerable = (field: string): field is DetailField => (detailFields as read
 export default function CatalogEditor({ api, language, itemId, retired, onClose, onChanged }: { api: ParityApi; language: Language; itemId: string; /** A retired copy keeps its status. */ retired: boolean; onClose: () => void; onChanged: () => void }) {
   const t = (key: MessageKey) => translate(language, key);
   const status = useScreenStatus(language);
-  const [edit, setEdit] = useState<CatalogInput | null>(() => itemId === "new" ? blankCatalog() : null);
+  const [edit, setEdit] = useState<CatalogInput | null>(() => itemId === "new" ? blankCatalog(language) : null);
   const [mayKeepBorrowed, setMayKeepBorrowed] = useState(false);
   const [loaded, setLoaded] = useState<CatalogInput | null>(edit);
   /** The cover the medium has in the library. The draft holds only a change to it. */
@@ -44,7 +45,7 @@ export default function CatalogEditor({ api, language, itemId, retired, onClose,
   const change = (values: Partial<CatalogInput>) => setEdit(current => current && { ...current, ...values });
   const hasCover = edit?.cover === undefined ? Boolean(saved) : edit.cover !== null;
   // A file being read counts as a cover, so that a lookup only offers its own.
-  const lookup = useLookup(edit ?? blankCatalog(), { hasCover: hasCover || reading, languagePreset: itemId === "new", fill: (values, taken) => {
+  const lookup = useLookup(edit ?? blankCatalog(language), { hasCover: hasCover || reading, languagePreset: itemId === "new", fill: (values, taken) => {
     // A cover the lookup fills in by itself is no action of staff; it comes only while no file is being read.
     if (taken && values.cover) newCoverAction();
     change(values);

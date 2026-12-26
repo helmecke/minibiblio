@@ -11,7 +11,7 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 
 ## 2. Catalog form
 
-- [ ] 2.1 Preset a new medium's language from the interface language; verify in `tests/cataloguing-ui.mjs` that the add form holds "German" in the German and "English" in the English interface, that an untouched preset is replaced by a looked-up language and a typed one is not, and that `node tests/isbn-lookup-ui.mjs` passes
+- [x] 2.1 Preset a new medium's language from the interface language; verify in `tests/cataloguing-ui.mjs` that the add form holds "German" in the German and "English" in the English interface, that an untouched preset is replaced by a looked-up language and a typed one is not, and that `node tests/isbn-lookup-ui.mjs` passes
 - [ ] 2.2 Add `src/screens/KnownIsbn.tsx` to `IsbnField` for new media in the catalog form and for new copies in `CopyLines`, with its texts in both languages; verify in `tests/cataloguing-ui.mjs` title, number, and status of available, on-loan, and retired copies for differently written ISBNs, no notice for unknown or partial input or while editing, saving despite the notice without a question, the notice on an invoice and a donation line, each without a copy button, a long list that scrolls, and that no request is made
 - [ ] 2.3 Add the `datalist` suggestions to the category and location fields; verify in `tests/cataloguing-ui.mjs` the offered values, two spellings both offered, a value of retired copies only left out, and a new value saved and offered for the next medium; open the popup by hand in both themes with `npm run desktop:isolated`
 
