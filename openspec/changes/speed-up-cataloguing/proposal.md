@@ -26,11 +26,11 @@ None. Existing requirements stay true: the lookup still counts an untouched pres
 
 ## Dependency
 
-None. This is the first of the planned changes. Later ones build on it: fields they add to a catalog record are taken over by "Add another copy" unless they exclude them, and changes that order by inventory number use its comparison.
+`review-unborrowed-media`, already merged: it added `src/cataloguing.ts` with the inventory number comparison, which this change uses and extends. Later changes build on this one: fields they add to a catalog record are taken over by "Add another copy" unless they exclude them.
 
 ## Impact
 
-- **Renderer:** `src/screens/CatalogEditor.tsx`, `src/screens/LookupField.tsx`, `src/screens/acquisitions/CopyLines.tsx`, `src/main.tsx`, a new `src/cataloguing.ts`, `src/i18n.ts`, `src/parity.css`.
+- **Renderer:** `src/screens/CatalogEditor.tsx`, `src/screens/LookupField.tsx`, `src/screens/acquisitions/CopyLines.tsx`, `src/main.tsx`, `src/cataloguing.ts`, `src/i18n.ts`, `src/parity.css`.
 - **Library and bridge:** `saveCatalog` returns the record ID and can copy the cover of another record (`electron/library.ts`, `electron/records.ts`, `electron/main.ts`, `src/api.ts`, `src/domain.ts`).
 - **Tests and documentation:** a new headless test and interface script, additions to the rule tests, `DESKTOP.md`, `PARITY_REVIEW.md`.
 - No library format change, data migration, new internet request, or new runtime dependency.

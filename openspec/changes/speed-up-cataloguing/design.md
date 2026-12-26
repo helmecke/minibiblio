@@ -9,6 +9,7 @@ See `proposal.md` for motivation. The current state:
 - `listBooks` (`electron/library.ts`) already gives each copy its inventory number, title, ISBN, status, loan history, retirement, category (the stored `genre`), location, and cover version. `src/main.tsx` holds this as `books` and reloads it on opening Catalog and after every save; `Acquisitions.tsx` loads its own and passes it to `CopyLines`.
 - `saveCatalog` returns nothing. A cover is one row per record in `item_covers` (`electron/records.ts`, `setCover`): a stored JPEG, or for the German National Library only an ISBN.
 - `Status` (`src/Status.tsx`) shows retired, overdue, on loan, and the other states of a copy.
+- `src/cataloguing.ts`, without React, holds `compareInventoryNumbers(a, b, today)`: numbers of the form number/year by year, then number, before all others in natural text order, and different texts never tie. `tests/library-rules.mjs` tests it.
 
 ## Goals / Non-Goals
 
@@ -27,11 +28,10 @@ See `proposal.md` for motivation. The current state:
 
 ### Rules in `src/cataloguing.ts`
 
-A new module without React, tested headlessly:
+This change adds to the module, keeping it free of React and tested headlessly:
 
 - `isbnKey(text)`: the text without spaces and hyphens. A valid ISBN gives its 13-digit form. Text that has the shape of an ISBN but a wrong check digit gives itself, so that records imported with such a number still match. Anything else gives nothing, so a half-typed number matches nothing.
-- `copiesWithIsbn(books, isbn)`: the copies with the same key, those not retired first, each group in inventory number order; and the copy to take for "Add another copy": the last one in `books` order that is not retired, else the last one. `listBooks` orders by `rowid` and updates keep it (`Records.replace` is an `UPDATE`), so this is the copy last added to this library.
-- `compareInventoryNumbers(a, b)`: a standard number is digits, "/", and a year of one, two, or four digits, spaces around either part ignored. Standard numbers sort by year, then number, and come before all others, which sort in natural text order (`Intl.Collator`, numeric), as do standard numbers of equal year and number. A one- or two-digit year is the generator's `year % 100`, written without a leading zero (`previewCatalogId`, `formatCatalogId`), so "1/9" is from 2009; above the current two-digit year it counts as 19xx, else as 20xx. A format such as `{number:5d}` pads with spaces. Every later change that orders by inventory number uses this function.
+- `copiesWithIsbn(books, isbn)`: the copies with the same key, those not retired first, each group ordered by `compareInventoryNumbers`; and the copy to take for "Add another copy": the last one in `books` order that is not retired, else the last one. `listBooks` orders by `rowid` and updates keep it (`Records.replace` is an `UPDATE`), so this is the copy last added to this library.
 - `copyDraft(record)`: see below.
 - `valuesInUse(values)`: the non-empty values, each exactly once, sorted for the interface language.
 
