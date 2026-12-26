@@ -352,6 +352,22 @@ try {
   await page.locator(".search input").waitFor();
   assert.equal(await page.getByRole("dialog").count(), 0, "nothing changed, so no question");
 
+  // What was said about an unusable picture stays until the next cover action, also when a lookup fills a cover.
+  await add();
+  await pick("datei.jpg", Buffer.from("no picture"));
+  const unusable = page.getByRole("alert").filter({ hasText: "Dieses Bild kann nicht verwendet werden." });
+  await unusable.waitFor();
+  await field("ISBN").fill("9783551551672");
+  await lookUp();
+  await preview("Cover").waitFor();
+  assert.equal(await unusable.count(), 1, "a lookup is no cover action");
+  await lookUp();
+  await preview("Gefundenes Cover").waitFor();
+  assert.equal(await unusable.count(), 1);
+  await button("Cover übernehmen");
+  assert.equal(await unusable.count(), 0, "taking over a cover is one");
+  await button("Abbrechen");
+
   // In English.
   await button("English");
   await page.locator(".catalog-top .primary").click();

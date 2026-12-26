@@ -16,8 +16,8 @@ type Options = {
   hasCover: boolean;
   /** A new medium has a preset language, which counts as empty until staff change it. */
   languagePreset: boolean;
-  /** Applies values to the latest state of the form. */
-  fill: (values: Found) => void;
+  /** Applies values to the latest state of the form. `taken`: staff took over an offer. */
+  fill: (values: Found, taken: boolean) => void;
 };
 
 export function useLookup(draft: LookupDraft, options: Options) {
@@ -38,9 +38,9 @@ export function useLookup(draft: LookupDraft, options: Options) {
     return () => { request.current++; };
   }, [draft.isbn]);
 
-  function fill(values: Found) {
+  function fill(values: Found, taken = false) {
     if (values.language !== undefined) setPreset(false);
-    latest.current.fill(values);
+    latest.current.fill(values, taken);
   }
   async function find() {
     const isbn = normalizeIsbn(latest.current.draft.isbn);
@@ -84,7 +84,7 @@ export function useLookup(draft: LookupDraft, options: Options) {
     /** Staff changed the language themselves. */
     touchLanguage: () => setPreset(false),
     take(key: keyof Found) {
-      fill({ [key]: offers[key] });
+      fill({ [key]: offers[key] }, true);
       setOffers(current => ({ ...current, [key]: undefined }));
     }
   };

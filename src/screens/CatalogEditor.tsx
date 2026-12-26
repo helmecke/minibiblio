@@ -44,8 +44,9 @@ export default function CatalogEditor({ api, language, itemId, retired, onClose,
   const change = (values: Partial<CatalogInput>) => setEdit(current => current && { ...current, ...values });
   const hasCover = edit?.cover === undefined ? Boolean(saved) : edit.cover !== null;
   // A file being read counts as a cover, so that a lookup only offers its own.
-  const lookup = useLookup(edit ?? blankCatalog(), { hasCover: hasCover || reading, languagePreset: itemId === "new", fill: values => {
-    if (values.cover) newCoverAction();
+  const lookup = useLookup(edit ?? blankCatalog(), { hasCover: hasCover || reading, languagePreset: itemId === "new", fill: (values, taken) => {
+    // A cover the lookup fills in by itself is no action of staff; it comes only while no file is being read.
+    if (taken && values.cover) newCoverAction();
     change(values);
   } });
   const shown = edit?.cover ? previewAddress(edit.cover) : hasCover ? itemCover(itemId, saved) : undefined;
