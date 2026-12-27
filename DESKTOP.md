@@ -143,35 +143,40 @@ profile, manual).
 
 ### Upgrade and rollback
 
-This version uses schema version 5, which only adds a table for covers to
-version 4, the version of application version 0.4.0. At first start it copies the
-version 4 library to `MiniBiblio.sqlite.before-v5.bak` beside it and then
-upgrades. If that file already exists and no longer matches the library, a second
-copy named `.before-v5-<id>.bak` is written; no copy is overwritten. A library
-of version 3 is upgraded in two steps and also gets `.before-v4.bak`, named by
-the same rules.
+This version uses schema version 6, which only adds four optional columns to the
+catalog of version 5, the version of application version 0.4.0: call number,
+recommended minimum age, series and volume. At first start it copies the version
+5 library to `MiniBiblio.sqlite.before-v6.bak` beside it and then upgrades. If
+that file already exists and no longer matches the library, a second copy named
+`.before-v6-<id>.bak` is written; no copy is overwritten. A library of an earlier
+version is upgraded step by step and also gets a copy before each step:
+`.before-v5.bak` of version 4 and `.before-v4.bak` of version 3, named by the
+same rules.
 
-Application version 0.4.0 and earlier builds cannot open a version 5 library or
-restore a version 5 backup. To go back:
+Application version 0.4.0 and earlier builds cannot open a version 6 library or
+restore a version 6 backup. To go back:
 
 1. Quit the application.
 2. Keep a copy of the current `MiniBiblio.sqlite` elsewhere.
 3. Find the copy written by the most recent upgrade. Among
-   `MiniBiblio.sqlite.before-v5.bak` and any
-   `MiniBiblio.sqlite.before-v5-<id>.bak`, it is the one with the newest
+   `MiniBiblio.sqlite.before-v6.bak` and any
+   `MiniBiblio.sqlite.before-v6-<id>.bak`, it is the one with the newest
    "Date modified". After an earlier rollback and a second upgrade it has
-   `<id>` in its name, and `.before-v5.bak` is the older state. The exception:
-   if you restored `.before-v5.bak` and upgraded again without entering
+   `<id>` in its name, and `.before-v6.bak` is the older state. The exception:
+   if you restored `.before-v6.bak` and upgraded again without entering
    anything, that upgrade reused it and wrote no new copy. To go back to a build
-   from before acquisitions, such as 0.3.0, take the `.before-v4` copy instead.
+   that needs an older version, take the copy of that version instead:
+   `.before-v5` for 0.4.0, `.before-v4` for one from before covers or, such as
+   0.3.0, from before acquisitions.
 4. Install the earlier version and put a copy of that file in place of
    `MiniBiblio.sqlite`.
 
 Everything entered after that upgrade is lost. This version restores version 3,
-4 and 5 backups. A version 4 backup leaves every medium without a cover, and a
-version 3 backup also leaves the acquisitions records empty. A legacy import
-removes all acquisitions records, invoice files, retirements, closed years and
-covers, after its safety copy.
+4, 5 and 6 backups. A backup of an earlier version leaves every copy without
+shelving details, a version 4 backup also leaves every medium without a cover,
+and a version 3 backup also leaves the acquisitions records empty. A legacy
+import removes all acquisitions records, invoice files, retirements, closed
+years and covers, after its safety copy, and leaves the shelving details empty.
 
 ### Attached files
 
