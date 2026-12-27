@@ -305,6 +305,28 @@ test("a v0 database migrates to version 6 and keeps a safety copy per step", () 
   assert.throws(() => openLibrary(path), /newer version/);
 });
 
+test("a v1 library with books and loans upgrades to version 6, and so does a new seeded one", () => {
+  const path = nextPath();
+  sql(path, db => db.exec(`CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, category TEXT NOT NULL, year TEXT NOT NULL, isbn TEXT NOT NULL, color TEXT NOT NULL, description TEXT NOT NULL);
+    CREATE TABLE patrons (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE loans (id INTEGER PRIMARY KEY, book_id TEXT NOT NULL REFERENCES books(id), patron_id TEXT NOT NULL REFERENCES patrons(id), checkout_at TEXT NOT NULL, returned_at TEXT);
+    INSERT INTO books VALUES ('OLD-1', 'Fictional old book', 'Somebody', 'Roman', '2001', '', 'blue', '');
+    INSERT INTO patrons VALUES ('p1', 'Fictional Patron');
+    INSERT INTO loans VALUES (1, 'OLD-1', 'p1', '2026-01-01T10:00:00.000Z', NULL);
+    PRAGMA user_version=1`));
+  const opened = openLibrary(path);
+  try {
+    assert.equal(userVersion(path), 6);
+    const [book] = opened.library.listBooks();
+    assert.deepEqual([book.title, book.category, book.patron, book.callNumber, book.minAge, book.series, book.seriesVolume], ["Fictional old book", "Roman", "Fictional Patron", "", "", "", ""]);
+  } finally { opened.close(); }
+  const seeded = nextPath();
+  const fresh = openLibrary(seeded, undefined, true);
+  try { assert.equal(fresh.library.listBooks().length, 6); }
+  finally { fresh.close(); }
+  assert.equal(userVersion(seeded), 6);
+});
+
 test("a v2 database upgrades only next to a matching safety copy", async () => {
   const source = library();
   source.close();

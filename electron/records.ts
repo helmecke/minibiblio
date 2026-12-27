@@ -25,6 +25,7 @@ export interface LoanRecord {
 }
 
 const catalogFields = ["id", "catalog_id", "type", "title", "author", "isbn", "publisher", "year", "description", "genre", "language", "location", "status", "created_at", "updated_at", "call_number", "min_age", "series", "series_volume"] as const;
+const shelvingFields = new Set<string>(["call_number", "min_age", "series", "series_volume"]);
 const patronFields = ["id", "membership_id", "first_name", "last_name", "email", "phone", "address", "birthdate", "status", "created_at", "updated_at"] as const;
 const loanFields = ["id", "loan_id", "catalog_item_id", "patron_id", "checkout_date", "due_date", "return_date", "status", "notes", "created_at", "updated_at"] as const;
 export const now = () => new Date().toISOString();
@@ -119,7 +120,9 @@ export class Records {
   addCatalogItem(input: Pick<CatalogRecord, "catalog_id" | "title"> & Partial<CatalogRecord>): void {
     const timestamp = now();
     const item: CatalogRecord = { id: input.id ?? randomUUID(), catalog_id: input.catalog_id, type: input.type ?? "book", title: input.title, author: input.author ?? null, isbn: input.isbn ?? null, publisher: input.publisher ?? null, year: input.year ?? null, description: input.description ?? null, genre: input.genre ?? null, language: input.language ?? "English", location: input.location ?? null, status: input.status ?? "available", created_at: input.created_at ?? timestamp, updated_at: input.updated_at ?? timestamp, call_number: input.call_number ?? null, min_age: input.min_age ?? null, series: input.series ?? null, series_volume: input.series_volume ?? null };
-    validateCatalog(item); this.insert("parity_catalog_items", catalogFields, item);
+    validateCatalog(item);
+    // An empty detail stays out: the upgrade from version 1 adds records before version 6 has added the columns.
+    this.insert("parity_catalog_items", catalogFields.filter(field => !shelvingFields.has(field) || item[field] !== null), item);
   }
   updateCatalogItem(id: string, changes: Partial<CatalogRecord>): void {
     const item = this.catalogItem(id); if (!item) throw new LibraryError("ERR_NOT_FOUND", "Catalog item not found");
