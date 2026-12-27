@@ -7,5 +7,6 @@ const dueDay = (book: Book) => { const loan = openLoan(book)!; return localDate(
 
 /** The media on loan that match, earliest local due date first and by title within one date. */
 export function openLoans(books: Book[], query = ""): Book[] {
-  return searchMedia(books.filter(openLoan), query).sort((a, b) => dueDay(a).localeCompare(dueDay(b)) || a.title.localeCompare(b.title, "de"));
+  // The sort below is stable, so the search must not have reordered matches with the same date and title.
+  return searchMedia(books.filter(openLoan), query, "input").sort((a, b) => dueDay(a).localeCompare(dueDay(b)) || a.title.localeCompare(b.title, "de"));
 }
