@@ -35,7 +35,7 @@ try {
   await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, exportFile);
   await page.evaluate(async () => {
     const { parity, acquisitions } = window.library;
-    for (const title of ["Sterne", "Wälder", "Wolken", "Wellen", "Gärten", "Alte Karten"]) await parity.saveCatalog({ title: `Fiktion ${title}`, author: "Test", isbn: "", publisher: "", year: "2024", description: "", genre: title === "Alte Karten" ? "" : "Atlas", language: "German", location: "", type: "book", status: "available" });
+    for (const title of ["Sterne", "Wälder", "Wolken", "Wellen", "Gärten", "Alte Karten"]) await parity.saveCatalog({ title: `Fiktion ${title}`, author: "Test", isbn: title === "Sterne" || title === "Alte Karten" ? "9783423282383" : "", publisher: "", year: "2024", description: "", genre: title === "Alte Karten" ? "" : "Atlas", language: "German", location: "", type: "book", status: "available" });
     const year = new Date().getFullYear(), day = `${year}-01-02`;
     await acquisitions.saveMoney({ kind: "opening", date: `${year}-01-01`, amount: 25000, donor: "", note: "Übertrag" });
     await acquisitions.saveMoney({ kind: "donation", date: day, amount: 5000, donor: "Fiktive Spenderin", note: "" });
@@ -121,6 +121,17 @@ try {
     await page.locator(".cover-previews button").last().scrollIntoViewIfNeeded();
     await page.locator(".cover-previews .cover.shown").nth(1).waitFor();
     await pages("07b-catalog-lookup");
+    // A new medium whose ISBN the library has, on the shelf and retired, and another copy of one of them.
+    await nav("Katalog");
+    await page.locator(".catalog-top .primary").click();
+    await page.getByLabel("ISBN", { exact: true }).fill("978-3-423-28238-3");
+    await page.locator(".known-isbn li").nth(1).waitFor();
+    await pages("07c-catalog-known-isbn");
+    await page.locator(".known-isbn button").click();
+    await page.getByRole("heading", { name: "Weiteres Exemplar von" }).waitFor();
+    await page.locator(".cover-previews").scrollIntoViewIfNeeded();
+    await page.locator(".cover-previews .cover.shown").waitFor();
+    await pages("07d-catalog-another-copy");
 
     await open("Zwischen den Zeilen");
     await shot("08-item-overdue");
@@ -204,6 +215,21 @@ try {
     await page.getByRole("heading", { name: "Vorschau" }).waitFor();
     await page.getByLabel(/Ich habe die Vorschau geprüft/).check();
     await pages("25-migration-preview");
+  }
+
+  // Last, because of the clock: four years ahead, so that today's media count as not borrowed for three.
+  const later = new Date();
+  later.setFullYear(later.getFullYear() + 4);
+  await page.clock.setFixedTime(later);
+  for (theme of ["light", "dark"]) {
+    if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+    for (const [language, catalog, filter, other] of [["de", "Katalog", "Nicht ausgeliehen seit", "English"], ["en", "Catalog", "Not borrowed for", "Deutsch"]]) {
+      await nav(catalog);
+      await page.getByRole("checkbox", { name: filter }).check();
+      await page.locator("tbody input[type=checkbox]").first().check();
+      await shot(`26-media-unused-${language}`);
+      await button(other);
+    }
   }
   console.log(`${files.length} images in ${output}:\n${files.join("\n")}\nDisposable profile: ${directory}`);
 } finally { await app.close().catch(() => {}); }

@@ -15,6 +15,8 @@ export type Book = {
   publisher?: string;
   language?: string;
   location?: string;
+  /** Desktop only: when the catalog record was created. */
+  addedAt?: string;
   /** Desktop only; absent while no origin is recorded. */
   origin?: Origin;
   /** Desktop only; present while the copy is retired. */
@@ -77,7 +79,8 @@ export interface LookupBridge {
 /** Management operations across the preload bridge. Save methods create when id is absent and update otherwise. */
 export interface ParityBridge {
   listCatalog(): Promise<Catalog[]>;
-  saveCatalog(item: CatalogInput): Promise<void>;
+  /** Resolves to the record ID. */
+  saveCatalog(item: CatalogInput): Promise<string>;
   deleteCatalog(id: string): Promise<void>;
   listPatrons(): Promise<PatronRecord[]>;
   savePatron(patron: PatronRecord): Promise<void>;

@@ -55,12 +55,16 @@ try {
   assert.equal(await page.getByRole("button", { name: /Ausgesondert|Aussondern/ }).count(), 0);
   await page.locator("tbody .book-link").first().click();
   assert.equal(await page.getByRole("button", { name: /Aussonder/ }).count(), 0);
+  // Neither is there a form to add another copy in.
+  await page.locator(".detail-head").waitFor();
+  assert.equal(await page.getByRole("button", { name: /Weiteres Exemplar/ }).count(), 0);
   await page.getByRole("button", { name: "Zurück zu Katalog" }).click();
   const catalogIds = await page.locator("tbody tr td:nth-child(4)").allTextContents();
   assert.equal(catalogIds.length, 56);
   assert.equal(new Set(catalogIds).size, 56);
   const availability = page.getByRole("checkbox", { name: "Nur verfügbare Medien" });
   assert.equal(await availability.isChecked(), false);
+  assert.equal(await page.getByRole("checkbox", { name: "Nicht ausgeliehen seit" }).count(), 0);
   await availability.check();
   const statuses = page.locator("tbody .status");
   assert.equal(await statuses.count(), 54);
