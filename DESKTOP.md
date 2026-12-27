@@ -92,6 +92,40 @@ The limits follow from what the application can know:
 
 `node tests/collection-review-ui.mjs` checks this in the desktop application.
 
+## Finding and ordering media
+
+Every copy can have a call number, a recommended minimum age (0 to 99 years), a
+series and a volume. All four are optional, entered in the catalog form and shown
+on the item page only where filled. The form suggests the call numbers and series
+that media in the current collection already have; nothing is generated from a
+classification. "Add another copy" takes all four over. New copies on invoices
+and donations have no such fields; enter them on the record afterwards. CSV
+import neither reads them nor, when updating, changes them.
+
+The catalog search finds them too, and category, location and publisher. Exact
+inventory numbers and ISBNs come first; in the standard order, matches by title,
+author, number, ISBN or borrower then come before those that need one of the
+other details. This also holds where media are picked for a person or an
+invoice. Loans keeps its order by due date.
+
+"Filters" opens filters for category, location, language, media type and
+"Suitable for age"; they combine with each other, with "Only available media" and
+with "Not borrowed for". Different capitals and surrounding spaces count as one
+value. "Suitable for age" lists media recommended from that age or younger.
+**Media without a recommended age are hidden while it is set**, so that no
+unclassified title is offered to a child, and the list says how many are hidden
+only for that reason. "Clear filters" turns every filter off and keeps the search
+and the order.
+
+"Sort by" orders by title, author (by the last word of the name, or as written
+if it has a comma), inventory number (number/year by year, then number, before
+other forms), call number, year, or series with volume. Media without the value
+come last. "Standard" is the order in which media were added or, with "Not
+borrowed for", longest unused first. Choosing Catalog in the sidebar resets
+filters and order; going back from a record keeps them. Browser mode has neither.
+`node tests/catalog-list-ui.mjs` checks this in the desktop application,
+`npm run test:catalog-list` its rules and `npm run test:media-search` the search.
+
 ## Adding media
 
 The catalog form and the new copies of invoices and donations name the copies
@@ -102,7 +136,8 @@ connection and never prevents saving. Editing an existing medium shows none.
 
 "Add another copy", on the item page in Catalog and in that notice in the
 catalog form, opens the add form filled from a record: the bibliographic
-details, category, location and cover. The new copy gets its own inventory
+details, category, location, call number, recommended age, series, volume and
+cover. The new copy gets its own inventory
 number and no loans, origin or retirement; its status is preset to available.
 Nothing is stored before saving, and saving opens the new copy's page. The
 notice takes the copy last added to this library that is not retired, or else
@@ -293,7 +328,8 @@ npm run desktop
 
 Root `npm test` runs headless checks only (database initialization,
 legacy-import validation, signing mode, review regressions, library and
-acquisition rules, the ISBN lookup, the cataloguing rules, theme colours and contrast); it does not replace the
+acquisition rules, the ISBN lookup, the cataloguing rules, the media search and
+list rules, theme colours and contrast); it does not replace the
 Electron, browser, packaging, or clean-VM acceptance checks below.
 
 For browser UI work (synthetic in-memory data, reset on reload):
@@ -325,6 +361,10 @@ node tests/screenshots-ui.mjs
 node tests/isbn-lookup-ui.mjs
 node tests/covers-ui.mjs
 node tests/cataloguing-ui.mjs
+node tests/catalog-list-ui.mjs
+node tests/staff-catalog.mjs
+npm run test:media-search
+npm run test:catalog-list
 ```
 
 `workspace-ui` checks theme, layout, navigation, the search shortcut, unsaved
