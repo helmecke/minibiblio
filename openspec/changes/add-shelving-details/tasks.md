@@ -1,6 +1,6 @@
 # Tasks
 
-Start after `speed-up-cataloguing` and `review-unborrowed-media` are on `main`.
+`speed-up-cataloguing` and `review-unborrowed-media` are on `main`.
 
 ## 1. Library format version 6
 

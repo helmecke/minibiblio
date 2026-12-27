@@ -14,7 +14,12 @@ See `proposal.md` for the motivation. What shapes the approach, on `main` at ver
 - Legacy import accepts exactly its old columns (`electron/legacy.ts`); CSV update changes only the columns it reads (`electron/library.ts`).
 - `tests/workspace-ui.mjs` requires eight complete rows at 1366 by 688 and nothing wider than the workspace.
 
-`speed-up-cataloguing` and `review-unborrowed-media` are planned, not yet implemented. The former adds `src/cataloguing.ts` with `copyDraft` (behind "Add another copy"), `valuesInUse` and `compareInventoryNumbers`, native `datalist` suggestions for category and location, and passes `books` to `CatalogEditor`. The latter adds a "Not borrowed for" checkbox beside the availability filter, which orders the list longest unused first while no sort order is chosen, applies its rule before `searchMedia` and has its own empty-list text.
+`speed-up-cataloguing` and `review-unborrowed-media` are on `main`:
+
+- `src/cataloguing.ts` has `copyDraft` (behind "Add another copy"), `valuesInUse` and `compareInventoryNumbers(a, b, today)`, which reads a short year against `today`. `CatalogEditor` receives `books` and offers native `datalist` suggestions for category and location.
+- `src/collection-review.ts` has `unusedMedia`, which returns the copies longest unused first. `App` applies it, only in the view of all media in the desktop application (`reviewing`), before the availability filter and `searchMedia`; the empty list then has its own text.
+- The list header is a grid: heading and add button, then view switches, filters and search. Below 1200 px the search has a row of its own (`src/style.css`); below 701 px everything stacks.
+- `tests/media-search.mjs` runs only in `npm run test:browser`.
 
 ## Goals / Non-Goals
 
@@ -79,7 +84,7 @@ The module takes the books of the view after the availability filter and "Not bo
 
 ### Layout: sort beside the availability filter, filters on demand
 
-The second row of the list header gains a "Sort by" select and a "Filters" button (`aria-expanded`). The button opens a third, wrapping row with the five filters; that row stays while one of them is set, so no filter is ever hidden. "Clear filters" appears whenever any filter, including availability and "Not borrowed for", is active, and also in the empty state. Without filters the header is as high as today, so eight rows still fit at 1366 by 688. With the filter row open, also together with "Not borrowed for", eight rows must still fit at 1366 by 768, the size the specification names.
+The second row of the list header gains a "Sort by" select and a "Filters" button (`aria-expanded`). The button opens a further, wrapping row below that row and the search (which below 1200 px has its own), with the five filters; that row stays while one of them is set, so no filter is ever hidden. "Clear filters" appears whenever any filter, including availability and "Not borrowed for", is active, and also in the empty state. Without filters the header is as high as today, so eight rows still fit at 1366 by 688. With the filter row open, also together with "Not borrowed for", eight rows must still fit at 1366 by 768, the size the specification names.
 
 While sorted by call number or series, the small line under the title starts with that value; no column is added.
 
