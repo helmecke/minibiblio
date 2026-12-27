@@ -83,6 +83,25 @@ async function shelvingDetails() {
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
   }
 
+  // The item page shows what is filled, without even a label for what is empty; the age 0 is shown.
+  const rows = () => page.locator(".details .facts > div").evaluateAll(items => items.map(item => [...item.children].map(part => part.textContent)));
+  const labelled = async title => {
+    await page.locator(".sidebar nav").getByRole("button", { name: "Catalog" }).click();
+    await page.getByRole("button", { name: `${title} view`, exact: true }).click();
+    return (await rows()).filter(([label]) => names.includes(label));
+  };
+  assert.deepEqual(await labelled("Fictional Detective"), [["Call number", "Kri Lin"], ["Recommended from (age)", "12"], ["Series", "Die drei ???"], ["Volume", "2"]]);
+  assert.deepEqual(await labelled("Fictional Plain"), []);
+  await page.evaluate(async () => {
+    const { parity } = window.library;
+    const item = (await parity.listCatalog()).find(entry => entry.title === "Fictional Plain");
+    const { cover, ...stored } = item;
+    await parity.saveCatalog({ ...stored, call_number: "Only call number" });
+    await parity.saveCatalog({ ...stored, id: undefined, catalog_id: undefined, title: "Fictional Toddler", min_age: "0" });
+  });
+  assert.deepEqual(await labelled("Fictional Plain"), [["Call number", "Only call number"]]);
+  assert.deepEqual(await labelled("Fictional Toddler"), [["Recommended from (age)", "0"]]);
+
   await app.close();
   app = await launch();
   page = await app.firstWindow();

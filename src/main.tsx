@@ -404,6 +404,8 @@ function App() {
               <div><span>ISBN</span><strong>{book.isbn}</strong></div>
               {parityApi && <><div><span>{t("language")}</span><strong>{book.language}</strong></div>
                 <div><span>{t("location")}</span><strong>{book.location}</strong></div></>}
+              {/* Unlike the rows above, these show only where filled. */}
+              {shelvingFacts(book).map(([label, value]) => <div key={label}><span>{t(label)}</span><strong>{value}</strong></div>)}
               {parityApi && <div><span>{t("origin")}</span><strong>{originText(book, language)}</strong></div>}
             </div>
           </div>
@@ -497,6 +499,11 @@ function App() {
     </Dialog.Portal>
     </Dialog.Root>
   </div>;
+}
+/** The filled shelving details of a copy, each with its label. Browser fixtures have none. */
+function shelvingFacts({ callNumber, minAge, series, seriesVolume }: Book): [MessageKey, string][] {
+  return ([["call_number", callNumber], ["min_age", minAge], ["series", series], ["series_volume", seriesVolume]] as const)
+    .flatMap(([label, value]) => value ? [[label, value]] : []);
 }
 /** A copy on loan cannot be retired. */
 function canRetire(book: Book): boolean {

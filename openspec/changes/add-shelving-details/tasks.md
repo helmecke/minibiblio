@@ -12,7 +12,7 @@
 
 - [x] 2.1 Store and return the four values (types, `Records` limits, `saveCatalog`, `listCatalog`, `listBooks` with media type, IPC field list); verify in `tests/library-rules.mjs` trimming, ages 0 and 99, refusal of 100, -1, 1.5 and over-long texts, that CSV update keeps them, and in `tests/legacy-validation.mjs` or the rule tests that a legacy import leaves them empty
 - [x] 2.2 Add the inputs with suggestions for call number and series to `CatalogEditor` in both languages; verify in `tests/staff-catalog.mjs` that they save, are offered again and count as unsaved input
-- [ ] 2.3 Show filled values on the item page; verify in `tests/staff-catalog.mjs` that empty ones have no label and age 0 is shown
+- [x] 2.3 Show filled values on the item page; verify in `tests/staff-catalog.mjs` that empty ones have no label and age 0 is shown
 - [ ] 2.4 Confirm that "Add another copy" carries the four values over (`copyDraft` in `src/cataloguing.ts` keeps them); verify with a case in the headless test and in the interface script that `speed-up-cataloguing` added
 
 ## 3. Search, filters and sorting
