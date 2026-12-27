@@ -1,4 +1,4 @@
-import type { Catalog, CatalogInput, CatalogStatus, CoverInfo, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
+import type { Catalog, CatalogInput, CatalogStatus, CatalogType, CoverInfo, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
 import type { LookupResult } from "./isbn-lookup";
 import type { Language } from "./i18n";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
@@ -15,6 +15,14 @@ export type Book = {
   publisher?: string;
   language?: string;
   location?: string;
+  /** Desktop only: the media type. */
+  type?: CatalogType;
+  /** Desktop only, like the three below; empty where not entered. */
+  callNumber?: string;
+  /** The recommended minimum age in years. */
+  minAge?: string;
+  series?: string;
+  seriesVolume?: string;
   /** Desktop only: when the catalog record was created. */
   addedAt?: string;
   /** Desktop only; absent while no origin is recorded. */

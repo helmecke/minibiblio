@@ -12,7 +12,7 @@ import { CoverPreview, IsbnField, Offer, previewAddress, useLookup } from "./Loo
 import { Screen, useLoaded, useScreenStatus } from "./Screen";
 
 /** A new medium is preset to the language of the interface when its form opens. */
-const blankCatalog = (language: Language): CatalogInput => ({ title: "", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: language === "de" ? "German" : "English", location: "", type: "book", status: "available" });
+const blankCatalog = (language: Language): CatalogInput => ({ title: "", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: language === "de" ? "German" : "English", location: "", type: "book", status: "available", call_number: "", min_age: "", series: "", series_volume: "" });
 const textFields = ["title", "author", "isbn", "publisher", "year", "genre", "language", "location", "description"] as const;
 const offerable = (field: string): field is DetailField => (detailFields as readonly string[]).includes(field);
 

@@ -585,6 +585,60 @@ test("a version 6 backup that is damaged, lacks a column or holds the age 1.5 is
   } finally { close(); }
 });
 
+const details = entry => [entry.call_number, entry.min_age, entry.series, entry.series_volume];
+const shelved = { ...item, call_number: "Kri Lin", min_age: "12", series: "Kalle Blomquist", series_volume: "2" };
+
+test("shelving details are saved trimmed, kept when not given and returned to both lists", () => {
+  const { path, library: rules, close } = library();
+  try {
+    const id = rules.saveCatalog({ ...item, title: "Shelved", type: "dvd", call_number: "  Kri Lin ", min_age: " 12 ", series: " Kalle Blomquist  ", series_volume: " 3a " });
+    const listed = () => rules.listCatalog().find(entry => entry.id === id);
+    assert.deepEqual(details(listed()), ["Kri Lin", "12", "Kalle Blomquist", "3a"]);
+    const book = rules.listBooks().find(entry => entry.id === id);
+    assert.deepEqual([book.callNumber, book.minAge, book.series, book.seriesVolume, book.type], ["Kri Lin", "12", "Kalle Blomquist", "3a", "dvd"]);
+    // An update that does not speak of them, and one of another copy, changes nothing.
+    rules.saveCatalog({ ...item, id, title: "Renamed", type: "dvd" });
+    rules.saveCatalog({ ...item, title: "Another" , ...{ call_number: "Other", min_age: "", series: "", series_volume: "" } });
+    assert.deepEqual(details(listed()), ["Kri Lin", "12", "Kalle Blomquist", "3a"]);
+    rules.saveCatalog({ ...listed(), call_number: "   ", min_age: "", series: "", series_volume: "" });
+    assert.deepEqual(details(listed()), ["", "", "", ""]);
+    assert.deepEqual(sql(path, db => Object.values(db.prepare("SELECT call_number, min_age, series, series_volume FROM parity_catalog_items WHERE id=?").get(id))), [null, null, null, null]);
+    for (const [age, stored] of [["0", "0"], ["99", "99"], ["07", "7"]]) {
+      rules.saveCatalog({ ...listed(), min_age: age });
+      assert.equal(listed().min_age, stored);
+    }
+    assert.deepEqual(rules.listBooks().filter(entry => entry.title === "Fictional item").map(entry => [entry.callNumber, entry.minAge]), [["", ""]]);
+  } finally { close(); }
+});
+
+test("a disallowed age or too long a detail saves nothing", () => {
+  const { library: rules, close, bookId } = library();
+  try {
+    rules.saveCatalog({ ...shelved, id: bookId });
+    const before = rules.listCatalog();
+    for (const change of [{ min_age: "100" }, { min_age: "-1" }, { min_age: "1.5" }, { min_age: "1e1" }, { min_age: "twelve" }, { min_age: 12 }, { call_number: "x".repeat(51) }, { series: "x".repeat(256) }, { series_volume: "x".repeat(21) }]) {
+      for (const id of [bookId, undefined]) assert.throws(() => rules.saveCatalog({ ...shelved, id, title: "Refused", ...change }), code("ERR_INPUT"), JSON.stringify(change));
+    }
+    assert.deepEqual(rules.listCatalog(), before);
+    rules.saveCatalog({ ...before[0], call_number: "x".repeat(50), series: "x".repeat(255), series_volume: "x".repeat(20) });
+  } finally { close(); }
+});
+
+test("a CSV update keeps the shelving details, and CSV and legacy imports leave them empty", () => {
+  const { library: rules, close, bookId } = library();
+  try {
+    rules.saveCatalog({ ...shelved, id: bookId });
+    const number = rules.listCatalog()[0].catalog_id;
+    const result = rules.importCsv(`Titel;Inventarnr.;Autor\nUpdated;${number};Somebody\nImported;W-1;Somebody\n`, "update");
+    assert.deepEqual([result.updated_count, result.success_count], [1, 1]);
+    const entries = Object.fromEntries(rules.listCatalog().map(entry => [entry.title, details(entry)]));
+    assert.deepEqual(entries, { Updated: ["Kri Lin", "12", "Kalle Blomquist", "2"], Imported: ["", "", "", ""] });
+    const row = { id: "11111111-1111-4111-8111-111111111111", catalog_id: "D-1", type: "book", title: "Legacy", author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "English", location: null, status: "available", created_at: "2026-01-02T03:04:05Z", updated_at: "2026-01-02T03:04:05Z" };
+    rules.replaceLegacy({ data: { catalog_items: [row], patrons: [], loans: [], app_settings: [] } });
+    assert.deepEqual(rules.listCatalog().map(details), [["", "", "", ""]]);
+  } finally { close(); }
+});
+
 test("a cover goes with its deleted medium and with a legacy import", () => {
   const { path, library: rules, close, bookId } = coveredLibrary();
   try {
