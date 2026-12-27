@@ -251,7 +251,7 @@ try {
   // Another copy from the item page. The sources: lent and purchased, retired, and one of the German National Library.
   const today = `${NOW.getFullYear()}-${String(NOW.getMonth() + 1).padStart(2, "0")}-${String(NOW.getDate()).padStart(2, "0")}`;
   const [own, national, third] = await Promise.all(["cover", "dnb-cover", "cover"].map(name => readFile(join(fixtures, `${name}.jpg`))));
-  const details = { title: "Fiktion Quelle", author: "Fiktive Autorin", isbn: english, publisher: "Fiktiver Verlag", year: "2001", description: "Eine erfundene Beschreibung.", genre: "Fiktive Sparte", language: "German", location: "Regal 9", type: "dvd" };
+  const details = { title: "Fiktion Quelle", author: "Fiktive Autorin", isbn: english, publisher: "Fiktiver Verlag", year: "2001", description: "Eine erfundene Beschreibung.", genre: "Fiktive Sparte", language: "German", location: "Regal 9", type: "dvd", call_number: "Fik Que", min_age: "12", series: "Fiktive Reihe", series_volume: "2" };
   const source = await create({ ...details, cover: { source: "file", image: own.toString("base64") } });
   await page.evaluate(async ({ source, today }) => {
     await window.library.acquisitions.saveInvoice({ supplier: "Fiktive Buchhandlung", date: today, shipping: 0, note: "", lines: [{ itemId: source, price: 100 }] });
@@ -273,8 +273,8 @@ try {
   const copyButton = page.locator(".detail-actions").getByRole("button", { name: "Weiteres Exemplar", exact: true });
   const heading = form.locator("h2");
   const preview = page.locator(".cover-previews").getByRole("img", { name: "Cover", exact: true });
-  const fields = ["Titel", "Autor/in", "ISBN", "Verlag", "Jahr", "Sprache", "Beschreibung", "Kategorie", "Standort"];
-  const keys = ["title", "author", "isbn", "publisher", "year", "language", "description", "genre", "location"];
+  const fields = ["Titel", "Autor/in", "ISBN", "Verlag", "Jahr", "Sprache", "Beschreibung", "Kategorie", "Standort", "Signatur", "Empfohlen ab (Alter)", "Reihe", "Band"];
+  const keys = ["title", "author", "isbn", "publisher", "year", "language", "description", "genre", "location", "call_number", "min_age", "series", "series_volume"];
   const [type, status] = [form.locator("select").first(), form.locator("select").nth(1)];
   /** The size of the picture the page shows, once it has loaded. */
   const picture = async place => {

@@ -58,9 +58,9 @@ test("another copy is filled from the last added copy that is not retired, else 
 
 test("a copy draft holds every detail but no identity, number or cover, and is available", () => {
   const record = { id: "record", catalog_id: "3/26", title: "Fiction", author: "A", isbn: isbn13, publisher: "P", year: "2024", description: "D", genre: "G", language: "French", location: "L", type: "dvd", status: "borrowed", cover: { source: "file", version: "v" },
-    // A field added to a record later is taken over too.
-    series: "S" };
-  const details = { title: "Fiction", author: "A", isbn: isbn13, publisher: "P", year: "2024", description: "D", genre: "G", language: "French", location: "L", type: "dvd", series: "S", status: "available" };
+    call_number: "Kri Lin", min_age: "0", series: "S", series_volume: "3a" };
+  // The four shelving details are taken over with everything else.
+  const details = { title: "Fiction", author: "A", isbn: isbn13, publisher: "P", year: "2024", description: "D", genre: "G", language: "French", location: "L", type: "dvd", call_number: "Kri Lin", min_age: "0", series: "S", series_volume: "3a", status: "available" };
   assert.deepEqual(copyDraft(record), { ...details, coverFrom: "record" });
   const { cover, ...plain } = record;
   assert.deepEqual(copyDraft(plain), details);
