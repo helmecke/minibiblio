@@ -494,13 +494,13 @@ test("backup and restore bring back identical covers, and earlier backups restor
     sql(path, db => db.exec("DELETE FROM item_covers"));
     backups.restoreFrom(backup);
     assert.deepEqual(covers(path), before);
-    for (const [version, drop] of [[4, "DROP TABLE item_covers"], [3, dropAcquisitions]]) {
+    for (const [version, drop] of [[5, dropShelving], [4, `${dropShelving}; DROP TABLE item_covers`], [3, dropAcquisitions]]) {
       const earlier = join(directory, `version${version}-${sequence}.sqlite`);
       backups.saveTo(earlier);
       sql(earlier, db => db.exec(`${drop}; PRAGMA user_version=${version}`));
       backups.restoreFrom(earlier);
-      assert.deepEqual(covers(path), [], `version ${version}`);
-      assert.equal(userVersion(path), 5);
+      assert.deepEqual(covers(path), version === 5 ? before : [], `version ${version}`);
+      assert.equal(userVersion(path), 6);
       backups.restoreFrom(backup);
     }
   } finally { close(); }
@@ -511,7 +511,7 @@ test("a damaged or unknown cover backup is refused before anything changes", () 
   try {
     const before = covers(path);
     const damages = {
-      unknown: "PRAGMA user_version=6",
+      unknown: "PRAGMA user_version=7",
       table: "DROP TABLE item_covers",
       column: "ALTER TABLE item_covers ADD COLUMN extra TEXT",
       reference: "PRAGMA foreign_keys=OFF; UPDATE item_covers SET catalog_item_id='missing' WHERE source='dnb'"
@@ -528,6 +528,60 @@ test("a damaged or unknown cover backup is refused before anything changes", () 
     sql(forged, db => db.exec("PRAGMA ignore_check_constraints=ON; UPDATE item_covers SET image=x'ffd8ff' WHERE source='dnb'"));
     assert.throws(() => backups.restoreFrom(forged));
     assert.deepEqual(covers(path), before);
+  } finally { close(); }
+});
+
+const setShelving = (path, id, values) => sql(path, db => db.prepare("UPDATE parity_catalog_items SET call_number=?, min_age=?, series=?, series_volume=? WHERE id=?").run(...values, id));
+const catalogRows = path => tableRows(path, ["parity_catalog_items"]).parity_catalog_items;
+
+test("a backup brings the shelving details back, and backups of versions 3 to 5 restore with them empty", async () => {
+  const { path, library: rules, backups, close, bookId } = library();
+  try {
+    addItem(rules, "Without details");
+    setShelving(path, bookId, ["Kri Lin", 0, "Kalle Blomquist", "3a"]);
+    const before = catalogRows(path);
+    const backup = join(directory, `shelving-${sequence}.sqlite`);
+    backups.saveTo(backup);
+    setShelving(path, bookId, ["Changed", 16, "Changed", "9"]);
+    backups.restoreFrom(backup);
+    assert.deepEqual(catalogRows(path), before);
+    assert.deepEqual(shelving(path), [["Kri Lin", 0, "Kalle Blomquist", "3a"], [null, null, null, null]]);
+    for (const [version, drop] of [[5, dropShelving], [4, `${dropShelving}; DROP TABLE item_covers`], [3, dropAcquisitions]]) {
+      const earlier = join(directory, `before-shelving${version}-${sequence}.sqlite`);
+      backups.saveTo(earlier);
+      sql(earlier, db => db.exec(`${drop}; PRAGMA user_version=${version}`));
+      setShelving(path, bookId, ["Kri Lin", 12, "Series", "2"]);
+      const copies = async () => (await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-restore-`)).length;
+      const safety = await copies();
+      backups.restoreFrom(earlier);
+      assert.equal(await copies(), safety + 1, `version ${version}: a safety copy is made`);
+      assert.deepEqual(shelving(path), [[null, null, null, null], [null, null, null, null]], `version ${version}`);
+      assert.deepEqual(rules.listCatalog().map(entry => entry.title).sort(), ["Fictional item", "Without details"]);
+      backups.restoreFrom(backup);
+      assert.deepEqual(catalogRows(path), before);
+    }
+  } finally { close(); }
+});
+
+test("a version 6 backup that is damaged, lacks a column or holds the age 1.5 is refused with the library unchanged", () => {
+  const { path, backups, close, bookId } = library();
+  try {
+    setShelving(path, bookId, ["Kri Lin", 12, "Series", "2"]);
+    const before = catalogRows(path);
+    const forge = (name, damage) => {
+      const file = join(directory, `refused-${name}-${sequence}.sqlite`);
+      backups.saveTo(file);
+      sql(file, db => db.exec(damage));
+      return file;
+    };
+    for (const [name, damage] of Object.entries({
+      unknown: "PRAGMA user_version=7",
+      column: "ALTER TABLE parity_catalog_items DROP COLUMN series",
+      older: "PRAGMA user_version=5"
+    })) assert.throws(() => backups.restoreFrom(forge(name, damage)), code("ERR_BACKUP_INVALID"), name);
+    // The integrity check accepts the age; the live column refuses it while restoring, which rolls back.
+    assert.throws(() => backups.restoreFrom(forge("age", "PRAGMA ignore_check_constraints=ON; UPDATE parity_catalog_items SET min_age=1.5")), /CHECK constraint/);
+    assert.deepEqual(catalogRows(path), before);
   } finally { close(); }
 });
 

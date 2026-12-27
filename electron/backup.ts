@@ -34,14 +34,19 @@ const acquisitionColumns: Record<string, string[]> = {
 const coverColumns: Record<string, string[]> = {
   item_covers: ["catalog_item_id", "source", "isbn", "image", "updated_at"]
 };
+/** Version 6 adds only columns, to the catalog. */
+const shelvingColumns: Record<string, string[]> = {
+  parity_catalog_items: [...requiredColumns.parity_catalog_items, "call_number", "min_age", "series", "series_volume"]
+};
 /** What each restorable version holds. Listed children first. */
 const versionColumns: Record<number, Record<string, string[]>> = {
   3: requiredColumns,
   4: { ...acquisitionColumns, ...requiredColumns },
-  5: { ...coverColumns, ...acquisitionColumns, ...requiredColumns }
+  5: { ...coverColumns, ...acquisitionColumns, ...requiredColumns },
+  6: { ...coverColumns, ...acquisitionColumns, ...requiredColumns, ...shelvingColumns }
 };
-/** Returns the tables a restorable source holds. */
-function validateSource(path: string): string[] {
+/** Returns the tables a restorable source holds, with their columns. */
+function validateSource(path: string): Record<string, string[]> {
   const source = new DatabaseSync(path, { readOnly: true });
   const reject = (reason: string) => new LibraryError("ERR_BACKUP_INVALID", reason);
   try {
@@ -56,7 +61,7 @@ function validateSource(path: string): string[] {
       if (found.length !== columns.length || columns.some(column => !found.includes(column))) throw reject("Backup has an unsupported schema.");
     }
     if (source.prepare("PRAGMA foreign_key_check").all().length) throw reject("Backup contains invalid references.");
-    return Object.keys(expected);
+    return expected;
   } finally { source.close(); }
 }
 
@@ -109,7 +114,11 @@ export class Backups {
         this.db.exec("PRAGMA defer_foreign_keys=ON");
         for (const table of tables) this.db.exec(`DELETE FROM main."${table}"`);
         if (failAfterClear) throw new Error("Injected restore interruption.");
-        for (const table of [...tables].reverse()) if (restored.includes(table)) this.db.exec(`INSERT INTO main."${table}" SELECT * FROM restore_source."${table}"`);
+        // Named columns: an earlier backup fills only the columns it has.
+        for (const table of [...tables].reverse()) {
+          const columns = restored[table]?.map(column => `"${column}"`).join(",");
+          if (columns) this.db.exec(`INSERT INTO main."${table}" (${columns}) SELECT ${columns} FROM restore_source."${table}"`);
+        }
         this.testCheckpoint?.("restore-before-commit");
         this.db.exec("COMMIT");
       } catch (error) { this.db.exec("ROLLBACK"); throw error; }
