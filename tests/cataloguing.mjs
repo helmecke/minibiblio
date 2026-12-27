@@ -40,11 +40,11 @@ const copy = (catalogId, retired, isbn = isbn13) => ({ isbn, catalogId, ...(reti
 const numbers = found => found.copies.map(book => book.catalogId);
 
 test("copies not retired come first, each group by inventory number", () => {
-  const books = [copy("10/26", false, isbn10), copy("1/25", true), copy("2/26"), copy("3/26", false, "9783423282383"), copy("7/24", true), copy("9/25")];
+  const books = [copy("10/2026", false, isbn10), copy("1/2025", true), copy("2/2026"), copy("3/2026", false, "9783423282383"), copy("7/2024", true), copy("9/2025")];
   const found = copiesWithIsbn(books, "978-3-551-55167-2");
-  assert.deepEqual(numbers(found), ["9/25", "2/26", "10/26", "7/24", "1/25"]);
+  assert.deepEqual(numbers(found), ["9/2025", "2/2026", "10/2026", "7/2024", "1/2025"]);
   assert.equal(books.length, 6, "the list itself stays");
-  assert.deepEqual(books.map(book => book.catalogId).slice(0, 2), ["10/26", "1/25"]);
+  assert.deepEqual(books.map(book => book.catalogId).slice(0, 2), ["10/2026", "1/2025"]);
 });
 
 test("another copy is filled from the last added copy that is not retired, else from the last added one", () => {
