@@ -17,10 +17,10 @@ function atomic(db: DatabaseSync, work: () => void): void {
   catch (error) { db.exec("ROLLBACK"); throw error; }
 }
 
-/** Brings the library at `path` to schema version 5, keeping a safety copy of every earlier state. */
+/** Brings the library at `path` to schema version 6, keeping a safety copy of every earlier state. */
 export function migrate(db: DatabaseSync, path: string, existing: boolean, { testCheckpoint, seedFixtures }: Options): void {
   const version = userVersion(db);
-  if (version > 5) throw new Error("The database was created by a newer version.");
+  if (version > 6) throw new Error("The database was created by a newer version.");
   if (version < 1) {
     if (existing) snapshot(db, `${path}.before-v1.bak`);
     atomic(db, () => { createV1(db, seedFixtures); db.exec("PRAGMA user_version=1"); });
@@ -53,6 +53,22 @@ export function migrate(db: DatabaseSync, path: string, existing: boolean, { tes
       db.exec("PRAGMA user_version=5");
     });
   }
+  if (version < 6) {
+    ensureSafetyCopy(db, `${path}.before-v6`, 5, version5Tables);
+    atomic(db, () => {
+      addShelvingDetails(db);
+      testCheckpoint?.("schema-v6-before-commit");
+      db.exec("PRAGMA user_version=6");
+    });
+  }
+}
+
+/** Version 6 only adds optional columns. The type check also guards rows written without validation, as by a restore. */
+function addShelvingDetails(db: DatabaseSync): void {
+  db.exec(`ALTER TABLE parity_catalog_items ADD COLUMN call_number TEXT;
+    ALTER TABLE parity_catalog_items ADD COLUMN min_age INTEGER CHECK (min_age IS NULL OR (typeof(min_age) = 'integer' AND min_age BETWEEN 0 AND 99));
+    ALTER TABLE parity_catalog_items ADD COLUMN series TEXT;
+    ALTER TABLE parity_catalog_items ADD COLUMN series_volume TEXT;`);
 }
 
 /** Version 5 only adds a table. A cover of the German National Library is a reference: its picture cannot be stored. */
@@ -163,6 +179,7 @@ function upgradeToV2(db: DatabaseSync): void {
 /** Versions 2 and 3 hold the same tables. */
 const legacyTables = ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
 const version4Tables = [...legacyTables, "acq_invoices", "acq_invoice_items", "acq_donations", "acq_money", "acq_retirements", "acq_files", "acq_closed_years"];
+const version5Tables = [...version4Tables, "item_covers"];
 
 /** The rows of one table in a comparable form. File contents count by their hash, so they are never held twice. */
 function comparableRows(db: DatabaseSync, table: string): string {

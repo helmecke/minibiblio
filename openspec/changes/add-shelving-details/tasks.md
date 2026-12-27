@@ -4,7 +4,7 @@
 
 ## 1. Library format version 6
 
-- [ ] 1.1 Add the four columns as migration to version 6 with safety copy, second copy name and checkpoint; verify in `tests/library-rules.mjs` that libraries of versions 3 to 5 upgrade with unchanged records and covers, that a failure at the version 6 step leaves a version 3 or 4 library at version 5 with unchanged records and a retry completes it, that a changed version 5 safety copy is kept and a second one written, and that the column refuses 1.5 and 100
+- [x] 1.1 Add the four columns as migration to version 6 with safety copy, second copy name and checkpoint; verify in `tests/library-rules.mjs` that libraries of versions 3 to 5 upgrade with unchanged records and covers, that a failure at the version 6 step leaves a version 3 or 4 library at version 5 with unchanged records and a retry completes it, that a changed version 5 safety copy is kept and a second one written, and that the column refuses 1.5 and 100
 - [ ] 1.2 Accept backups of versions 3 to 6 in `electron/backup.ts` and restore with named columns; verify with rule tests that a round trip returns the four values, that version 3, 4 and 5 backups restore with them empty, and that a damaged or unknown version and a version 6 backup holding the age 1.5 are refused with the library unchanged
 - [ ] 1.3 Update the version expectations in the existing tests and the upgrade and rollback section of `DESKTOP.md`; verify that `npm test`, `node tests/crash-recovery.mjs`, `node tests/backup-restore-ui.mjs` and `node tests/preview-backup-restore.mjs` pass
 
