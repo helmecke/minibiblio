@@ -45,6 +45,9 @@ try {
   // A new medium is preset to the interface language.
   await add();
   assert.equal(await value("Sprache"), "German");
+  // A blank form loads no record, so it has none to miss.
+  await page.waitForTimeout(500);
+  assert.equal(await page.getByRole("alert").count(), 0);
   await field("Titel").fill("Fiktion nur Titel");
   await save();
   assert.equal((await record("Fiktion nur Titel")).language, "German");
@@ -555,6 +558,127 @@ try {
   assert.deepEqual([await offers.count(), await page.locator(".lookup-status p").count(), questionsAsked.length], [0, 0, 0]);
   await button("Abbrechen");
 
+  // Holds a bridge call back, or makes it fail, until the returned function puts the handler back.
+  const intercept = async (channel, how) => {
+    await app.evaluate(({ ipcMain }, { channel, how }) => {
+      const original = ipcMain._invokeHandlers.get(channel);
+      const held = [];
+      ipcMain.removeHandler(channel);
+      ipcMain.handle(channel, async (...args) => {
+        if (how === "fail") throw new Error("fictional failure");
+        await new Promise(done => held.push(done));
+        return original(...args);
+      });
+      (globalThis.intercepted ??= {})[channel] = () => {
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, original);
+        for (const done of held) done();
+      };
+    }, { channel, how });
+    return () => app.evaluate((_, channel) => globalThis.intercepted[channel](), channel);
+  };
+  const titled = async title => (await records()).filter(item => item.title === title).length;
+  const savedOnce = async title => {
+    for (let tries = 0; tries < 50 && !await titled(title); tries++) await page.waitForTimeout(100);
+    // Long enough for the form to act on the answer.
+    await page.waitForTimeout(500);
+    assert.equal(await titled(title), 1, title);
+  };
+  const anotherOf = async (id, title) => {
+    await open(id);
+    await copyButton.click();
+    await field("Titel").fill(title);
+  };
+
+  // Two new copies on one invoice are each told of their own.
+  await nav("Erwerbung");
+  await section("Rechnungen");
+  await panel("Rechnungen").getByRole("button", { name: "Neue Rechnung", exact: true }).click();
+  const invoice = panel("Neue Rechnung");
+  for (let line = 0; line < 2; line++) await invoice.getByRole("button", { name: "Neues Exemplar", exact: true }).click();
+  const line = number => invoice.getByRole("group", { name: `Exemplar ${number}` });
+  await line(1).getByLabel("ISBN", { exact: true }).fill("9783551551672");
+  await line(2).getByLabel("ISBN", { exact: true }).fill(onlyRetired);
+  for (const [number, title] of [[1, "Fiktion verliehen"], [2, "Fiktion weg später"]]) {
+    await line(number).locator(".known-isbn li").filter({ hasText: title }).waitFor();
+  }
+  assert.equal(await line(1).locator(".known-isbn li").filter({ hasText: "Fiktion weg" }).count(), 0);
+  assert.equal(await line(2).locator(".known-isbn li").count(), 2);
+  await invoice.getByRole("button", { name: "Abbrechen", exact: true }).click();
+
+  // A double click on Save stores one copy.
+  await anotherOf(reference.id, "Fiktion doppelt");
+  let restore = await intercept("parity:saveCatalog", "hold");
+  await form.getByRole("button", { name: "Speichern", exact: true }).dblclick();
+  await restore();
+  await savedOnce("Fiktion doppelt");
+
+  // Back from the page of the new copy returns to the place in the list.
+  await nav("Katalog");
+  const scrolled = () => page.locator("#main").evaluate(main => main.scrollTop);
+  const arrow = page.locator("tbody tr .row-arrow").nth(20);
+  await arrow.scrollIntoViewIfNeeded();
+  const place = await scrolled();
+  assert.ok(place > 100, `the list is scrolled: ${place}`);
+  await arrow.click();
+  await copyButton.click();
+  await field("Titel").fill("Fiktion Rückweg");
+  await saveCopy();
+  await page.locator(".details .back").click();
+  await page.locator(".catalog-panel").waitFor();
+  assert.equal(await scrolled(), place);
+
+  // A save that ends after the form was left changes nothing on screen.
+  await anotherOf(reference.id, "Fiktion unterwegs");
+  restore = await intercept("parity:saveCatalog", "hold");
+  await button("Speichern");
+  await nav("Ausleihe");
+  await restore();
+  await savedOnce("Fiktion unterwegs");
+  assert.equal(await page.locator(".detail-head").count(), 0, "Loans stays");
+  assert.equal(await page.locator(".sidebar .nav.active").textContent().then(text => text.trim()), "Ausleihe");
+  // Nor does it close a form opened meanwhile.
+  await add();
+  await field("Titel").fill("Fiktion zuvor");
+  restore = await intercept("parity:saveCatalog", "hold");
+  await button("Speichern");
+  await nav("Katalog");
+  await page.locator(".catalog-top .primary").click();
+  await field("Titel").fill("Fiktion danach neu");
+  await restore();
+  await savedOnce("Fiktion zuvor");
+  assert.equal(await value("Titel"), "Fiktion danach neu", "the new form stays");
+  await button("Abbrechen");
+
+  // The copy is saved but the list cannot be reloaded: said, and not to be saved again.
+  await anotherOf(reference.id, "Fiktion ohne Liste");
+  restore = await intercept("library:listBooks", "fail");
+  await button("Speichern");
+  const notListed = page.getByRole("alert").filter({ hasText: "Das neue Exemplar wurde gespeichert, aber die Liste konnte nicht neu geladen werden." });
+  await notListed.waitFor();
+  assert.equal(await page.getByRole("button", { name: "Speichern", exact: true }).count(), 0, "no second save");
+  await page.waitForTimeout(500);
+  assert.equal(await notListed.count(), 1, "the message stays");
+  assert.equal(await titled("Fiktion ohne Liste"), 1);
+  await restore();
+  await page.keyboard.press("Control+f");
+  await page.locator(".search input").waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0, "nothing unsaved");
+
+  // The record disappears between the notice and the form of another copy.
+  const vanishing = "9783000002038";
+  const gone = await create({ title: "Fiktion verschwindet", isbn: vanishing });
+  await add();
+  await field("ISBN").fill(vanishing);
+  await known.getByRole("button").waitFor();
+  await page.evaluate(id => window.library.parity.deleteCatalog(id), gone);
+  await known.getByRole("button").click();
+  await page.getByRole("alert").filter({ hasText: "Dieser Datensatz ist nicht mehr vorhanden." }).waitFor();
+  assert.equal(await form.count(), 0);
+  await button("Zurück zu Katalog");
+  await page.locator(".catalog-panel").waitFor();
+  assert.equal(await page.locator("tbody tr").filter({ hasText: "Fiktion verschwindet" }).count(), 0);
+
   // In both languages and themes and at narrower widths nothing is covered or cut off. The clicks are real ones,
   // which fail on a covered button. The longest title is one without a space to break at.
   const wordy = "9783000002021";
@@ -577,6 +701,11 @@ try {
     assert.deepEqual(outside, [], name);
     await page.screenshot({ path: join(output, `${name}.png`), animations: "disabled" });
   };
+  /** All thirteen digits of the entered ISBN are visible. */
+  const whole = async name => {
+    const input = await page.getByLabel("ISBN", { exact: true }).evaluate(element => [element.value.length, element.scrollWidth, element.clientWidth]);
+    assert.ok(input[0] === 13 && input[1] <= input[2], `${name}: ISBN cut off ${input}`);
+  };
   let images = 0;
   for (const theme of ["light", "dark"]) {
     if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
@@ -596,6 +725,7 @@ try {
         await heading.getByText(number).waitFor();
         await known.locator("li").first().waitFor();
         await fits(at("copy"));
+        await whole(at("copy"));
         await button(text.cancel);
 
         // The notice with its button, for a long title.
@@ -604,6 +734,7 @@ try {
         await known.locator("li").waitFor();
         await known.getByRole("button").scrollIntoViewIfNeeded();
         await fits(at("notice"));
+        await whole(at("notice"));
         await known.getByRole("button", { name: text.from }).click();
         await heading.locator("xpath=self::*[contains(., '/')]").waitFor();
         await button(text.cancel);
@@ -617,6 +748,7 @@ try {
         await known.locator("li").nth(29).waitFor({ state: "attached" });
         await known.scrollIntoViewIfNeeded();
         await fits(at("invoice"));
+        await whole(at("invoice"));
         await button(text.cancel);
         images += 4;
       }

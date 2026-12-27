@@ -70,6 +70,19 @@ The desktop application SHALL offer "Add another copy" on the item page in Catal
 - **WHEN** a staff member opens a record in browser mode
 - **THEN** "Add another copy" is not offered
 
+#### Scenario: Record gone
+- **GIVEN** an ISBN notice naming a record that is no longer in the library
+- **WHEN** a staff member chooses "Add another copy"
+- **THEN** the application says that the record is no longer available and offers the way back to the catalog
+
+### Requirement: The ISBN stays visible
+Down to a window width of 701 px, the ISBN field of the catalog form and of new copies SHALL show all thirteen digits of an ISBN; the lookup button MAY move below it.
+
+#### Scenario: Narrow window
+- **GIVEN** a window 701 px wide in the German interface
+- **WHEN** a staff member enters 13 digits for a new copy on an invoice
+- **THEN** all of them are visible
+
 ### Requirement: The notice offers no copy where a form would be lost
 Invoice and donation lines, and an add form already filled from a record, SHALL show the notice without "Add another copy".
 
@@ -131,6 +144,21 @@ After saving another copy, the application SHALL open the new copy's item page, 
 #### Scenario: Read off the new number
 - **WHEN** a staff member saves another copy
 - **THEN** the item page of the new copy is shown with its own inventory number
+
+### Requirement: A finishing save does not move staff
+A save of the catalog form that finishes after staff left the form SHALL store the medium and SHALL NOT change what is shown.
+
+#### Scenario: Left while saving
+- **GIVEN** a save of another copy that has not finished
+- **WHEN** a staff member opens Loans and the save then finishes
+- **THEN** Loans stays on screen and the copy is stored
+
+### Requirement: A saved copy is not offered for saving again
+If another copy was saved but the list cannot be reloaded, the application SHALL say both, for as long as staff stay, and SHALL NOT offer to save it again.
+
+#### Scenario: List cannot be reloaded
+- **WHEN** another copy is saved and reloading the list fails
+- **THEN** a message says that the copy was saved but the list could not be reloaded, and there is no save button
 
 ### Requirement: Category and location suggest values in use
 In the catalog form, the category and location fields SHALL offer the values that media in the current collection already have, each once and as written. Staff SHALL be able to type any other value. Different spellings SHALL stay separate.

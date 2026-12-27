@@ -423,6 +423,8 @@ const messages = {
   addAnotherCopy: ["Weiteres Exemplar", "Add another copy"],
   anotherCopyOf: ["Weiteres Exemplar von {number}", "Another copy of {number}"],
   addAnotherCopyOf: ["Weiteres Exemplar von {number}", "Add another copy of {number}"],
+  recordGone: ["Dieser Datensatz ist nicht mehr vorhanden.", "This record is no longer available."],
+  copyNotListed: ["Das neue Exemplar wurde gespeichert, aber die Liste konnte nicht neu geladen werden.", "The new copy was saved, but the list could not be reloaded."],
   replaceWithCopy: ["Die bisherigen Eingaben durch die Angaben von Exemplar {number} ersetzen?", "Replace what you entered with the details of copy {number}?"],
   offered: ["Gefunden: {value}", "Found: {value}"],
   take: ["Übernehmen", "Use"],

@@ -26,11 +26,12 @@ type Props = {
   /** A retired copy keeps its status. */
   retired: boolean;
   onClose: () => void;
-  onChanged: () => void;
+  /** Reloads the media after a save. */
+  onChanged: () => Promise<void>;
   /** Opens the form of another copy of this record in place of this one. */
   onCopy: (id: string) => void;
-  /** Another copy was saved; its page shows the new inventory number. */
-  onCopied: (id: string) => Promise<void>;
+  /** Another copy was saved and is in the list; its page shows the new inventory number. */
+  onCopied: (id: string) => void;
 };
 
 /** Adds a catalog item (`itemId` "new") or edits an existing one. */
@@ -42,6 +43,8 @@ export default function CatalogEditor({ api, language, books, itemId, copyOf, re
   const recordId = copyOf ?? itemId;
   const [sourceNumber, setSourceNumber] = useState("");
   const [edit, setEdit] = useState<CatalogInput | null>(() => blank ? blankCatalog(language) : null);
+  /** Why there is no form any more; said in its place, with the way back. */
+  const [ended, setEnded] = useState<MessageKey>();
   const [mayKeepBorrowed, setMayKeepBorrowed] = useState(false);
   const [loaded, setLoaded] = useState<CatalogInput | null>(edit);
   /** The cover the loaded record has in the library. The draft holds only a change to it. */
@@ -54,9 +57,18 @@ export default function CatalogEditor({ api, language, books, itemId, copyOf, re
   /** Raised by every cover action of staff, so that only the newest one takes effect. */
   const coverAction = useRef(0);
   useUnsaved(edit, loaded);
+  /** False once staff have left this form; a save that ends later must not move them. */
+  const open = useRef(true);
+  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
   // A new item needs no load, so nothing can overwrite what is being typed.
   useLoaded(api, async source => blank ? undefined : (await source.listCatalog()).find(entry => entry.id === recordId), item => {
-    if (!item) return;
+    if (blank) return;
+    if (!item) {
+      setEnded("recordGone");
+      // The list still shows it.
+      void onChanged();
+      return;
+    }
     // Saving without a cover keeps the current one, or for another copy takes the one of its source.
     const { cover, ...stored } = item;
     const draft = copyOf ? copyDraft(item) : stored;
@@ -118,10 +130,23 @@ export default function CatalogEditor({ api, language, books, itemId, copyOf, re
   }
   return <Screen language={language} status={status}>
     <section className="parity-panel">
+      {ended && <div>
+        <p className="parity-message" role="alert">{t(ended)}</p>
+        <div className="parity-actions"><button type="button" autoFocus onClick={onClose}>{t("backTo")} {t("catalog")}</button></div>
+      </div>}
       {edit && <form className="parity-form" onSubmit={e => { e.preventDefault(); void status.run(async () => {
         const id = await api.saveCatalog(edit);
-        if (copyOf) await onCopied(id);
-        else { onChanged(); onClose(); }
+        if (!copyOf) {
+          onChanged();
+          if (open.current) onClose();
+          return;
+        }
+        const listed = await onChanged().then(() => true, () => false);
+        if (!open.current) return;
+        if (listed) return onCopied(id);
+        // It is stored: without the form it cannot be saved a second time.
+        setEdit(null);
+        setEnded("copyNotListed");
       }); }}>
         <h2>{copyOf ? translate(language, "anotherCopyOf", { number: sourceNumber }) : t(edit.id ? "edit" : "add")}</h2>
         <div className="parity-grid">

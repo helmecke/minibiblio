@@ -75,7 +75,7 @@ Alternative: the renderer reads the picture and sends it back as a new cover. Re
 
 ### `saveCatalog` returns the record ID
 
-After saving another copy, the app reloads the books and selects the new record. Plain adding and editing return as today. Alternative: a notice naming the number. Rejected: staff usually need the record next, to write or check the number.
+After saving another copy, the app reloads the books and selects the new record. Plain adding and editing return as today. A form that staff have left while it saved moves nothing: it only reloads the books. If the reload after another copy fails, the form is replaced by a message saying so, so that the copy cannot be saved twice; no retry is offered. A form whose record is gone is replaced the same way, with the way back to the catalog. Alternative: a notice naming the number. Rejected: staff usually need the record next, to write or check the number.
 
 ### Suggestions are a native `datalist`
 
@@ -84,6 +84,10 @@ The category and location inputs of `CatalogEditor` get a `list` with `valuesInU
 ### The preset language follows the interface
 
 `blankCatalog` takes the interface language, like `CopyLines`. The value is set when the form opens; switching the language while it is open keeps it, so that no input changes by itself. `languagePreset` stays true for a new medium without a source, so the lookup still treats the untouched preset as empty. The library's default for CSV and legacy data is unchanged.
+
+### The ISBN row wraps
+
+The ISBN label keeps at least the width of 13 digits, and the lookup button moves below it where both do not fit, as at 701 px.
 
 ## Risks / Trade-offs
 

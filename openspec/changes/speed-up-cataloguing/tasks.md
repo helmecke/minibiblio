@@ -26,6 +26,12 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 - [x] 4.2 Add the notice and the form of another copy to `tests/screenshots-ui.mjs`; verify by eye in both themes at 1366 by 688 that nothing is clipped, and that `npm run test:theme` passes
 - [x] 4.3 Run `npm run build`, `npm test`, `npm run test:browser`, `npm run test:behavior`, `node tests/cataloguing-ui.mjs`, `node tests/isbn-lookup-ui.mjs`, `node tests/covers-ui.mjs`, `node tests/acquisitions-ui.mjs`, `node tests/staff-catalog.mjs`, `node tests/workspace-ui.mjs`, and `openspec validate speed-up-cataloguing --strict`; verify that all pass
 
+## 5. Review findings
+
+- [x] 5.1 Say that a record is gone instead of an empty workspace, keep the view when a save ends after its form was left, and do not offer a saved copy again when the list cannot be reloaded; verify each in `tests/cataloguing-ui.mjs`, with a double click on Save, the list position after Back, and two new copies on one invoice
+- [x] 5.2 Keep thirteen digits visible in the ISBN field; verify at every width in `tests/cataloguing-ui.mjs`
+- [x] 5.3 Make the order test of `tests/cataloguing.mjs` independent of the year, and describe the preset language in `DESKTOP.md`
+
 ## Workflow follow-up
 
 - Archive the change on its branch with the canonical spec synced, after review.
