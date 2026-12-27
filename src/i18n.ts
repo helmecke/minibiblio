@@ -121,6 +121,15 @@ const messages = {
   itemCountMany: ["Medien", "items"],
   shown: ["angezeigt", "shown"],
   sampleCatalog: ["Fiktiver Beispielbestand", "Fictional sample catalog"],
+  filters: ["Filter", "Filters"],
+  suitableAge: ["Geeignet für Alter", "Suitable for age"],
+  allValues: ["Alle", "All"],
+  clearFilters: ["Filter zurücksetzen", "Clear filters"],
+  ageHidden: ["{count} ohne Altersangabe ausgeblendet", "{count} without a recommended age hidden"],
+  noFilterMatch: ["Kein Medium passt zu Suche und Filtern.", "No medium matches the search and filters."],
+  sortBy: ["Sortierung", "Sort by"],
+  sortStandard: ["Standard", "Standard"],
+  sortSeries: ["Reihe und Band", "Series and volume"],
 
   // Retirement
   retired: ["Ausgesondert", "Retired"],

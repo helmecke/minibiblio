@@ -47,7 +47,9 @@ footer span:last-child { margin-left: auto; }
 
 .catalog-panel, .panel { background: var(--surface); border: solid var(--border); border-width: 0 0 1px; }
 /* Heading and add above, view switches and search below, in the order of the document. */
-.catalog-top { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; padding: 10px 24px; gap: 8px 16px; }
+/* The last column keeps room for the search, which gives up some width before the filters wrap. */
+.catalog-top { display: grid; grid-template-columns: auto auto minmax(12.5rem, 1fr); align-items: center; padding: 10px 24px; gap: 8px 10px; }
+.catalog-top > .search { width: 100%; max-width: 290px; }
 .catalog-top > div:first-child { grid-column: 1 / 3; }
 .catalog-top > .primary { grid-column: 3; justify-self: end; }
 /* Loans has no views to switch, so its search sits beside the heading. */
@@ -63,6 +65,10 @@ footer span:last-child { margin-left: auto; }
   .catalog-top:has(.media-filters) > .list-filters { grid-column: 2 / -1; }
   .catalog-top:has(.media-filters) > .search { grid-column: 1 / -1; }
 }
+/* Narrower still, the filters take the whole width, under the view switches. */
+@media (max-width: 800px) {
+  .catalog-top:has(.media-filters) > .list-filters { grid-column: 1 / -1; }
+}
 .catalog-top p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
 .search { position: relative; display: flex; align-items: center; gap: 9px; color: var(--muted); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius); padding: 7px 10px; width: 290px; }
 .search input { border: 0; background: transparent; color: var(--text); outline: none; width: 100%; font-size: 13px; padding: 0; }
@@ -73,10 +79,16 @@ footer span:last-child { margin-left: auto; }
 .tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); padding: 7px 0 5px; font-size: 13px; font-weight: 600; }
 .tab:hover { color: var(--text); }
 .tab[aria-pressed="true"] { border-bottom-color: var(--accent); color: var(--accent); }
-.list-filters, .unused-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 13px; }
+.list-filters, .unused-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
 .unused-filter { gap: 8px; }
 .check-filter { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.unused-filter select { padding: 3px 6px; background: var(--surface); color: var(--text); border: 1px solid var(--control-border); border-radius: var(--radius); }
+.unused-filter select, .sort-filter select, .filter-row select, .filter-row input { padding: 3px 6px; background: var(--surface); color: var(--text); border: 1px solid var(--control-border); border-radius: var(--radius); }
+.list-filters .secondary { padding: 3px 10px; }
+.sort-filter, .filter-row label { display: flex; align-items: center; gap: 6px; }
+.filter-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 13px; }
+/* A long value cuts off inside its closed list and shows in full when opened. */
+.filter-row select { max-width: 12rem; }
+.filter-row input { width: 4.5rem; }
 input[type="checkbox"] { accent-color: var(--accent); }
 
 /* Positioned, so that the hidden header texts scroll with the table and not with the page. */
@@ -255,6 +267,7 @@ td.due { font-variant-numeric: tabular-nums; }
   .catalog-top { display: flex; align-items: stretch; flex-direction: column; }
   .catalog-top > .primary, .search { justify-self: auto; }
   .search { width: 100%; }
+  .catalog-top > .search { max-width: none; }
   .facts > div { grid-template-columns: 1fr; gap: 2px; }
   .person-head .facts { grid-template-columns: minmax(0, 1fr); }
   footer { padding: 8px 18px; }

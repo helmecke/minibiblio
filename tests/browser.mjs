@@ -53,6 +53,14 @@ try {
   // Retiring belongs to the desktop application: no selection, retire action or retired view here.
   assert.equal(await page.locator("tbody input[type=checkbox]").count(), 0);
   assert.equal(await page.getByRole("button", { name: /Ausgesondert|Aussondern/ }).count(), 0);
+  // Neither are filters and sorting: only the availability filter is offered. The search matches the category here too.
+  assert.equal(await page.getByRole("button", { name: /^Filter/ }).count(), 0);
+  assert.equal(await page.getByRole("combobox").count(), 0);
+  assert.equal(await page.getByRole("checkbox").count(), 1);
+  const mediaSearch = page.getByRole("textbox", { name: "Medien suchen", exact: true });
+  await mediaSearch.fill("kinderbuch karte");
+  assert.deepEqual(await page.locator("tbody .book-link strong").allTextContents(), ["Eine Karte für morgen"]);
+  await mediaSearch.fill("");
   await page.locator("tbody .book-link").first().click();
   assert.equal(await page.getByRole("button", { name: /Aussonder/ }).count(), 0);
   // Neither is there a form to add another copy in.
