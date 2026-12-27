@@ -13,7 +13,9 @@ import { Screen, useLoaded, useScreenStatus } from "./Screen";
 
 /** A new medium is preset to the language of the interface when its form opens. */
 const blankCatalog = (language: Language): CatalogInput => ({ title: "", author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: language === "de" ? "German" : "English", location: "", type: "book", status: "available", call_number: "", min_age: "", series: "", series_volume: "" });
-const textFields = ["title", "author", "isbn", "publisher", "year", "genre", "language", "location", "description"] as const;
+const textFields = ["title", "author", "isbn", "publisher", "year", "genre", "language", "location", "call_number", "min_age", "series", "series_volume", "description"] as const;
+/** As long as the library accepts. */
+const maxLengths: Partial<Record<(typeof textFields)[number], number>> = { call_number: 50, series: 255, series_volume: 20 };
 const offerable = (field: string): field is DetailField => (detailFields as readonly string[]).includes(field);
 
 type Props = {
@@ -98,7 +100,9 @@ export default function CatalogEditor({ api, language, books, itemId, copyOf, re
   const inUse = books.filter(book => !book.retirement);
   const suggestions: Partial<Record<(typeof textFields)[number], string[]>> = {
     genre: valuesInUse(inUse.map(book => book.category), language),
-    location: valuesInUse(inUse.map(book => book.location ?? ""), language)
+    location: valuesInUse(inUse.map(book => book.location ?? ""), language),
+    call_number: valuesInUse(inUse.map(book => book.callNumber ?? ""), language),
+    series: valuesInUse(inUse.map(book => book.series ?? ""), language)
   };
   function removeCover() {
     newCoverAction();
@@ -151,7 +155,7 @@ export default function CatalogEditor({ api, language, books, itemId, copyOf, re
         <h2>{copyOf ? translate(language, "anotherCopyOf", { number: sourceNumber }) : t(edit.id ? "edit" : "add")}</h2>
         <div className="parity-grid">
           {textFields.map(key => key === "isbn" ? <IsbnField key={key} language={language} value={edit.isbn} onChange={isbn => change({ isbn })} lookup={lookup} books={itemId === "new" ? books : undefined} onCopy={blank ? copyFromNotice : undefined}/> : <div key={key}>
-            <label>{t(key)}<input autoFocus={key === "title" && Boolean(copyOf)} required={key === "title"} type={key === "year" ? "number" : "text"} value={edit[key]} list={suggestions[key] && `${listId}${key}`} onChange={e => { if (key === "language") lookup.touchLanguage(); change({ [key]: e.target.value }); }}/></label>
+            <label>{t(key)}<input autoFocus={key === "title" && Boolean(copyOf)} required={key === "title"} type={key === "year" || key === "min_age" ? "number" : "text"} {...(key === "min_age" && { min: 0, max: 99 })} maxLength={maxLengths[key]} value={edit[key]} list={suggestions[key] && `${listId}${key}`} onChange={e => { if (key === "language") lookup.touchLanguage(); change({ [key]: e.target.value }); }}/></label>
             {suggestions[key] && <datalist id={`${listId}${key}`}>{suggestions[key].map(value => <option key={value} value={value}/>)}</datalist>}
             {offerable(key) && <Offer language={language} field={key} current={edit[key]} lookup={lookup}/>}
           </div>)}
