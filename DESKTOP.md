@@ -112,7 +112,14 @@ offer no such button. A cover of the DNB is taken over as its reference only.
 
 The category and location fields of the catalog form suggest the values that
 media in the current collection already have, as written; any other text can be
-typed. A new medium is preset to the language of the interface.
+typed. A blank add form starts with the language of the interface, which a
+lookup may replace as long as nobody has changed it; another copy starts with the
+language of its source.
+
+If the record is gone when its form opens, the form says so and leads back to the
+catalog. Leaving the form while it saves does not stop the save, and the view
+stays where staff went. If another copy was saved but the list cannot be
+reloaded, the form says so and cannot save it again.
 
 Browser mode has no catalog form and so none of this.
 `node tests/cataloguing-ui.mjs` checks it in the desktop application, and
