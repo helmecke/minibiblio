@@ -286,7 +286,7 @@ async function itemPage() {
   const listSize = parseFloat(await computed("tbody .status", "font-size"));
   await openItem("Wildes Grün");
   assert.ok(parseFloat(await computed(".detail-head .status", "font-size")) >= listSize + 4, "the status is larger on the item page");
-  assert.deepEqual(await actions(), ["Medium ausleihen", "Bearbeiten", "Aussondern", "Löschen"]);
+  assert.deepEqual(await actions(), ["Medium ausleihen", "Bearbeiten", "Weiteres Exemplar", "Aussondern", "Löschen"]);
   assert.match(await head.locator("h1").evaluate(element => getComputedStyle(element).fontFamily), /^"Source Serif 4 Variable"/);
   const layout = await page.evaluate(() => {
     const head = document.querySelector(".detail-head");
@@ -301,14 +301,14 @@ async function itemPage() {
   });
   assert.deepEqual(layout, { inside: true, before: true, scrolled: 0, covers: 0 });
   await openItem("Zwischen den Zeilen");
-  assert.deepEqual(await actions(), ["Rückgabe erfassen", "Ausleihe verlängern", "Bearbeiten", "Aussondern", "Löschen"]);
+  assert.deepEqual(await actions(), ["Rückgabe erfassen", "Ausleihe verlängern", "Bearbeiten", "Weiteres Exemplar", "Aussondern", "Löschen"]);
   assert.ok(await head.getByRole("button", { name: "Aussondern" }).isDisabled());
   await openItem("Fiktion Berge");
   await head.getByRole("button", { name: "Aussondern" }).click();
   await page.getByLabel("Grund").selectOption({ index: 1 });
   await page.getByRole("button", { name: "Aussonderung bestätigen" }).click();
   await page.getByRole("dialog").waitFor({ state: "hidden" });
-  assert.deepEqual(await actions(), ["Bearbeiten", "Löschen"]);
+  assert.deepEqual(await actions(), ["Bearbeiten", "Weiteres Exemplar", "Löschen"]);
   assert.ok(await page.getByRole("button", { name: "Aussonderung zurücknehmen" }).isVisible());
 }
 

@@ -68,8 +68,11 @@ export type CoverInfo = { source: CoverSource; version: string };
 export const MAX_COVER_BYTES = 1024 * 1024;
 
 export type Catalog = { id?: string; catalog_id?: string; title: string; author: string; isbn: string; publisher: string; year: string; description: string; genre: string; language: string; location: string; type: CatalogType; status: CatalogStatus; cover?: CoverInfo };
-/** What saving takes: without `cover` the current one stays, null removes it. */
-export type CatalogInput = Omit<Catalog, "cover"> & { cover?: CoverInput | null };
+/**
+ * What saving takes: without `cover` the current one stays, null removes it. A new record without `cover` gets a copy
+ * of the cover of the record `coverFrom` names.
+ */
+export type CatalogInput = Omit<Catalog, "cover"> & { cover?: CoverInput | null; coverFrom?: string };
 export type Patron = { id?: string; membership_id?: string; first_name: string; last_name: string; email: string; phone: string; address: string; birthdate: string; status: PatronStatus };
 export type DuplicateHandling = "skip" | "update";
 export type CsvPreviewRow = { row_number: number; title?: string | null; author?: string | null; publisher?: string | null; genre?: string | null; catalog_id?: string | null; isbn?: string | null; duplicate: boolean; status: "valid" | "warning" | "error"; errors: string[]; warnings: string[] };

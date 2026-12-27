@@ -230,7 +230,8 @@ else {
     register("parity:listCatalog", 0, () => library.listCatalog());
     register("parity:saveCatalog", 1, item => {
       const fields = ["id", "catalog_id", "title", "author", "isbn", "publisher", "year", "description", "genre", "language", "location", "type", "status"];
-      object(item, [...fields, "cover"]); stringFields(item, fields, ["id", "catalog_id"]); if (item.id !== undefined) id(item.id);
+      object(item, [...fields, "cover", "coverFrom"]); stringFields(item, fields, ["id", "catalog_id"]); if (item.id !== undefined) id(item.id);
+      if (item.coverFrom !== undefined) id(item.coverFrom);
       if (item.cover !== undefined && item.cover !== null) coverFields(item.cover);
       return library.saveCatalog(item as unknown as CatalogInput);
     });

@@ -30,6 +30,12 @@ try {
   const offers = page.locator(".offer span");
   const preview = name => page.locator(".cover-previews").getByRole("img", { name, exact: true });
   const lookUp = () => button("Angaben suchen");
+  /** For an ISBN the library has: the notice about its copies stands above the cover, which loads once in view. */
+  const coverInView = async (name = "Cover") => {
+    await finished();
+    await page.locator(".cover-previews .cover").last().scrollIntoViewIfNeeded();
+    await preview(name).waitFor();
+  };
   const finished = () => page.waitForFunction(() => document.querySelector(".isbn-row button").getAttribute("aria-disabled") !== "true");
   /** What has the focus: the text of its label or its own. */
   const focused = () => page.evaluate(() => (document.activeElement.closest("label") ?? document.activeElement).textContent);
@@ -172,7 +178,7 @@ try {
   await field("Sprache").fill("French");
   await field("ISBN").fill("9783551551672");
   await lookUp();
-  await preview("Cover").waitFor();
+  await coverInView();
   assert.equal(await value("Sprache"), "French");
   assert.ok((await offers.allTextContents()).includes("Gefunden: German"));
   await button("Abbrechen");
@@ -284,7 +290,7 @@ try {
   await add();
   await field("ISBN").fill("9783551551672");
   await lookUp();
-  await preview("Cover").waitFor();
+  await coverInView();
   await page.keyboard.press("Control+f");
   await page.getByRole("dialog").waitFor();
   await button("Weiter bearbeiten");
@@ -363,10 +369,10 @@ try {
   await unusable.waitFor();
   await field("ISBN").fill("9783551551672");
   await lookUp();
-  await preview("Cover").waitFor();
+  await coverInView();
   assert.equal(await unusable.count(), 1, "a lookup is no cover action");
   await lookUp();
-  await preview("Gefundenes Cover").waitFor();
+  await coverInView("Gefundenes Cover");
   assert.equal(await unusable.count(), 1);
   await button("Cover übernehmen");
   assert.equal(await unusable.count(), 0, "taking over a cover is one");
@@ -377,7 +383,7 @@ try {
   await field("Autor/in").fill("Rowling");
   await field("ISBN").fill("9783551551672");
   await lookUp();
-  await preview("Cover").waitFor();
+  await coverInView();
   assert.deepEqual(await offering(), [offersValues]);
   await field("Autor/in").fill("J. K. Rowling");
   assert.deepEqual([await offers.count(), await offering()], [0, []]);
