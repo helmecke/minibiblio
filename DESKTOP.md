@@ -89,7 +89,10 @@ No borrower, donor, supplier, price, loan, cover or note record is read for it;
 text typed into a catalog field is exported as it is. The library file and its
 journal files are refused as destination, and a file that cannot be written is
 reported. An export replaces an earlier file only once it is complete; the same
-holds for saved invoice files and the yearly PDF. An export larger
+holds for saved invoice files and the yearly PDF. The new file takes the
+permissions of its folder, not those set on the replaced file alone, as backups
+always have. If the application is killed while saving, a `.minibiblio-*.tmp`
+file can stay in that folder; delete it. An export larger
 than 16 MB is saved, with a warning that it cannot be imported again.
 
 Text with a digit before its first letter or beginning with `=`, `+`, `-` or `@`,
