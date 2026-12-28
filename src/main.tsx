@@ -24,6 +24,7 @@ import Reports from "./screens/Reports";
 import SettingsScreen from "./screens/SettingsScreen";
 import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
 import RetireDialog from "./RetireDialog";
+import EditDialog from "./EditDialog";
 import DiscardDialog from "./DiscardDialog";
 import { hasUnsaved, useUnsaved } from "./unsaved";
 import { wrapTitle } from "./wrap-title";
@@ -62,6 +63,10 @@ function App() {
   /** Where focus goes when the retire dialog closes. */
   const retireFocus = useRef<HTMLElement | null>(null);
   const selectionBar = useRef<HTMLDivElement>(null);
+  /** The dialog that edits the selected copies. */
+  const [editing, setEditing] = useState(false);
+  /** Where focus goes when it closes. */
+  const editFocus = useRef<HTMLElement | null>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   /** Copies selected for retiring or editing. Search and filter keep it; leaving the list of all media clears it. */
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set<string>());
@@ -157,7 +162,7 @@ function App() {
       // AltGr reports Ctrl+Alt on Windows, so Alt never counts.
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
       event.preventDefault();
-      if (checkingOut || retiring || discarding) return;
+      if (checkingOut || retiring || editing || discarding) return;
       if (!hasUnsaved()) return openSearch();
       discardFocus.current = document.activeElement as HTMLElement | null;
       setDiscarding(true);
@@ -341,12 +346,32 @@ function App() {
       trigger.focus();
     } catch (e) { setError(errorMessage(e, "loanFailed")); setBusy(false); }
   }
+  /** Closes a dialog of the selection bar and leaves the focus on the bar itself. */
+  function closeToBar(close: () => void) {
+    flushSync(close);
+    // A dialog hands the focus to the first button inside what it returns to, and runs that in a microtask of its own.
+    queueMicrotask(() => selectionBar.current?.focus());
+  }
   async function retired() {
-    // The trigger disappears with the retired copy, or is disabled with the empty selection.
-    retireFocus.current = selected ? backButton.current : selectionBar.current;
     setBooks(await api.listBooks());
-    setRetiring(null);
+    // The trigger disappears with the retired copy, or is disabled with the empty selection.
+    if (selected) { retireFocus.current = backButton.current; setRetiring(null); }
+    else closeToBar(() => { retireFocus.current = selectionBar.current; setRetiring(null); });
     setNotice(t("retiredNotice"));
+  }
+  /** The edit is stored, so a list that cannot be reloaded must not read as a failed edit. */
+  async function edited(count: number) {
+    const items = await api.listBooks().catch(() => undefined);
+    if (items) setBooks(items);
+    // The trigger is disabled with the empty selection.
+    closeToBar(() => { editFocus.current = selectionBar.current; setSelection(new Set()); setEditing(false); });
+    setNotice(translate(language, count === 1 ? "editedOne" : "editedMany", { count: String(count) }));
+    if (!items) setError("loadFailed");
+  }
+  function closeEdit() {
+    // A refused edit can have emptied the selection, which disables the trigger.
+    if (chosen.length) setEditing(false);
+    else closeToBar(() => { editFocus.current = selectionBar.current; setEditing(false); });
   }
   /** Shows the page of the copy just added, which tells its new inventory number. */
   function copied(id: string) {
@@ -533,6 +558,7 @@ function App() {
               <span role="status" id="selection-status">{translate(language, "selectedCount", { count: String(chosen.length) })}{hidden > 0 && <> · {translate(language, "hiddenCount", { count: String(hidden) })}</>}{chosenOnLoan > 0 && <> · {translate(language, "selectedOnLoan", { count: String(chosenOnLoan) })}</>}{tooManyToRetire && <> · {t("retireLimit")}</>}</span>
               <div className="selection-actions">
                 <button className="secondary" disabled={allShownSelected} onClick={selectShown}>{t("selectShown")}</button>
+                <button className="secondary" disabled={!chosen.length} onClick={event => { editFocus.current = event.currentTarget; setEditing(true); }}>{t("edit")}</button>
                 <button className="secondary" disabled={!chosen.length || chosenOnLoan > 0 || tooManyToRetire} aria-describedby="selection-status" onClick={event => openRetire(chosen, event.currentTarget)}>{t("retire")}</button>
                 <button className="secondary" disabled={!chosen.length} onClick={() => setSelection(new Set())}>{t("clearSelection")}</button>
               </div>
@@ -553,6 +579,7 @@ function App() {
       <footer>MiniBiblio <span>{t("footer")}</span></footer>
     </div>
     {discarding && <DiscardDialog language={language} container={appElement} finalFocus={discardFocus} onKeep={() => setDiscarding(false)} onDiscard={discardAndSearch}/>}
+    {editing && window.library && <EditDialog api={window.library.parity} books={chosen} displayed={displayed} collection={books.filter(item => !item.retirement)} language={language} container={appElement} finalFocus={editFocus} onClose={closeEdit} onSaved={edited} onRefused={async () => setBooks(await api.listBooks())}/>}
     {retiring && window.library && <RetireDialog api={window.library.acquisitions} books={retiring} language={language} container={appElement} finalFocus={retireFocus} onClose={() => setRetiring(null)} onRetired={retired}/>}
     <Dialog.Root open={checkingOut} onOpenChange={(open) => { if (!open) closeDialog(); }}>
     <Dialog.Portal container={appElement}>

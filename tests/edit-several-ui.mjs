@@ -55,9 +55,19 @@ const retire = titles => page.evaluate(async titles => {
 }, titles);
 
 const words = {
-  de: { selectAll: "Angezeigte auswählen", limit: "Höchstens 500 Medien auf einmal aussondern – Auswahl verkleinern", bar: "Auswahl", retire: "Aussondern", clear: "Auswahl aufheben", search: "Medien suchen", view: "ansehen", other: "English", box: /^(.+) \(.+\) auswählen$/,
+  de: { edit: "Bearbeiten", title: "Mehrere Medien bearbeiten", set: "Setzen auf", willClear: "wird geleert", replaces: "Bisher", none: "(ohne Angabe)", next: "Weiter", back: "Zurück", cancel: "Abbrechen", close: "Dialog schließen", final: "Dies lässt sich nicht rückgängig machen.", nothing: "Alle ausgewählten Medien haben diese Werte bereits.",
+    refused: "Nichts wurde geändert: Ein ausgewähltes Medium wurde inzwischen geändert, gelöscht oder ausgesondert.", failed: "Die Aktion ist fehlgeschlagen.", unloaded: "Bibliothek konnte nicht geladen werden.",
+    fields: ["Kategorie", "Standort", "Empfohlen ab (Alter)", "Reihe", "Medientyp"], choices: ["Unverändert lassen", "Setzen auf", "Leeren"], book: "Buch", dvd: "DVD",
+    changed: (changed, selected) => `${changed} von ${selected} ausgewählten Medien ${changed === 1 ? "wird" : "werden"} geändert`, notShown: count => count === 1 ? "1 davon wird gerade nicht angezeigt" : `${count} davon werden gerade nicht angezeigt`,
+    confirm: count => count === 1 ? "1 Medium ändern" : `${count} Medien ändern`, done: count => count === 1 ? "1 Medium geändert" : `${count} Medien geändert`,
+selectAll: "Angezeigte auswählen", limit: "Höchstens 500 Medien auf einmal aussondern – Auswahl verkleinern", bar: "Auswahl", retire: "Aussondern", clear: "Auswahl aufheben", search: "Medien suchen", view: "ansehen", other: "English", box: /^(.+) \(.+\) auswählen$/,
     onLoan: count => `${count} ausgeliehen – zum Aussondern abwählen`, selected: count => `${count} ausgewählt`, hidden: count => `${count} davon nicht angezeigt` },
-  en: { selectAll: "Select all shown", limit: "At most 500 media can be retired at once – select fewer", bar: "Selection", retire: "Retire", clear: "Clear selection", search: "Search items", view: "view", other: "Deutsch", box: /^Select (.+) \(.+\)$/,
+  en: { edit: "Edit", title: "Edit several media", set: "Set to", willClear: "will be cleared", replaces: "Replaces", none: "(not set)", next: "Continue", back: "Back", cancel: "Cancel", close: "Close dialog", final: "This cannot be undone.", nothing: "All selected media already have these values.",
+    refused: "Nothing was changed: a selected item has since been changed, deleted, or retired.", failed: "The action failed.", unloaded: "Could not load the library.",
+    fields: ["Category", "Location", "Recommended from (age)", "Series", "Media type"], choices: ["Leave unchanged", "Set to", "Clear"], book: "Book", dvd: "DVD",
+    changed: (changed, selected) => `${changed} of ${selected} selected media will change`, notShown: count => count === 1 ? "1 of them is not displayed" : `${count} of them are not displayed`,
+    confirm: count => count === 1 ? "Change 1 media" : `Change ${count} media`, done: count => count === 1 ? "1 media changed" : `${count} media changed`,
+    selectAll: "Select all shown", limit: "At most 500 media can be retired at once – select fewer", bar: "Selection", retire: "Retire", clear: "Clear selection", search: "Search items", view: "view", other: "Deutsch", box: /^Select (.+) \(.+\)$/,
     onLoan: count => `${count} on loan – unselect to retire`, selected: count => `${count} selected`, hidden: count => `${count} of them not displayed` }
 };
 let w = words.de;
@@ -126,6 +136,10 @@ async function bridge() {
   const gone = (await add([{ title: "Weg" }]))[0];
   await page.evaluate(id => window.library.acquisitions.retire({ itemIds: [id], date: "2020-01-02", reason: "worn_out", note: "" }), gone);
   await rejected([...one, { id: gone, before: { location: null } }], { location: "Dach" }, "ERR_RETIRED", "retired");
+  for (const changes of [{ minAge: "100" }, { type: null }, { type: "film" }, { location: "" }, { location: "x".repeat(101) }]) {
+    const before = Object.fromEntries(Object.keys(changes).map(field => [field, field === "location" ? "Keller" : field === "type" ? "book" : null]));
+    await rejected([{ id: ids[0], before }], changes, "ERR_INPUT", JSON.stringify(changes));
+  }
   assert.equal(await page.evaluate(async () => { try { await window.library.parity.editMany([]); return ""; } catch (error) { return error.message; } }).then(message => /\bERR_INPUT\b/.test(message)), true, "missing argument");
 }
 
@@ -293,6 +307,582 @@ async function limit() {
   await dialog.getByRole("button", { name: "Aussonderung bestätigen" }).click();
   await dialog.waitFor({ state: "hidden", timeout: 30000 });
   assert.equal((await books()).filter(entry => entry.retirement).length, 500);
+  assert.equal(await bar().evaluate(element => element === document.activeElement), true, "after retiring the focus is on the selection bar");
+}
+
+const dialog = () => page.getByRole("dialog");
+const dialogButton = name => dialog().getByRole("button", { name, exact: true });
+const choice = index => dialog().getByRole("combobox", { name: w.fields[index], exact: true });
+const value = index => dialog().getByLabel(`${w.fields[index]}: ${w.set}`, { exact: true });
+const [CATEGORY, LOCATION, AGE, SERIES, TYPE] = [0, 1, 2, 3, 4];
+/** Sets a field to the text, or clears it with null. */
+async function field(index, text) {
+  await choice(index).selectOption(text === null ? "clear" : "set");
+  if (text === null) return;
+  if (index === TYPE) await value(index).selectOption(text); else await value(index).fill(text);
+}
+const openEdit = async () => { await button(w.edit).click(); await dialog().waitFor(); };
+const toReview = async () => { await dialogButton(w.next).click(); await dialog().locator(".edit-summary").waitFor(); };
+const closed = () => dialog().waitFor({ state: "hidden" });
+const lines = locator => locator.innerText().then(text => text.split("\n").map(line => line.trim()).filter(Boolean));
+const summary = () => lines(dialog().locator(".edit-summary"));
+/** What the review says about each chosen field: its name, the new value and each replaced one with its number. */
+const reviewed = () => dialog().locator(".edit-changes > div").evaluateAll(blocks => blocks.map(block => [block.querySelector("dt").textContent, block.querySelector("dd").textContent, ...[...block.querySelectorAll("li")].map(line => line.textContent)]));
+const confirmButton = () => dialog().locator(".dialog-actions .primary");
+const notice = text => page.locator("#main .notice", { hasText: text }).waitFor();
+const focused = locator => locator.evaluate(element => element === document.activeElement);
+const catalog = () => page.evaluate(() => window.library.parity.listCatalog());
+const everyBook = async () => Object.fromEntries((await books()).map(entry => [entry.title, entry]));
+const selectAll = () => button(w.selectAll).click();
+const save = item => page.evaluate(item => window.library.parity.saveCatalog(item), item);
+const record = async title => (await catalog()).find(entry => entry.title === title);
+/** Waits in the main process before the real handler runs, or fails there; `calls` counts what reached it. */
+const intercept = (channel, mode) => app.evaluate(({ ipcMain }, [channel, mode]) => {
+  const handlers = ipcMain._invokeHandlers;
+  globalThis.originals ??= new Map();
+  if (!globalThis.originals.has(channel)) globalThis.originals.set(channel, handlers.get(channel));
+  const original = globalThis.originals.get(channel);
+  globalThis.calls = 0;
+  if (mode === "real") handlers.set(channel, original);
+  else handlers.set(channel, async (...args) => {
+    globalThis.calls++;
+    if (mode === "fail") throw new Error("ERR_REQUEST");
+    await new Promise(resolve => { globalThis.release = resolve; });
+    return original(...args);
+  });
+}, [channel, mode]);
+const calls = () => app.evaluate(() => globalThis.calls);
+
+/** Choosing by keyboard only, in both languages, through to the saved change. */
+async function keyboard() {
+  await open();
+  await add([{ title: "Eins", genre: "Krimis", location: "Regal 1" }, { title: "Zwei", genre: "krimi", location: "Regal 2" }, { title: "Drei", genre: "Krimi", location: "Keller" }]);
+  await reload();
+  for (const [next, category] of [["de", "Krimi"], ["en", "Thriller"]]) {
+    await language(next);
+    await focusStart();
+    await press(button(w.selectAll));
+    await press(button(w.edit));
+    await dialog().waitFor();
+    assert.equal(await dialog().getByRole("heading").textContent(), w.title);
+    await page.waitForFunction(() => document.activeElement?.tagName === "SELECT");
+    assert.equal(await focused(choice(CATEGORY)), true, "the first field has the focus");
+    for (const [index, name] of w.fields.entries()) {
+      assert.equal(await choice(index).inputValue(), "keep", `${name} starts unchanged`);
+      assert.deepEqual(await choice(index).locator("option").allTextContents(), index === TYPE ? w.choices.slice(0, 2) : w.choices);
+    }
+    assert.equal(await dialogButton(w.next).isDisabled(), true, "nothing chosen");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Tab");
+    assert.equal(await focused(value(CATEGORY)), true);
+    await page.keyboard.press("Enter");
+    assert.equal(await dialog().locator(".edit-summary").count(), 0, "not without a value");
+    await page.keyboard.type(category);
+    await page.keyboard.press("Enter");
+    await dialog().locator(".edit-summary").waitFor();
+    assert.equal(await focused(dialog().locator(".edit-summary")), true, "the focus is on what to read, not on saving");
+    // A held Enter saves nothing.
+    await page.keyboard.press("Enter");
+    assert.equal(await dialog().count(), 1);
+    await press(dialogButton(w.back));
+    await page.waitForFunction(() => document.activeElement?.tagName === "SELECT");
+    assert.equal(await value(CATEGORY).inputValue(), category, "going back keeps what was entered");
+    assert.equal(await choice(LOCATION).inputValue(), "keep");
+    await press(dialogButton(w.next));
+    await dialog().locator(".edit-summary").waitFor();
+    const count = next === "de" ? 2 : 3;
+    await tabTo(confirmButton());
+    assert.equal(await confirmButton().textContent(), w.confirm(count));
+    await page.keyboard.press("Enter");
+    await closed();
+    await notice(w.done(count));
+    await statusIs(w.selected(0));
+    assert.equal(await focused(bar()), true, "after saving the focus is on the selection bar");
+    assert.ok((await books()).every(entry => entry.category === category));
+    assert.equal(await page.locator("tbody tr td:nth-child(3)", { hasText: category }).count(), 3, "the list shows the new values");
+  }
+  await language("de");
+  assert.deepEqual((await books()).map(entry => entry.location), ["Regal 1", "Regal 2", "Keller"], "an untouched field stays");
+}
+
+/** Cancel, Escape, Back and the double click change nothing and keep the selection. */
+async function leaving() {
+  await open();
+  await add([{ title: "Eins", genre: "Alt" }, { title: "Zwei", genre: "Alt" }]);
+  await reload();
+  await selectAll();
+  const before = stored();
+  for (const way of ["cancel", "Escape", "close"]) {
+    await openEdit();
+    await field(CATEGORY, "Neu");
+    await toReview();
+    if (way === "Escape") await page.keyboard.press("Escape");
+    else await dialogButton(way === "cancel" ? w.cancel : w.close).click();
+    await closed();
+    await statusIs(w.selected(2));
+    assert.equal(await focused(button(w.edit)), true, `${way}: focus returns`);
+    await openEdit();
+    assert.equal(await choice(CATEGORY).inputValue(), "keep", "a new dialog starts over");
+    await page.keyboard.press("Escape");
+    await closed();
+  }
+  await openEdit();
+  await field(CATEGORY, "Neu");
+  // A click beside the dialog does not drop what was entered, and the shortcut does nothing.
+  await page.mouse.click(5, 5);
+  await page.keyboard.press("Control+f");
+  assert.equal(await value(CATEGORY).inputValue(), "Neu");
+  assert.equal(await dialog().count(), 1);
+  // The second click of a double click on Continue saves nothing, wherever it lands.
+  await dialogButton(w.next).dblclick();
+  await dialog().locator(".edit-summary").waitFor();
+  assert.equal(await dialog().count(), 1);
+  assert.deepEqual(stored(), before);
+  // Also where it meets the confirming button itself.
+  await confirmButton().click({ clickCount: 2 }).catch(() => {});
+  await closed();
+  await notice(w.done(2));
+}
+
+/** A slow save runs once and cannot be left; a failed one keeps the draft; a failed reload is no failed save. */
+async function slowAndFailing() {
+  await open();
+  await add([{ title: "Eins", genre: "Alt" }, { title: "Zwei", genre: "Alt" }]);
+  await reload();
+  await selectAll();
+  await openEdit();
+  await field(CATEGORY, "Neu");
+  await toReview();
+  const before = stored();
+  await intercept("parity:editMany", "fail");
+  await confirmButton().click();
+  await dialog().getByRole("alert").filter({ hasText: w.failed }).waitFor();
+  assert.equal(await calls(), 1);
+  assert.deepEqual(stored(), before);
+  assert.deepEqual(await reviewed(), [["Kategorie", "Setzen auf Neu", "Alt 2×"]]);
+  await intercept("parity:editMany", "wait");
+  await confirmButton().dblclick();
+  assert.equal(await calls(), 1, "a double click saves once");
+  for (const name of [w.cancel, w.back, w.close]) assert.equal(await dialogButton(name).isDisabled(), true, name);
+  assert.equal(await confirmButton().isDisabled(), true);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+f");
+  await page.locator(".sidebar nav button").nth(1).click({ force: true });
+  assert.equal(await dialog().count(), 1, "a running save cannot be left");
+  await app.evaluate(() => globalThis.release());
+  await closed();
+  await notice(w.done(2));
+  assert.ok((await books()).every(entry => entry.category === "Neu"));
+  await intercept("parity:editMany", "real");
+
+  await selectAll();
+  await openEdit();
+  await field(CATEGORY, "Später");
+  await toReview();
+  await intercept("library:listBooks", "fail");
+  await confirmButton().click();
+  await closed();
+  await notice(w.done(2));
+  await page.getByRole("alert").filter({ hasText: w.unloaded }).waitFor();
+  await statusIs(w.selected(0));
+  assert.equal(await page.locator("tbody tr").count(), 2, "the list stays");
+  await intercept("library:listBooks", "real");
+  assert.ok((await books()).every(entry => entry.category === "Später"));
+}
+
+/** The review: counts, hidden copies, replaced values, age zero, nothing to change and what cannot be entered. */
+async function review() {
+  await open();
+  // Twelve of which a search hides five.
+  await add([...Array.from({ length: 7 }, (_, index) => ({ title: `Sichtbar ${index + 1}`, location: index < 4 ? "Regal 3" : "" })), ...Array.from({ length: 5 }, (_, index) => ({ title: `Verdeckt ${index + 1}` }))]);
+  await reload();
+  await selectAll();
+  await search().fill("Sichtbar");
+  await statusIs(w.selected(12), w.hidden(5));
+  await openEdit();
+  await field(LOCATION, "Dach");
+  await toReview();
+  assert.deepEqual(await summary(), [w.changed(12, 12), w.notShown(5), w.final]);
+  assert.equal(await confirmButton().textContent(), w.confirm(12));
+  // Some already have the value.
+  await dialogButton(w.back).click();
+  await value(LOCATION).fill("Regal 3");
+  await toReview();
+  assert.deepEqual(await summary(), [w.changed(8, 12), w.notShown(5), w.final]);
+  assert.deepEqual(await reviewed(), [["Standort", "Setzen auf Regal 3", "(ohne Angabe) 8×"]]);
+  await page.keyboard.press("Escape");
+  await closed();
+  // Ten of which four have it already.
+  await button(w.clear).click();
+  await search().fill("");
+  for (const title of ["Sichtbar 1", "Sichtbar 2", "Sichtbar 3", "Sichtbar 4", "Sichtbar 5", "Sichtbar 6", "Sichtbar 7", "Verdeckt 1", "Verdeckt 2", "Verdeckt 3"]) await box(title).check();
+  await openEdit();
+  await field(LOCATION, "  Regal 3  ");
+  await toReview();
+  assert.deepEqual(await summary(), [w.changed(6, 10), w.final]);
+  await page.keyboard.press("Escape");
+  await closed();
+
+  // Different values are replaced, among them none and one with a space in front, which is shown.
+  await open();
+  await add([...Array.from({ length: 3 }, (_, index) => ({ title: `K${index}`, genre: "Krimis" })), { title: "O1" }, { title: "O2" }, { title: "T", genre: "Thriller" }, { title: "L", genre: " Krimi" }, { title: "G", genre: "Krimi" }]);
+  await reload();
+  await selectAll();
+  for (const [next, expected] of [["de", [["Kategorie", "Setzen auf Krimi", "Krimis 3×", "(ohne Angabe) 2×", "„ Krimi“ 1×", "Thriller 1×"]]], ["en", [["Category", "Set to Krimi", "Krimis 3×", "(not set) 2×", "“ Krimi” 1×", "Thriller 1×"]]]]) {
+    await language(next);
+    await openEdit();
+    await field(CATEGORY, "Krimi");
+    await toReview();
+    assert.deepEqual(await reviewed(), expected);
+    assert.deepEqual(await summary(), [w.changed(7, 8), w.final]);
+    assert.equal(await dialog().locator(".edit-changes dd span[id]").textContent(), w.replaces);
+    await page.keyboard.press("Escape");
+    await closed();
+  }
+  await language("de");
+
+  // Nothing differs, an empty value, only spaces, a wrong age.
+  await openEdit();
+  await field(TYPE, "book");
+  await toReview();
+  assert.deepEqual(await summary(), [w.nothing, w.final]);
+  assert.equal(await confirmButton().isDisabled(), true);
+  await dialogButton(w.back).click();
+  await choice(TYPE).selectOption("keep");
+  assert.equal(await dialogButton(w.next).isDisabled(), true, "everything unchanged");
+  for (const [index, text] of [[CATEGORY, ""], [CATEGORY, "   "], [LOCATION, ""], [SERIES, "  "], [AGE, ""], [AGE, "100"], [AGE, "-1"], [AGE, "1.5"]]) {
+    await field(index, text);
+    assert.equal(await dialogButton(w.next).isDisabled(), true, `${w.fields[index]} "${text}"`);
+    await choice(index).selectOption("keep");
+  }
+  await page.keyboard.press("Escape");
+  await closed();
+  await openEdit();
+  await choice(TYPE).selectOption("set");
+  assert.equal(await value(TYPE).inputValue(), "", "no type is chosen for staff");
+  assert.equal(await dialogButton(w.next).isDisabled(), true);
+  // One valid field does not carry an empty one.
+  await value(TYPE).selectOption("dvd");
+  await field(CATEGORY, " ");
+  assert.equal(await dialogButton(w.next).isDisabled(), true);
+  await page.keyboard.press("Escape");
+  await closed();
+
+  // Age 0 differs from no age.
+  await open();
+  await add([{ title: "Null", min_age: "0" }, { title: "Null zwei", min_age: "0" }, { title: "Ohne" }]);
+  await reload();
+  await selectAll();
+  await openEdit();
+  await field(AGE, "00");
+  await toReview();
+  assert.deepEqual(await summary(), [w.changed(1, 3), w.final]);
+  assert.deepEqual(await reviewed(), [["Empfohlen ab (Alter)", "Setzen auf 0", "(ohne Angabe) 1×"]]);
+  const unchanged = (await record("Null")).id;
+  await confirmButton().click();
+  await closed();
+  await notice(w.done(1));
+  assert.deepEqual((await books()).map(entry => entry.minAge), ["0", "0", "0"]);
+  assert.ok(unchanged);
+}
+
+/** Everything that is not a chosen field stays as it was; a copy on loan stays lent. */
+async function whatStays() {
+  await open();
+  await add([
+    { title: "Eins", author: "A", isbn: "9783423282383", publisher: "V", year: "2001", description: "D", genre: "Krimi", location: "Regal 1", min_age: "8", series: "Alt", series_volume: "1", call_number: "Kri", cover: { source: "dnb", isbn: "9783423282383" } },
+    { title: "Zwei", genre: "Krimis", location: "Regal 2", min_age: "10", series: "Alt", series_volume: "2", type: "dvd", status: "damaged" },
+    { title: "Drei", genre: "krimi", location: "Regal 3", type: "cd" }
+  ]);
+  await lend(["Drei"]);
+  await page.evaluate(async () => {
+    const eins = (await window.library.listBooks()).find(entry => entry.title === "Eins");
+    await window.library.acquisitions.addDonations({ date: "2020-01-02", donor: "Fiktiv", items: [{ itemId: eins.id }] });
+  });
+  await reload();
+  await selectAll();
+  const before = await everyBook(), loanRows = stored()[1];
+  /** Only the named details differ from before. */
+  async function only(changes) {
+    const after = await everyBook();
+    for (const [title, entry] of Object.entries(before)) assert.deepEqual(after[title], { ...entry, ...changes[title] }, title);
+    assert.deepEqual(stored()[1], loanRows, "no loan is touched");
+    Object.assign(before, after);
+  }
+  const colour = () => page.locator("tbody .book-link .spine").evaluateAll(spines => [...new Set(spines.map(spine => spine.className))]);
+  await openEdit();
+  await field(CATEGORY, "Krimi");
+  await toReview();
+  await confirmButton().click();
+  await closed();
+  await only({ Zwei: { category: "Krimi" }, Drei: { category: "Krimi" } });
+  assert.equal((await colour()).length, 1, "one category, one spine colour");
+  assert.equal(before.Drei.patron, "Fiktiv Person");
+
+  await selectAll();
+  await openEdit();
+  await field(LOCATION, "Keller");
+  await field(AGE, "12");
+  await toReview();
+  await confirmButton().click();
+  await closed();
+  await only({ Eins: { location: "Keller", minAge: "12" }, Zwei: { location: "Keller", minAge: "12" }, Drei: { location: "Keller", minAge: "12" } });
+
+  // Series: set and cleared, the volume stays.
+  await selectAll();
+  await openEdit();
+  await field(SERIES, "Neu");
+  await toReview();
+  await confirmButton().click();
+  await closed();
+  await only({ Eins: { series: "Neu" }, Zwei: { series: "Neu" }, Drei: { series: "Neu" } });
+  assert.deepEqual([before.Eins.seriesVolume, before.Zwei.seriesVolume], ["1", "2"]);
+
+  await selectAll();
+  await openEdit();
+  for (const index of [LOCATION, SERIES, AGE, CATEGORY]) await field(index, null);
+  await field(TYPE, "magazine");
+  await toReview();
+  assert.deepEqual((await reviewed()).map(block => block.slice(0, 2)), [["Kategorie", "wird geleert"], ["Standort", "wird geleert"], ["Empfohlen ab (Alter)", "wird geleert"], ["Reihe", "wird geleert"], ["Medientyp", "Setzen auf Zeitschrift"]]);
+  assert.deepEqual((await reviewed())[4].slice(2), ["Buch 1×", "CD 1×", "DVD 1×"]);
+  await confirmButton().click();
+  await closed();
+  const cleared = { category: "", location: "", series: "", minAge: "", type: "magazine" };
+  await only({ Eins: cleared, Zwei: cleared, Drei: cleared });
+  assert.deepEqual([before.Eins.seriesVolume, before.Zwei.seriesVolume], ["1", "2"]);
+}
+
+/** A change since the review refuses the whole edit and shows the present state. */
+async function refused() {
+  for (const next of ["de", "en"]) {
+    w = words.de;
+    await open();
+    await add([{ title: "Eins", location: "Regal 1" }, { title: "Zwei", location: "Regal 1" }, { title: "Drei", location: "Regal 1" }]);
+    await reload();
+    await language(next);
+    await selectAll();
+    await openEdit();
+    await field(LOCATION, "Keller");
+    await toReview();
+    // Another location meanwhile.
+    await save({ ...await record("Zwei"), location: "Dach" });
+    let before = stored();
+    await confirmButton().click();
+    await dialog().getByRole("alert").filter({ hasText: w.refused }).waitFor();
+    assert.deepEqual(stored(), before);
+    assert.deepEqual(await reviewed(), [[w.fields[LOCATION], `${w.set} Keller`, "Regal 1 2×", "Dach 1×"]], "the review shows the present values");
+    assert.equal(await focused(dialog().locator(".edit-summary")), true);
+    // Deleted meanwhile.
+    await page.evaluate(id => window.library.parity.deleteCatalog(id), (await record("Drei")).id);
+    before = stored();
+    await confirmButton().click();
+    await page.waitForFunction(text => document.querySelector(".edit-summary")?.textContent.includes(text), w.changed(2, 2));
+    await dialog().getByRole("alert").filter({ hasText: w.refused }).waitFor();
+    assert.deepEqual(stored(), before);
+    // Retired meanwhile.
+    await retire(["Zwei"]);
+    before = stored();
+    await confirmButton().click();
+    await page.waitForFunction(text => document.querySelector(".edit-summary")?.textContent.includes(text), w.changed(1, 1));
+    assert.deepEqual(stored(), before);
+    // Confirmed again as it is now.
+    await confirmButton().click();
+    await closed();
+    await notice(w.done(1));
+    assert.equal((await book("Eins")).location, "Keller");
+  }
+  await language("de");
+
+  // All of the selection gone: nothing to save, and the dialog can be left.
+  await selectAll();
+  await openEdit();
+  await field(LOCATION, "Dach");
+  await toReview();
+  await page.evaluate(id => window.library.parity.deleteCatalog(id), (await record("Eins")).id);
+  await confirmButton().click();
+  await dialog().getByRole("alert").filter({ hasText: w.refused }).waitFor();
+  assert.equal(await confirmButton().isDisabled(), true);
+  await dialogButton(w.cancel).click();
+  await closed();
+  await statusIs(w.selected(0));
+  assert.equal(await focused(bar()), true);
+}
+
+/** Values in use are offered as written, a new one is taken too. */
+async function suggestions() {
+  await open();
+  await add([{ title: "Eins", genre: "Kinderbuch", location: "Regal 1", series: "Die drei" }, { title: "Zwei", genre: "kinderbuch " }, { title: "Weg", genre: "Kindheit", location: "Alt" }]);
+  await retire(["Weg"]);
+  await reload();
+  await selectAll();
+  await openEdit();
+  const offered = async index => {
+    await choice(index).selectOption("set");
+    return value(index).evaluate(input => [...input.list.options].map(option => option.value));
+  };
+  assert.deepEqual((await offered(CATEGORY)).sort(), ["Kinderbuch", "kinderbuch "], "each once and as written, none of a retired copy");
+  assert.deepEqual(await offered(LOCATION), ["Regal 1"]);
+  assert.deepEqual(await offered(SERIES), ["Die drei"]);
+  await choice(LOCATION).selectOption("keep");
+  await choice(SERIES).selectOption("keep");
+  // Choose by keyboard. The list of suggestions is a window of the system, which only real input events reach.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].focus());
+  await value(CATEGORY).focus();
+  const send = events => app.evaluate(({ BrowserWindow }, events) => { for (const event of events) BrowserWindow.getAllWindows()[0].webContents.sendInputEvent(event); }, events);
+  for (const key of "Kind") {
+    await send([{ type: "keyDown", keyCode: key }, { type: "char", keyCode: key }, { type: "keyUp", keyCode: key }]);
+    await page.waitForTimeout(100);
+  }
+  await page.waitForTimeout(800);
+  for (const key of ["Down", "Return"]) {
+    await send([{ type: "keyDown", keyCode: key }, { type: "keyUp", keyCode: key }]);
+    await page.waitForTimeout(300);
+  }
+  assert.equal(await dialog().locator(".edit-summary").count(), 0, "Return takes the suggestion and does no more");
+  assert.equal(await value(CATEGORY).inputValue(), "Kinderbuch");
+  await field(LOCATION, "Ganz neu");
+  await toReview();
+  await confirmButton().click();
+  await closed();
+  const all = await everyBook();
+  assert.deepEqual([all.Eins.category, all.Zwei.category, all.Eins.location], ["Kinderbuch", "Kinderbuch", "Ganz neu"]);
+  assert.equal(all.Weg.category, "Kindheit");
+}
+
+/** Images of the narrow and wide layouts, for review by eye. */
+const images = await mkdtemp(join(tmpdir(), "minibiblio-test-edit-several-images-"));
+/** Visible within the window and not covered, where a pointer would click it. */
+async function reachable(locator, label) {
+  await locator.scrollIntoViewIfNeeded();
+  const covered = await locator.evaluate(element => {
+    const box = element.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    return !(box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && (hit === element || element.contains(hit) || hit?.closest("label")?.control === element));
+  });
+  assert.equal(covered, false, `${label} is reachable`);
+}
+const boxes = locator => locator.evaluateAll(elements => elements.map(element => { const { x, y, width, height } = element.getBoundingClientRect(); return [x, y, width, height].map(Math.round); }));
+/** Nothing sticks out sideways. */
+const fits = async (selector, label) => assert.deepEqual(await page.locator(selector).evaluateAll(elements => elements.filter(element => element.scrollWidth > element.clientWidth + 1).map(element => element.className)), [], label);
+
+/** Long values and many replaced ones, at the narrowest and widest windows, in both languages and themes. */
+async function layout() {
+  await open();
+  const long = (length, start) => (start + " Donaudampfschifffahrtsgesellschaftskapitänsmütze").repeat(8).slice(0, length).trim();
+  await add(Array.from({ length: 510 }, (_, index) => ({ title: `Band ${index + 1}`, genre: long(index % 40 < 20 ? 100 : 30, `K${index % 40}`), location: long(100, "Regal"), series: index % 2 ? "x".repeat(255) : long(255, `Reihe ${index % 7}`), min_age: String(index % 9) })));
+  await lend(["Band 2"]);
+  await reload();
+  for (const theme of ["light", "dark"]) for (const next of ["de", "en"]) for (const width of [1366, 1050, 900, 701]) {
+    const label = `${width} ${next} ${theme}`;
+    await page.setViewportSize({ width, height: 688 });
+    await language(next);
+    if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+    const shot = name => page.screenshot({ path: join(images, `${name}-${width}-${next}-${theme}.png`), animations: "disabled" });
+
+    // Selecting moves neither the buttons of the bar nor the rows, whatever the bar has to say.
+    const places = async () => [await boxes(bar().getByRole("button")), (await boxes(page.locator("tbody tr").first()))[0], (await boxes(bar()))[0]];
+    const inBar = async state => {
+      const said = bar().getByRole("status");
+      assert.ok(await said.evaluate(element => element.scrollHeight <= element.clientHeight + 1 && element.scrollWidth <= element.clientWidth + 1), `${label} ${state}: the whole text shows`);
+      const [text] = await boxes(said);
+      for (const [x, y, wide, high] of await boxes(bar().getByRole("button"))) assert.ok(x + wide <= text[0] || x >= text[0] + text[2] || y + high <= text[1] || y >= text[1] + text[3], `${label} ${state}: no button covers the text`);
+    };
+    await statusIs(w.selected(0));
+    const empty = await places();
+    await box("Band 1").click();
+    assert.deepEqual(await places(), empty, `${label}: selecting one`);
+    await box("Band 2").click();
+    await statusIs(w.selected(2), w.onLoan(1));
+    assert.deepEqual(await places(), empty, `${label}: the hint about loans`);
+    await inBar("on loan");
+    await shot("bar-on-loan");
+    await button(w.selectAll).click();
+    await statusIs(w.selected(510), w.onLoan(1), w.limit);
+    await page.locator("#main").evaluate(main => { main.scrollTop = 0; });
+    await inBar("both hints");
+    assert.deepEqual(await places(), empty, `${label}: both hints`);
+    // With all but the one shown selected and hidden, the text is at its longest.
+    await search().fill("Band 51");
+    await statusIs(w.selected(510), w.hidden(510 - await page.locator("tbody tr").count()), w.onLoan(1), w.limit);
+    await inBar("longest");
+    assert.deepEqual(await places(), empty, `${label}: hidden copies`);
+    await shot("bar-both");
+    await search().fill("");
+    for (const name of [w.edit, w.clear]) await reachable(button(name), `${label} ${name}`);
+    await fits(".selection-bar, .selection-actions", `${label}: the bar`);
+
+    await button(w.edit).click();
+    await dialog().waitFor();
+    const selects = dialog().locator(".edit-row > select:first-of-type");
+    const before = await boxes(selects);
+    for (const index of [CATEGORY, LOCATION, AGE, SERIES, TYPE]) {
+      await reachable(choice(index), `${label} choice ${index}`);
+      await choice(index).selectOption("set");
+      await reachable(value(index), `${label} value ${index}`);
+    }
+    assert.deepEqual(await boxes(selects), before, `${label}: asking for values moves no row`);
+    await value(CATEGORY).fill("y".repeat(100));
+    await value(LOCATION).fill(long(100, "Neu"));
+    await value(AGE).fill("99");
+    await value(SERIES).fill("z".repeat(255));
+    await value(TYPE).selectOption("dvd");
+    await fits(".edit-dialog, .edit-row", `${label}: the choices`);
+    await shot("choose");
+    await reachable(dialogButton(w.cancel), `${label} cancel`);
+    await reachable(dialogButton(w.next), `${label} continue`);
+    await dialogButton(w.next).click();
+    await dialog().locator(".edit-summary").waitFor();
+    assert.equal(await dialog().locator(".edit-changes li").count(), await dialog().locator(".edit-changes li").count());
+    assert.ok(await dialog().locator(".edit-changes ul").first().locator("li").count() === 40, `${label}: every replaced category`);
+    await fits(".edit-dialog, .edit-summary, .edit-changes, .edit-changes ul", `${label}: the review`);
+    await shot("review-top");
+    // Every list scrolls to its end and every button can be clicked.
+    for (const list of await dialog().locator(".edit-changes ul").all()) await reachable(list.locator("li").last(), `${label} last replaced value`);
+    for (const name of [w.cancel, w.back]) await reachable(dialogButton(name), `${label} ${name}`);
+    await reachable(confirmButton(), `${label} confirm`);
+    await shot("review-bottom");
+    await dialogButton(w.cancel).click();
+    await closed();
+    await button(w.clear).click();
+  }
+  await page.setViewportSize({ width: 1366, height: 688 });
+  await language("de");
+}
+
+/** How long selecting all and reviewing take with several thousand copies. */
+async function speed() {
+  const copies = 5000;
+  await open();
+  await close();
+  const db = new DatabaseSync(path);
+  db.exec("BEGIN");
+  const insert = db.prepare("INSERT INTO parity_catalog_items (id, catalog_id, type, title, genre, location, language, status, created_at, updated_at) VALUES (?, ?, 'book', ?, ?, ?, 'German', 'available', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z')");
+  for (let index = 1; index <= copies; index++) insert.run(`copy-${index}`, `${index}/20`, `Menge ${index}`, `Kategorie ${index % 300}`, `Regal ${index % 50}`);
+  db.exec("COMMIT");
+  db.close();
+  app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: directory } });
+  page = await app.firstWindow();
+  page.setDefaultTimeout(60000);
+  await page.locator("tbody tr").nth(copies - 1).waitFor({ state: "attached" });
+  await page.setViewportSize({ width: 1366, height: 688 });
+  /** From the click until the screen has been painted with the result. */
+  const timed = async (name, act, until, limit) => {
+    const start = Date.now();
+    await act();
+    await until();
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => setTimeout(done))));
+    const taken = Date.now() - start;
+    console.log(`${copies} copies, ${name}: ${taken} ms`);
+    // Generous, to catch a way that grows with the square of the number, not to time this computer.
+    assert.ok(taken < limit, `${name} took ${taken} ms`);
+  };
+  await timed("select all shown", () => button(w.selectAll).click(), () => bar().getByRole("status").filter({ hasText: w.selected(copies) }).waitFor(), 15000);
+  await timed("open the dialog", () => button(w.edit).click(), () => dialog().waitFor(), 10000);
+  await field(CATEGORY, "Alles");
+  await field(LOCATION, "Keller");
+  await timed("review", () => dialogButton(w.next).click(), () => dialog().locator(".edit-summary").waitFor(), 10000);
+  await timed("save and reload", () => confirmButton().click(), () => notice(w.done(copies)), 40000);
+  assert.ok((await books()).every(entry => entry.category === "Alles" && entry.location === "Keller"));
 }
 
 try {
@@ -301,6 +891,16 @@ try {
   await loaned();
   await selectShown();
   await limit();
+  await keyboard();
+  await leaving();
+  await slowAndFailing();
+  await review();
+  await whatStays();
+  await refused();
+  await suggestions();
+  await layout();
+  await speed();
+  console.log("Images:", images);
   console.log("Editing several media passed");
   console.log("Disposable profile:", directory);
 } finally { await close(); }

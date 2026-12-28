@@ -68,6 +68,7 @@ German and English labels:
 | Step buttons | Weiter, Zurück, {count} Medien ändern (one: 1 Medium ändern) | Continue, Back, Change {count} media |
 | Review count | {changed} von {selected} ausgewählten Medien werden geändert (changed one: wird geändert) | {changed} of {selected} selected media will change |
 | Review, hidden | {count} davon werden gerade nicht angezeigt (one: 1 davon wird gerade nicht angezeigt) | {count} of them are not displayed (one: 1 of them is not displayed) |
+| Review, above the replaced values | Bisher | Replaces |
 | Review, no value | (ohne Angabe) | (not set) |
 | Review, cleared | wird geleert | will be cleared |
 | Review, warning | Dies lässt sich nicht rückgängig machen. | This cannot be undone. |
@@ -80,7 +81,7 @@ Existing message keys are reused where the wording matches.
 
 ### The review is computed in the renderer
 
-A copy changes if at least one chosen field differs after normalization, compared exactly, so "krimi" to "Krimi" counts. The count and the replaced values come from the selected books; hidden ones are those not in `filtered`. Replaced values are listed per distinct stored value, in a scrolling list like `.retire-list`; the new value itself is not listed as replaced. Alternative: a preview call to the library. Rejected: the renderer has the data, and the write checks what was reviewed.
+A copy changes if at least one chosen field differs after normalization, compared exactly, so "krimi" to "Krimi" counts. The count and the replaced values come from the selected books; hidden ones are those not in `filtered`. Replaced values are listed per distinct stored value, in a scrolling list like `.retire-list`; the new value itself is not listed as replaced. A value with spaces around it is shown in quotation marks, so that the difference to the new one can be seen. Alternative: a preview call to the library. Rejected: the renderer has the data, and the write checks what was reviewed.
 
 ### One transaction that checks what was reviewed
 
