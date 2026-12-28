@@ -71,7 +71,7 @@ try {
   assert.deepEqual([await value("Titel"), await value("Autor/in"), await value("Verlag"), await value("Jahr"), await value("Sprache")],
     ["Harry Potter und der Stein der Weisen", "J. K. Rowling", "Carlsen", "1998", "German"]);
   assert.deepEqual([await value("Kategorie"), await value("Standort"), await value("Beschreibung"), await offers.count()], ["", "", "", 0]);
-  await preview("Cover").waitFor();
+  await coverInView();
   assert.match(await preview("Cover").getAttribute("src"), /^data:image\/jpeg;base64,/);
   assert.deepEqual([await focused(), await offering()], ["Angaben suchen", []]);
   await save();
@@ -83,13 +83,13 @@ try {
   await field("Autor/in").fill("Rowling");
   await field("Verlag").fill("");
   await page.getByLabel("Bilddatei als Cover").setInputFiles({ name: "fiktion.jpg", mimeType: "image/jpeg", buffer: await readFile(join(fixtures, "dnb-cover.jpg")) });
-  await preview("Cover").waitFor();
+  await coverInView();
   await save();
   const own = (await record("Harry Potter und der Stein der Weisen")).cover;
   assert.equal(own.source, "file");
   await button("Bearbeiten");
   await lookUp();
-  await preview("Gefundenes Cover").waitFor();
+  await coverInView("Gefundenes Cover");
   assert.deepEqual([await value("Autor/in"), await value("Verlag")], ["Rowling", "Carlsen"]);
   assert.deepEqual(await offers.allTextContents(), ["Gefunden: J. K. Rowling"]);
   await messages.getByText(offersBoth).waitFor();
@@ -111,7 +111,7 @@ try {
   // Removal takes effect on saving only.
   await button("Bearbeiten");
   await lookUp();
-  await preview("Gefundenes Cover").waitFor();
+  await coverInView("Gefundenes Cover");
   await button("Cover entfernen");
   assert.equal(await preview("Cover").count(), 0);
   assert.equal(await focused(), "Cover übernehmen");
@@ -130,7 +130,7 @@ try {
   await page.locator(".parity-form select").first().selectOption("other");
   const choose = buffer => page.getByLabel("Bilddatei als Cover").setInputFiles({ name: "datei.jpg", mimeType: "image/jpeg", buffer });
   await choose(await readFile(join(fixtures, "cover.jpg")));
-  await preview("Cover").waitFor();
+  await coverInView();
   const before = await preview("Cover").getAttribute("src");
   // On a small laptop, with the file field at the lower edge of the window, the message is still in view.
   const windowSize = page.viewportSize();
@@ -153,6 +153,9 @@ try {
   await add();
   await field("ISBN").fill("9783423282383");
   await lookUp();
+  // A picture loads once it is in view; the form is longer than the window.
+  await finished();
+  await page.locator(".cover-previews .cover").first().scrollIntoViewIfNeeded();
   await page.locator(".cover-previews .cover.shown").waitFor();
   assert.equal(await preview("Cover").getAttribute("src"), "minibiblio://app/cover/dnb/9783423282383");
   await page.getByText("Es wird nicht gespeichert", { exact: false }).waitFor();
@@ -161,6 +164,8 @@ try {
   await preview("Cover").dispatchEvent("error");
   await preview("Cover").waitFor({ state: "detached" });
   await lookUp();
+  await finished();
+  await page.locator(".cover-previews > div").first().locator(".cover").scrollIntoViewIfNeeded();
   await page.locator(".cover-previews > div").first().locator(".cover.shown").waitFor();
   await save();
   assert.equal((await record("Die Erfindung des Countdowns")).cover.source, "dnb");
@@ -195,7 +200,8 @@ try {
   const choosePicture = async (width, height) => {
     const before = await preview("Cover").count() ? await preview("Cover").getAttribute("src") : null;
     await choose(await jpeg(width, height));
-    await page.waitForFunction(previous => { const image = document.querySelector(".cover-previews img"); return image && image.getAttribute("src") !== previous; }, before);
+    // Scrolled to on every look: the picture loads once in view, and its frame is replaced by each new one.
+    await page.waitForFunction(previous => { document.querySelector(".cover-previews .cover")?.scrollIntoView({ block: "nearest" }); const image = document.querySelector(".cover-previews img"); return image && image.getAttribute("src") !== previous; }, before);
   };
   const shownPicture = async place => {
     // Pictures load when they come into view.
@@ -319,7 +325,7 @@ try {
   const source = () => preview("Cover").getAttribute("src");
   await add();
   await pick("klein.jpg", small);
-  await preview("Cover").waitFor();
+  await coverInView();
   const newest = await source();
   await pick("held-gross.jpg", large);
   assert.equal(await saveable(), false, "no saving while a file is read");
@@ -356,7 +362,7 @@ try {
   // A cover chosen and removed again leaves nothing to ask about.
   await add();
   await pick("klein.jpg", small);
-  await preview("Cover").waitFor();
+  await coverInView();
   await button("Cover entfernen");
   await page.keyboard.press("Control+f");
   await page.locator(".search input").waitFor();

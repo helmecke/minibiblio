@@ -26,7 +26,7 @@
 
 - [x] 4.1 Describe the details, search, filters, sorting and the treatment of media without an age in `DESKTOP.md` and `PARITY_REVIEW.md`, and the new test commands; verify that the documented commands run as written
 - [x] 4.2 Add filled details and an open filter row to `tests/screenshots-ui.mjs`; verify media list, item page and catalog form by eye in both themes and languages
-- [ ] 4.3 Run `npm run build`, `npm test` and all affected interface tests, including `tests/acquisitions-ui.mjs` and `tests/loans-ui.mjs`; verify that they pass
+- [x] 4.3 Run `npm run build`, `npm test` and all affected interface tests, including `tests/acquisitions-ui.mjs` and `tests/loans-ui.mjs`; verify that they pass
 
 ## Workflow follow-up
 

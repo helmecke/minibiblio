@@ -97,10 +97,10 @@ async function shelvingDetails() {
     const item = (await parity.listCatalog()).find(entry => entry.title === "Fictional Plain");
     const { cover, ...stored } = item;
     await parity.saveCatalog({ ...stored, call_number: "Only call number" });
-    await parity.saveCatalog({ ...stored, id: undefined, catalog_id: undefined, title: "Fictional Toddler", min_age: "0" });
+    await parity.saveCatalog({ ...stored, id: undefined, catalog_id: undefined, title: "Fictional Toddler", min_age: "0", series_volume: "3a" });
   });
   assert.deepEqual(await labelled("Fictional Plain"), [["Call number", "Only call number"]]);
-  assert.deepEqual(await labelled("Fictional Toddler"), [["Recommended from (age)", "0"]]);
+  assert.deepEqual(await labelled("Fictional Toddler"), [["Recommended from (age)", "0"], ["Volume", "3a"]]);
 
   await app.close();
   app = await launch();
