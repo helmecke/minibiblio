@@ -19,7 +19,7 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 
 ## 4. Documentation and acceptance
 
-- [ ] 4.1 Describe export, round trip and its limits in `DESKTOP.md` and note the export in `PARITY_REVIEW.md`; check each statement against the running application (`npm run desktop:isolated`).
+- [x] 4.1 Describe export, round trip and its limits in `DESKTOP.md` and note the export in `PARITY_REVIEW.md`; check each statement against the running application (`npm run desktop:isolated`).
 - [ ] 4.2 Acceptance gate, before the pull request is marked ready: open the original German export in German Excel, the format column included. It contains "1/26", "  1/26", a 13-digit ISBN, "007", umlauts, a two-line description, legitimate apostrophes, quotes and semicolons, and titles starting with `=`, `+`, `-`, `@` and full-width forms, also after spaces, tabs and line breaks. Every value is shown as text in its own cell and none is evaluated. Record the Excel version and result in the pull request; if it fails or no Excel is available, report that and leave the task open.
 
 ## Workflow follow-up
