@@ -12,7 +12,7 @@ import type { Book, Patron, LibraryApi } from "./api";
 import { browserApi } from "./browser-api";
 import { translate, type Language, type MessageKey } from "./i18n";
 import { errorMessage, reasonKeys } from "./validation";
-import { defaultLoanPeriods, localDate } from "./domain";
+import { catalogTypes, defaultLoanPeriods, localDate, type CatalogType } from "./domain";
 import { formatAmount } from "./acquisitions";
 import type { ParityApi } from "./api";
 import Acquisitions from "./screens/Acquisitions";
@@ -28,6 +28,7 @@ import DiscardDialog from "./DiscardDialog";
 import { hasUnsaved, useUnsaved } from "./unsaved";
 import { wrapTitle } from "./wrap-title";
 import { searchMedia } from "./media-search";
+import { compareBy, filterMedia, filterValues, noFilters, sortKeys, type ListFilters, type SortKey } from "./catalog-list";
 import { calendarDay, isOnShelf, lastLoanDate, reviewBoundary, reviewPeriods, unusedMedia } from "./collection-review";
 import { spineColor } from "./spine";
 import Cover, { itemCover } from "./Cover";
@@ -44,6 +45,8 @@ type MediaView = "all" | "retired";
 const tools = ["acquisitions", "reports", "csv", "settings", "migration"] as const;
 type Tool = (typeof tools)[number];
 type Screen = "catalog" | "loans" | "patrons" | Tool;
+const sortLabels: Record<SortKey, MessageKey> = { title: "title", author: "author", number: "itemNumberColumn", callNumber: "call_number", year: "publicationYear", series: "sortSeries" };
+const valueFilters = [["category", "category"], ["location", "location"], ["language", "language"]] as const;
 const screenLabels: Record<Screen, MessageKey> = { catalog: "catalog", loans: "loansWorkspace", patrons: "patrons", acquisitions: "acquisitions", reports: "reports", csv: "csvImport", settings: "settings", migration: "migration" };
 const screenIcons: Record<Screen, typeof Library> = { catalog: Library, loans: CalendarClock, patrons: Users, acquisitions: Receipt, reports: ChartColumn, csv: FileSpreadsheet, settings: Settings, migration: DatabaseBackup };
 /** The return the notice is about. A refused Undo leaves only the message naming the medium. */
@@ -85,6 +88,12 @@ function App() {
   /** The "Not borrowed for" filter. The period stays chosen while the application runs. */
   const [onlyUnused, setOnlyUnused] = useState(false);
   const [unusedYears, setUnusedYears] = useState(3);
+  const [filters, setFilters] = useState<ListFilters>(noFilters);
+  /** Empty for the standard order. */
+  const [sort, setSort] = useState<SortKey | "">("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  // The list's summary is announced once a filter changes, not while the search is typed.
+  const [announce, setAnnounce] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">(() => localStorage.getItem("theme") === "dark" ? "dark" : "light");
   const [checkingOut, setCheckingOut] = useState(false);
   /** Chosen anew in every checkout dialog. */
@@ -183,12 +192,31 @@ function App() {
   const today = new Date();
   const boundary = reviewBoundary(unusedYears, today);
   // Retired copies appear only in their own view and never count as available.
-  const filtered = searchMedia((reviewing ? unusedMedia(books, unusedYears, today) : books).filter(item =>
+  const inView = books.filter(item => Boolean(item.retirement) === retiredView);
+  // The search comes after every filter, so that a filtered-out copy cannot outrank a listed one.
+  const { matching, lackingAge } = filterMedia((reviewing ? unusedMedia(books, unusedYears, today) : books).filter(item =>
     Boolean(item.retirement) === retiredView && (!onlyAvailable || (!item.retirement && mediaStatus(item) === "available"))
-  ), query);
+  ), filters);
+  // While "Not borrowed for" is on, the standard order is its own: the longest unused first.
+  const filtered = searchMedia(matching, query, sort ? compareBy(sort, today) : reviewing ? "input" : undefined);
+  const ageHidden = searchMedia(lackingAge, query).length;
+  const narrowed = Object.values(filters).some(Boolean);
+  const filtering = narrowed || onlyAvailable || reviewing;
+  /** A set filter keeps its row open, so that none is ever hidden. */
+  const filterRow = filtersOpen || narrowed;
+  const changeFilters = (change: Partial<ListFilters>) => {
+    // The row stays when its last filter is emptied.
+    setFiltersOpen(true);
+    setAnnounce(true);
+    setFilters(current => ({ ...current, ...change }));
+  };
+  function clearFilters() {
+    setOnlyAvailable(false); setOnlyUnused(false); setFilters(noFilters); setAnnounce(true);
+  }
   const selectable = mediaView === "all" && Boolean(window.library);
   const chosen = books.filter(item => selection.has(item.id) && canRetire(item));
   const hidden = chosen.filter(item => !filtered.includes(item)).length;
+  const summary = <>{filtered.length} {t(filtered.length === 1 ? "itemCountOne" : "itemCountMany")} {t("shown")}{browserMode && <> · {t("sampleCatalog")}</>}{reviewing && <> · {translate(language, "unusedSince", { date: boundary })}</>}{ageHidden > 0 && <> · {translate(language, "ageHidden", { count: String(ageHidden) })}</>}</>;
   function toggle(id: string) {
     setSelection(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
   }
@@ -204,6 +232,10 @@ function App() {
       setMediaView("all");
       setOnlyAvailable(false);
       setOnlyUnused(false);
+      setFilters(noFilters);
+      setSort("");
+      setFiltersOpen(false);
+      setAnnounce(false);
     }
     // Loans may have become overdue since the last load.
     if (next === "catalog" || next === "loans" || next === "patrons") {
@@ -404,6 +436,8 @@ function App() {
               <div><span>ISBN</span><strong>{book.isbn}</strong></div>
               {parityApi && <><div><span>{t("language")}</span><strong>{book.language}</strong></div>
                 <div><span>{t("location")}</span><strong>{book.location}</strong></div></>}
+              {/* Unlike the rows above, these show only where filled. */}
+              {shelvingFacts(book).map(([label, value]) => <div key={label}><span>{t(label)}</span><strong>{value}</strong></div>)}
               {parityApi && <div><span>{t("origin")}</span><strong>{originText(book, language)}</strong></div>}
             </div>
           </div>
@@ -430,7 +464,15 @@ function App() {
             <div className="catalog-top">
               <div>
                 <h2>{t(retiredView ? "retiredMedia" : "catalogOverview")}</h2>
-                <p>{filtered.length} {t(filtered.length === 1 ? "itemCountOne" : "itemCountMany")} {t("shown")}{browserMode && <> · {t("sampleCatalog")}</>}{reviewing && <> · {translate(language, "unusedSince", { date: boundary })}</>}</p>
+                {/* What set filters add stands in this line, so that no control of the header moves. */}
+                <div className="list-summary">
+                  <p>{summary}</p>
+                  {reviewing && <select aria-label={t("unusedPeriod")} value={unusedYears} onChange={event => { setAnnounce(true); setUnusedYears(Number(event.target.value)); }}>
+                    {reviewPeriods.map(years => <option key={years} value={years}>{years === 1 ? t("periodOneYear") : translate(language, "periodYears", { count: String(years) })}</option>)}
+                  </select>}
+                  {window.library && filtering && <button className="secondary" onClick={clearFilters}>{t("clearFilters")}</button>}
+                </div>
+                <div className="sr-only" role="status">{announce && summary}</div>
               </div>
               {mediaView === "all" && parityApi && <button className="primary" onClick={() => { leaveView(); openEditor("new"); }}>{t("add")}</button>}
               {/* Without the desktop there is no retired view, so nothing to switch. */}
@@ -440,31 +482,53 @@ function App() {
               </div>}
               <div className="list-filters">
                 <label className="check-filter availability-filter">
-                  <input type="checkbox" checked={onlyAvailable} onChange={event => setOnlyAvailable(event.target.checked)} />
+                  <input type="checkbox" checked={onlyAvailable} onChange={event => { setAnnounce(true); setOnlyAvailable(event.target.checked); }} />
                   {t("onlyAvailable")}
                 </label>
-                {window.library && !retiredView && <div className="unused-filter">
-                  <label className="check-filter">
-                    <input type="checkbox" checked={onlyUnused} onChange={event => setOnlyUnused(event.target.checked)} />
-                    {t("notBorrowedFor")}
+                {window.library && !retiredView && <label className="check-filter">
+                  <input type="checkbox" checked={onlyUnused} onChange={event => { setAnnounce(true); setOnlyUnused(event.target.checked); }} />
+                  {t("notBorrowedFor")}
+                </label>}
+                {window.library && <>
+                  <label className="sort-filter">{t("sortBy")}
+                    <select value={sort} onChange={event => setSort(event.target.value as SortKey | "")}>
+                      <option value="">{t("sortStandard")}</option>
+                      {sortKeys.map(key => <option key={key} value={key}>{t(sortLabels[key])}</option>)}
+                    </select>
                   </label>
-                  {onlyUnused && <select aria-label={t("unusedPeriod")} value={unusedYears} onChange={event => setUnusedYears(Number(event.target.value))}>
-                    {reviewPeriods.map(years => <option key={years} value={years}>{years === 1 ? t("periodOneYear") : translate(language, "periodYears", { count: String(years) })}</option>)}
-                  </select>}
-                </div>}
+                  {/* While a filter of the row is set, the row cannot be closed. */}
+                  <button className="secondary" aria-expanded={filterRow} onClick={() => setFiltersOpen(!filterRow)}>{t("filters")}</button>
+                </>}
               </div>
               <label className="search">
                 <Search size={18} aria-hidden="true"/>
                 <span className="sr-only">{t("searchItems")}</span>
-                <input ref={searchInput} value={query} onChange={event => setQuery(event.target.value)} placeholder={t("searchPlaceholder")} />
+                <input ref={searchInput} value={query} onChange={event => { setAnnounce(false); setQuery(event.target.value); }} placeholder={t("searchPlaceholder")} />
               </label>
+              {window.library && filterRow && <div className="filter-row" role="group" aria-label={t("filters")}>
+                {valueFilters.map(([key, label]) => <label key={key}>{t(label)}
+                  <select value={filters[key]} onChange={event => changeFilters({ [key]: event.target.value })}>
+                    <option value="">{t("allValues")}</option>
+                    {filterValues(inView, key, filters[key]).map(value => <option key={value} value={value}>{value}</option>)}
+                  </select>
+                </label>)}
+                <label>{t("type")}
+                  <select value={filters.type} onChange={event => changeFilters({ type: event.target.value as CatalogType | "" })}>
+                    <option value="">{t("allValues")}</option>
+                    {catalogTypes.map(type => <option key={type} value={type}>{t(type)}</option>)}
+                  </select>
+                </label>
+                <label>{t("suitableAge")}
+                  <input type="number" min={0} max={99} value={filters.age} onChange={event => changeFilters({ age: event.target.value })}/>
+                </label>
+              </div>}
             </div>
             {selectable && <div ref={selectionBar} tabIndex={-1} className="selection-bar" role="group" aria-label={t("selection")}>
               <span role="status">{translate(language, "selectedCount", { count: String(chosen.length) })}{hidden > 0 && <> · {translate(language, "hiddenCount", { count: String(hidden) })}</>}</span>
               <button className="secondary" disabled={!chosen.length} onClick={event => openRetire(chosen, event.currentTarget)}>{t("retire")}</button>
               <button className="secondary" disabled={!chosen.length} onClick={() => setSelection(new Set())}>{t("clearSelection")}</button>
             </div>}
-            <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t("itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}{reviewing && <><th>{t("lastLoan")}</th><th>{t("addedOn")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} disabled={!canRetire(item)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => openRecord(item.id)}><Cover url={itemCover(item.id, item.cover)} color={spineColor(item.category)}/><span><strong>{wrapTitle(item.title)}</strong><small>{[item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}{reviewing && <><td>{lastLoanDate(item) ?? t("neverLent")}</td><td>{calendarDay(item.addedAt)}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => openRecord(item.id)}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t(reviewing ? "noUnusedItems" : "noMatchingItems")}</div>}</div>
+            <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t("itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}{reviewing && <><th>{t("lastLoan")}</th><th>{t("addedOn")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} disabled={!canRetire(item)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => openRecord(item.id)}><Cover url={itemCover(item.id, item.cover)} color={spineColor(item.category)}/><span><strong>{wrapTitle(item.title)}</strong><small className={sortedBy(item, sort, language) ? "shelved" : undefined}>{[sortedBy(item, sort, language), item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}{reviewing && <><td>{lastLoanDate(item) ?? t("neverLent")}</td><td>{calendarDay(item.addedAt)}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => openRecord(item.id)}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t(reviewing ? "noUnusedItems" : filtering ? "noFilterMatch" : "noMatchingItems")}{filtering && window.library && <p><button className="secondary" onClick={clearFilters}>{t("clearFilters")}</button></p>}</div>}</div>
           </div>
         </section>}
       </main>
@@ -497,6 +561,17 @@ function App() {
     </Dialog.Portal>
     </Dialog.Root>
   </div>;
+}
+/** The filled shelving details of a copy, each with its label. Browser fixtures have none. */
+function shelvingFacts({ callNumber, minAge, series, seriesVolume }: Book): [MessageKey, string][] {
+  return ([["call_number", callNumber], ["min_age", minAge], ["series", series], ["series_volume", seriesVolume]] as const)
+    .flatMap(([label, value]) => value ? [[label, value]] : []);
+}
+/** The value the order follows where the row does not show it already. */
+function sortedBy({ callNumber, series, seriesVolume }: Book, sort: SortKey | "", language: Language): string {
+  if (sort === "callNumber") return callNumber ?? "";
+  if (sort !== "series") return "";
+  return [series, seriesVolume && `${translate(language, "series_volume")} ${seriesVolume}`].filter(Boolean).join(", ");
 }
 /** A copy on loan cannot be retired. */
 function canRetire(book: Book): boolean {

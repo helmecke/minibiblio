@@ -67,7 +67,9 @@ export type CoverInput = { source: "openlibrary" | "file"; image: string } | { s
 export type CoverInfo = { source: CoverSource; version: string };
 export const MAX_COVER_BYTES = 1024 * 1024;
 
-export type Catalog = { id?: string; catalog_id?: string; title: string; author: string; isbn: string; publisher: string; year: string; description: string; genre: string; language: string; location: string; type: CatalogType; status: CatalogStatus; cover?: CoverInfo };
+export type Catalog = { id?: string; catalog_id?: string; title: string; author: string; isbn: string; publisher: string; year: string; description: string; genre: string; language: string; location: string; type: CatalogType; status: CatalogStatus; cover?: CoverInfo;
+  /** Where a copy goes on the shelf and for whom it is; empty where not entered. */
+  call_number: string; min_age: string; series: string; series_volume: string };
 /**
  * What saving takes: without `cover` the current one stays, null removes it. A new record without `cover` gets a copy
  * of the cover of the record `coverFrom` names.

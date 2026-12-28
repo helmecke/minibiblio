@@ -11,6 +11,7 @@ export interface CatalogRecord {
   year: number | null; description: string | null; genre: string | null;
   language: string; location: string | null; status: CatalogStatus;
   created_at: string; updated_at: string;
+  call_number: string | null; min_age: number | null; series: string | null; series_volume: string | null;
 }
 export interface PatronRecord {
   id: string; membership_id: string; first_name: string; last_name: string;
@@ -23,7 +24,8 @@ export interface LoanRecord {
   status: LoanStatus; notes: string | null; created_at: string; updated_at: string;
 }
 
-const catalogFields = ["id", "catalog_id", "type", "title", "author", "isbn", "publisher", "year", "description", "genre", "language", "location", "status", "created_at", "updated_at"] as const;
+const catalogFields = ["id", "catalog_id", "type", "title", "author", "isbn", "publisher", "year", "description", "genre", "language", "location", "status", "created_at", "updated_at", "call_number", "min_age", "series", "series_volume"] as const;
+const shelvingFields = new Set<string>(["call_number", "min_age", "series", "series_volume"]);
 const patronFields = ["id", "membership_id", "first_name", "last_name", "email", "phone", "address", "birthdate", "status", "created_at", "updated_at"] as const;
 const loanFields = ["id", "loan_id", "catalog_item_id", "patron_id", "checkout_date", "due_date", "return_date", "status", "notes", "created_at", "updated_at"] as const;
 export const now = () => new Date().toISOString();
@@ -59,6 +61,8 @@ function validateCatalog(c: CatalogRecord): void {
   optional(c.author, "author", 255); optional(c.isbn, "isbn", 20); optional(c.publisher, "publisher", 255);
   optional(c.description, "description"); optional(c.genre, "genre", 100); optional(c.location, "location", 100);
   if (c.year !== null && (!Number.isSafeInteger(c.year) || c.year < 0 || c.year > 9999)) throw invalid("year");
+  optional(c.call_number, "call_number", 50); optional(c.series, "series", 255); optional(c.series_volume, "series_volume", 20);
+  if (c.min_age !== null && (!Number.isSafeInteger(c.min_age) || c.min_age < 0 || c.min_age > 99)) throw invalid("min_age");
   date(c.created_at, "created_at"); date(c.updated_at, "updated_at");
 }
 function validatePatron(p: PatronRecord): void {
@@ -115,8 +119,10 @@ export class Records {
   }
   addCatalogItem(input: Pick<CatalogRecord, "catalog_id" | "title"> & Partial<CatalogRecord>): void {
     const timestamp = now();
-    const item: CatalogRecord = { id: input.id ?? randomUUID(), catalog_id: input.catalog_id, type: input.type ?? "book", title: input.title, author: input.author ?? null, isbn: input.isbn ?? null, publisher: input.publisher ?? null, year: input.year ?? null, description: input.description ?? null, genre: input.genre ?? null, language: input.language ?? "English", location: input.location ?? null, status: input.status ?? "available", created_at: input.created_at ?? timestamp, updated_at: input.updated_at ?? timestamp };
-    validateCatalog(item); this.insert("parity_catalog_items", catalogFields, item);
+    const item: CatalogRecord = { id: input.id ?? randomUUID(), catalog_id: input.catalog_id, type: input.type ?? "book", title: input.title, author: input.author ?? null, isbn: input.isbn ?? null, publisher: input.publisher ?? null, year: input.year ?? null, description: input.description ?? null, genre: input.genre ?? null, language: input.language ?? "English", location: input.location ?? null, status: input.status ?? "available", created_at: input.created_at ?? timestamp, updated_at: input.updated_at ?? timestamp, call_number: input.call_number ?? null, min_age: input.min_age ?? null, series: input.series ?? null, series_volume: input.series_volume ?? null };
+    validateCatalog(item);
+    // An empty detail stays out: the upgrade from version 1 adds records before version 6 has added the columns.
+    this.insert("parity_catalog_items", catalogFields.filter(field => !shelvingFields.has(field) || item[field] !== null), item);
   }
   updateCatalogItem(id: string, changes: Partial<CatalogRecord>): void {
     const item = this.catalogItem(id); if (!item) throw new LibraryError("ERR_NOT_FOUND", "Catalog item not found");

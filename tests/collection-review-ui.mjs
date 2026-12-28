@@ -50,13 +50,13 @@ const words = {
   de: {
     unused: "Nicht ausgeliehen seit", period: "Zeitraum", periods: ["1 Jahr", "2 Jahren", "3 Jahren", "5 Jahren"], available: "Nur verfügbare Medien", search: "Medien suchen",
     never: "Nie ausgeliehen", damaged: "Beschädigt", lost: "Verloren", loans: "Ausleihe", columns: ["Letzte Ausleihe", "Erfasst am"], hint: date => `Keine Ausleihe seit ${date}. Nur hier erfasste Ausleihen zählen.`,
-    empty: "Keine passenden Medien. Neu erfasste oder importierte Medien erscheinen erst nach Ablauf des Zeitraums.",
+    empty: "Keine passenden Medien. Neu erfasste oder importierte Medien erscheinen erst nach Ablauf des Zeitraums.", clear: "Filter zurücksetzen",
     all: "Alle Medien", retired: "Ausgesondert", catalog: "Katalog", back: "Zurück zu Katalog", view: "ansehen"
   },
   en: {
     unused: "Not borrowed for", period: "Period", periods: ["1 year", "2 years", "3 years", "5 years"], available: "Only available media", search: "Search items",
     never: "Never lent", damaged: "Damaged", lost: "Lost", loans: "Loans", columns: ["Last loan", "Added"], hint: date => `No loan since ${date}. Only loans recorded here count.`,
-    empty: "No matching items. Newly added or imported media appear only after the period has passed.",
+    empty: "No matching items. Newly added or imported media appear only after the period has passed.", clear: "Clear filters",
     all: "All media", retired: "Retired", catalog: "Catalog", back: "Back to Catalog", view: "view"
   }
 };
@@ -83,7 +83,8 @@ try {
   });
   // Nothing has been in this library long enough yet.
   await page.getByRole("checkbox", { name: words.de.unused }).check();
-  assert.equal(await page.locator(".empty").textContent(), words.de.empty);
+  // The explanation stays; since "Not borrowed for" is a filter, clearing is offered with it.
+  assert.equal(await page.locator(".empty").textContent(), `${words.de.empty}Filter zurücksetzen`);
   await close();
 
   const added = { "MB-00142": monthsAgo(120), "MB-00096": monthsAgo(72), "MB-001": monthsAgo(96), "MB-00119": monthsAgo(48), "MB-00127": monthsAgo(120), "MB-002": monthsAgo(96) };
@@ -149,7 +150,7 @@ try {
     await search.fill("");
     for (const [number, label] of [["MB-00096", text.damaged], ["MB-00119", text.lost]]) assert.equal((await row(number).locator(".status").textContent()).trim(), label);
     await search.fill("zzz");
-    assert.equal(await page.locator(".empty").textContent(), text.empty);
+    assert.equal(await page.locator(".empty").textContent(), `${text.empty}${text.clear}`);
     await search.fill("");
     await page.getByRole("checkbox", { name: text.available }).check();
     assert.deepEqual(await listed(), ["MB-00142", "MB-001"], "available only");
