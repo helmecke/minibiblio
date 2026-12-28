@@ -29,8 +29,17 @@ export const csvColumns: readonly { field: CsvField; de: string; en: string; nam
   { field: "retired_on", de: "Ausgesondert am", en: "Retired on", names: ["ausgesondert am", "retired on"] },
   { field: "reason", de: "Aussonderungsgrund", en: "Retirement reason", names: ["aussonderungsgrund", "retirement reason"] }
 ];
-/** Whether the writer puts a tab before a text value, so that a spreadsheet neither runs nor rewrites it. */
-const isProtected = (value: string) => /^[\s\p{Cc}]*[\p{Nd}=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/u.test(value);
+/** German and English month names and their usual abbreviations. */
+const months = "january|januar|jan|jänner|jän|february|februar|feber|feb|march|märz|maerz|mär|mrz|mar|april|apr|may|mai|june|juni|jun|july|juli|jul|august|aug|september|sept|sep|october|oktober|oct|okt|november|nov|december|dezember|dec|dez";
+/** A digit before the first letter, or the start of a formula. */
+const numberOrFormula = /^(?:[^\p{L}]*\p{Nd}|[\s\p{Cc}]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20])/u;
+/** A month followed by a number, which reads as a date, or nothing but a truth value. */
+const dateOrTruth = new RegExp(`^[\\s\\p{Cc}]*(?:(?:${months})[\\s\\p{P}]*\\p{Nd}|(?:wahr|falsch|true|false)[\\s\\p{Cc}]*$)`, "iu");
+/**
+ * Whether the writer puts a tab before a text value, so that a spreadsheet neither runs nor rewrites it. A value this
+ * holds for still does with a tab before it, which is what lets the reader take exactly that tab away again.
+ */
+const isProtected = (value: string) => numberOrFormula.test(value) || dateOrTruth.test(value);
 /** Numbers and dates, which a spreadsheet should read as such. */
 const unprotected: ReadonlySet<CsvField> = new Set(["year", "min_age", "retired_on"]);
 /** A media type by its stored code or its German or English name, all in lower case. */

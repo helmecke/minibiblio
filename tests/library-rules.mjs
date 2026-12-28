@@ -971,6 +971,31 @@ test("the export puts a tab before text a spreadsheet would run or rewrite", () 
   } finally { close(); }
 });
 
+test("text a spreadsheet would take for a date, a number or a truth value is protected and comes back exactly", () => {
+  const rewritten = [
+    "(1984)", ",5", "€ 5", "$ 3.50", "'99", "“2001”",
+    "November 1918", "August 1914", "Mai 2026", "mai 3", "  MÄRZ 1848", "Maerz/5", "Mär. 4", "Mrz-2", "Jänner 7", "Sept 1", "Dez. 24", "Okt5", "DEC/3", "May 1968", "Oct – 5", "jan.,2",
+    "WAHR", "falsch", "True", "FALSE", " wahr ",
+    // Already beginning with a tab: a second one protects them.
+    "\t(1984)", "\tNovember 1918", "\tWAHR", "\t\t€ 5"
+  ];
+  const ordinary = ["Die Verwandlung", "Anno 1984", "Mai", "November", "Mark 2", "Decade 5", "Maibaum 3", "Wahrheit", "True Grit", "falsch verbunden", "Der 1. Mai", "\tMai", "\tWahrheit", "\ttrue story"];
+  const source = library(), target = emptyLibrary();
+  try {
+    source.library.deleteCatalog(source.bookId);
+    for (const title of [...rewritten, ...ordinary]) source.library.saveCatalog({ ...item, title });
+    const file = source.library.exportCsv(false, "de");
+    const cells = exportedRows(file).slice(1).map(row => row[1]);
+    assert.deepEqual(cells.sort(), [...rewritten.map(title => `\t${title}`), ...ordinary].sort());
+    const titles = rules => rules.listCatalog().map(entry => entry.title).sort();
+    assert.equal(target.library.importCsv(file).success_count, rewritten.length + ordinary.length);
+    assert.deepEqual(titles(target.library), [...rewritten, ...ordinary].sort());
+    for (const entry of target.library.listCatalog()) target.library.saveCatalog({ ...entry, title: "Changed" });
+    assert.equal(target.library.importCsv(file, "update").updated_count, rewritten.length + ordinary.length);
+    assert.deepEqual(titles(target.library), [...rewritten, ...ordinary].sort());
+  } finally { source.close(); target.close(); }
+});
+
 test("an export imports exactly into an empty library and in update mode, in both languages", () => {
   const source = awkwardLibrary();
   try {
