@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createRequire } from "node:module";
@@ -15,6 +15,12 @@ const { openLibrary } = createRequire(import.meta.url)(outfile);
 const domainFile = join(directory, "domain.cjs");
 await build({ entryPoints: ["src/domain.ts"], outfile: domainFile, platform: "node", format: "cjs", bundle: true });
 const { extendedDueDate, loanStatusAt, localDate } = createRequire(import.meta.url)(domainFile);
+const cataloguingFile = join(directory, "cataloguing.cjs");
+await build({ entryPoints: ["src/cataloguing.ts"], outfile: cataloguingFile, platform: "node", format: "cjs", bundle: true });
+const { compareInventoryNumbers } = createRequire(import.meta.url)(cataloguingFile);
+const reviewFile = join(directory, "collection-review.cjs");
+await build({ entryPoints: ["src/collection-review.ts"], outfile: reviewFile, platform: "node", format: "cjs", bundle: true });
+const { calendarDay, lastLoanDate, reviewBoundary, unusedMedia } = createRequire(import.meta.url)(reviewFile);
 
 let sequence = 0;
 const nextPath = () => join(directory, `library-${++sequence}.sqlite`);
@@ -22,8 +28,11 @@ const sql = (path, work) => {
   const db = new DatabaseSync(path);
   try { return work(db); } finally { db.close(); }
 };
-/** Removes what version 4 added, to simulate an earlier library. */
-const dropAcquisitions = ["item_covers", "acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`).join("; ");
+const shelvingColumns = ["call_number", "min_age", "series", "series_volume"];
+/** Removes what version 6 added, to simulate an earlier library. */
+const dropShelving = shelvingColumns.map(column => `ALTER TABLE parity_catalog_items DROP COLUMN ${column}`).join("; ");
+/** Removes what versions 4 and later added. */
+const dropAcquisitions = [dropShelving, ...["item_covers", "acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`)].join("; ");
 const loans = path => sql(path, db => db.prepare("SELECT * FROM parity_loans ORDER BY rowid").all());
 /** Calendar days between the local dates of two moments. */
 const days = (from, to) => {
@@ -284,33 +293,79 @@ test("duplicate identifiers and missing records have their own codes", () => {
   } finally { close(); }
 });
 
-test("a v0 database migrates to version 5 and keeps a safety copy per step", () => {
+test("a v0 database migrates to version 6 and keeps a safety copy per step", () => {
   const path = nextPath();
   sql(path, db => db.exec("CREATE TABLE sentinel (value TEXT); INSERT INTO sentinel VALUES ('fictional v0')"));
   openLibrary(path).close();
-  assert.equal(sql(path, db => db.prepare("PRAGMA user_version").get().user_version), 5);
-  for (const step of [1, 2, 3, 4, 5]) {
+  assert.equal(sql(path, db => db.prepare("PRAGMA user_version").get().user_version), 6);
+  for (const step of [1, 2, 3, 4, 5, 6]) {
     assert.equal(sql(`${path}.before-v${step}.bak`, db => db.prepare("SELECT value FROM sentinel").get().value), "fictional v0");
   }
-  sql(path, db => db.exec("PRAGMA user_version=6"));
+  sql(path, db => db.exec("PRAGMA user_version=7"));
   assert.throws(() => openLibrary(path), /newer version/);
 });
 
-test("a v2 database upgrades only next to a matching safety copy", async () => {
-  const source = library();
-  source.close();
-  const path = source.path;
-  await rm(`${path}.before-v3.bak`);
-  sql(path, db => db.exec(`${dropAcquisitions}; ALTER TABLE parity_catalog_items DROP COLUMN condition_notes; PRAGMA user_version=2`));
-  sql(path, db => db.exec(`VACUUM INTO '${`${path}.stale`.replaceAll("'", "''")}'`));
-  sql(path, db => db.exec("UPDATE parity_catalog_items SET title='Changed since the copy'"));
-  sql(`${path}.stale`, db => db.exec(`VACUUM INTO '${`${path}.before-v3.bak`.replaceAll("'", "''")}'`));
-  assert.throws(() => openLibrary(path), /does not match/);
-  const clean = nextPath();
-  sql(path, db => db.exec(`VACUUM INTO '${clean.replaceAll("'", "''")}'`));
-  const upgraded = openLibrary(clean);
-  try { assert.equal(upgraded.library.listCatalog()[0].title, "Changed since the copy"); }
-  finally { upgraded.close(); }
+test("a v1 library with books and loans upgrades to version 6, and so does a new seeded one", () => {
+  const path = nextPath();
+  sql(path, db => db.exec(`CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, category TEXT NOT NULL, year TEXT NOT NULL, isbn TEXT NOT NULL, color TEXT NOT NULL, description TEXT NOT NULL);
+    CREATE TABLE patrons (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE loans (id INTEGER PRIMARY KEY, book_id TEXT NOT NULL REFERENCES books(id), patron_id TEXT NOT NULL REFERENCES patrons(id), checkout_at TEXT NOT NULL, returned_at TEXT);
+    INSERT INTO books VALUES ('OLD-1', 'Fictional old book', 'Somebody', 'Roman', '2001', '', 'blue', '');
+    INSERT INTO patrons VALUES ('p1', 'Fictional Patron');
+    INSERT INTO loans VALUES (1, 'OLD-1', 'p1', '2026-01-01T10:00:00.000Z', NULL);
+    PRAGMA user_version=1`));
+  const opened = openLibrary(path);
+  try {
+    assert.equal(userVersion(path), 6);
+    const [book] = opened.library.listBooks();
+    assert.deepEqual([book.title, book.category, book.patron, book.callNumber, book.minAge, book.series, book.seriesVolume], ["Fictional old book", "Roman", "Fictional Patron", "", "", "", ""]);
+  } finally { opened.close(); }
+  const seeded = nextPath();
+  const fresh = openLibrary(seeded, undefined, true);
+  try { assert.equal(fresh.library.listBooks().length, 6); }
+  finally { fresh.close(); }
+  assert.equal(userVersion(seeded), 6);
+});
+
+test("an upgrade from format 1 interrupted after its safety copy completes on the next start", async () => {
+  const path = nextPath();
+  sql(path, db => db.exec(`CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, category TEXT NOT NULL, year TEXT NOT NULL, isbn TEXT NOT NULL, color TEXT NOT NULL, description TEXT NOT NULL);
+    CREATE TABLE patrons (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE loans (id INTEGER PRIMARY KEY, book_id TEXT NOT NULL REFERENCES books(id), patron_id TEXT NOT NULL REFERENCES patrons(id), checkout_at TEXT NOT NULL, returned_at TEXT);
+    INSERT INTO books VALUES ('OLD-1', 'Fictional old book', 'Somebody', 'Roman', '2001', '', 'blue', '');
+    PRAGMA user_version=1`));
+  assert.throws(() => openLibrary(path, failAt("schema-v2-before-commit")), /Injected/);
+  assert.equal(userVersion(path), 1);
+  const copy = await readFile(`${path}.before-v2.bak`);
+  const opened = openLibrary(path);
+  try { assert.deepEqual(opened.library.listBooks().map(book => book.title), ["Fictional old book"]); }
+  finally { opened.close(); }
+  assert.equal(userVersion(path), 6);
+  assert.deepEqual(await copiesOf(path, 2), [`${basename(path)}.before-v2.bak`]);
+  assert.deepEqual(await readFile(`${path}.before-v2.bak`), copy);
+});
+
+test("an unreadable or differing version 3 safety copy is kept and a second one written", async () => {
+  for (const kind of ["differing", "unreadable"]) {
+    const source = library();
+    source.close();
+    const path = source.path, copy = `${path}.before-v3.bak`;
+    await rm(copy);
+    sql(path, db => db.exec(`${dropAcquisitions}; ALTER TABLE parity_catalog_items DROP COLUMN condition_notes; PRAGMA user_version=2`));
+    if (kind === "differing") sql(path, db => db.exec(`VACUUM INTO '${copy.replaceAll("'", "''")}'`));
+    else await writeFile(copy, "a partly written copy");
+    sql(path, db => db.exec("UPDATE parity_catalog_items SET title='Changed since the copy'"));
+    const earlier = await readFile(copy);
+    const upgraded = openLibrary(path);
+    try { assert.equal(upgraded.library.listCatalog()[0].title, "Changed since the copy", kind); }
+    finally { upgraded.close(); }
+    assert.equal(userVersion(path), 6, kind);
+    assert.deepEqual(await readFile(copy), earlier, `${kind}: the earlier copy is unchanged`);
+    const [second, ...more] = (await copiesOf(path, 3)).filter(name => name !== basename(copy));
+    assert.deepEqual(more, [], kind);
+    assert.match(second, /\.before-v3-[0-9a-f-]{36}\.bak$/, kind);
+    assert.equal(sql(join(directory, second), db => db.prepare("SELECT title FROM parity_catalog_items").get().title), "Changed since the copy", kind);
+  }
 });
 
 const version3Tables = ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
@@ -333,59 +388,109 @@ function seedAcquisitions(path, bookId, second) {
   });
 }
 
-/** A library as an earlier version left it, holding a loan and, for version 4, acquisitions data. */
+/** A library as an earlier version left it, holding a loan, from version 4 on acquisitions data and in version 5 a cover. */
 async function earlierLibrary(version) {
   const { path, library: rules, close, bookId, patronId } = library();
   rules.checkout(bookId, patronId);
   const second = addItem(rules, "Second item");
   close();
-  if (version === 4) seedAcquisitions(path, bookId, second);
-  sql(path, db => db.exec(version === 4 ? "DROP TABLE item_covers; PRAGMA user_version=4" : `${dropAcquisitions}; PRAGMA user_version=3`));
-  for (const step of [4, 5]) await rm(`${path}.before-v${step}.bak`);
+  if (version >= 4) seedAcquisitions(path, bookId, second);
+  if (version >= 5) sql(path, db => db.prepare("INSERT INTO item_covers VALUES (?, 'file', NULL, ?, '2026-01-01T00:00:00.000Z')").run(bookId, Uint8Array.of(0xff, 0xd8, 0xff, 7)));
+  sql(path, db => db.exec(`${{ 3: dropAcquisitions, 4: `${dropShelving}; DROP TABLE item_covers`, 5: dropShelving }[version]}; PRAGMA user_version=${version}`));
+  for (const step of [4, 5, 6]) await rm(`${path}.before-v${step}.bak`);
   return path;
 }
+const version5Tables = [...version4Tables, "item_covers"];
+const earlierTables = { 3: version3Tables, 4: version4Tables, 5: version5Tables };
+/** The rows of an earlier library's tables, without the columns added since. */
+const recordRows = (path, version) => Object.fromEntries(Object.entries(tableRows(path, earlierTables[version])).map(([table, rows]) =>
+  [table, rows.map(row => Object.fromEntries(Object.entries(row).filter(([column]) => !shelvingColumns.includes(column))))]));
+const shelving = path => sql(path, db => db.prepare("SELECT call_number, min_age, series, series_volume FROM parity_catalog_items").all().map(row => Object.values(row)));
+const failAt = step => checkpoint => { if (checkpoint === step) throw new Error("Injected upgrade failure."); };
 
-test("libraries of versions 3 and 4 upgrade to version 5 with unchanged records and a safety copy", async () => {
-  for (const [version, tables] of [[3, version3Tables], [4, version4Tables]]) {
-    const path = await earlierLibrary(version), before = tableRows(path, tables);
+test("libraries of versions 3 to 5 upgrade to version 6 with unchanged records and covers", async () => {
+  for (const version of [3, 4, 5]) {
+    const path = await earlierLibrary(version), before = recordRows(path, version);
     openLibrary(path).close();
-    assert.equal(userVersion(path), 5);
-    assert.deepEqual(tableRows(path, tables), before);
-    assert.deepEqual(tableRows(path, ["item_covers"]).item_covers, []);
-    assert.deepEqual(await copiesOf(path, 5), [`${basename(path)}.before-v5.bak`]);
-    assert.equal(userVersion(`${path}.before-v5.bak`), 4);
-    assert.deepEqual(tableRows(`${path}.before-v5.bak`, tables), before);
+    assert.equal(userVersion(path), 6);
+    assert.deepEqual(recordRows(path, version), before, `version ${version}`);
+    assert.deepEqual(shelving(path), [[null, null, null, null], [null, null, null, null]]);
+    assert.equal(tableRows(path, ["item_covers"]).item_covers.length, version === 5 ? 1 : 0);
+    assert.deepEqual(await copiesOf(path, 6), [`${basename(path)}.before-v6.bak`]);
+    assert.equal(userVersion(`${path}.before-v6.bak`), 5);
+    assert.deepEqual(recordRows(`${path}.before-v6.bak`, version), before);
+    if (version < 5) assert.equal(userVersion(`${path}.before-v${version + 1}.bak`), version);
   }
 });
 
+test("a failure at the version 6 step leaves version 5 with unchanged records, and a retry completes it with the same safety copy", async () => {
+  for (const version of [3, 4, 5]) {
+    const path = await earlierLibrary(version), before = recordRows(path, version);
+    assert.throws(() => openLibrary(path, failAt("schema-v6-before-commit")), /Injected/);
+    assert.equal(userVersion(path), 5, `version ${version}`);
+    assert.deepEqual(recordRows(path, version), before);
+    assert.ok(!sql(path, db => db.prepare("PRAGMA table_info(parity_catalog_items)").all()).some(column => shelvingColumns.includes(column.name)));
+    const copy = await readFile(`${path}.before-v6.bak`);
+    openLibrary(path).close();
+    assert.equal(userVersion(path), 6);
+    assert.deepEqual(recordRows(path, version), before);
+    assert.deepEqual(await copiesOf(path, 6), [`${basename(path)}.before-v6.bak`]);
+    assert.deepEqual(await readFile(`${path}.before-v6.bak`), copy);
+  }
+});
+
+test("a version 6 safety copy that cannot be written leaves the library unchanged, and the next start completes the upgrade", async () => {
+  const path = await earlierLibrary(5), before = recordRows(path, 5);
+  // A link into a folder that does not exist: nothing is there to reuse, and nothing can be written.
+  await symlink(join(directory, "no-such-folder", "copy"), `${path}.before-v6.bak`, "junction");
+  assert.throws(() => openLibrary(path), /unable to open|cannot open/i);
+  assert.equal(userVersion(path), 5);
+  assert.deepEqual(recordRows(path, 5), before);
+  await unlink(`${path}.before-v6.bak`);
+  openLibrary(path).close();
+  assert.equal(userVersion(path), 6);
+  assert.deepEqual(recordRows(path, 5), before);
+  assert.equal(userVersion(`${path}.before-v6.bak`), 5);
+});
+
 test("an interrupted or failed version 5 upgrade leaves version 4 and the retry reuses the safety copy", async () => {
-  const path = await earlierLibrary(4), before = tableRows(path, version4Tables);
-  assert.throws(() => openLibrary(path, checkpoint => { if (checkpoint === "schema-v5-before-commit") throw new Error("Injected upgrade failure."); }), /Injected/);
+  const path = await earlierLibrary(4), before = recordRows(path, 4);
+  assert.throws(() => openLibrary(path, failAt("schema-v5-before-commit")), /Injected/);
   assert.equal(userVersion(path), 4);
-  assert.deepEqual(tableRows(path, version4Tables), before);
+  assert.deepEqual(recordRows(path, 4), before);
   assert.deepEqual(sql(path, db => db.prepare("SELECT name FROM sqlite_master WHERE name='item_covers'").all()), []);
   const copy = await readFile(`${path}.before-v5.bak`);
   openLibrary(path).close();
-  assert.equal(userVersion(path), 5);
-  assert.deepEqual(tableRows(path, version4Tables), before);
+  assert.equal(userVersion(path), 6);
+  assert.deepEqual(recordRows(path, 4), before);
   assert.deepEqual(await copiesOf(path, 5), [`${basename(path)}.before-v5.bak`]);
   assert.deepEqual(await readFile(`${path}.before-v5.bak`), copy);
 });
 
-test("an unlike version 5 safety copy is kept and a second one written, also when only a file differs", async () => {
-  for (const change of ["UPDATE acq_files SET content=x'00'", "UPDATE acq_money SET amount_cents=1"]) {
-    const path = await earlierLibrary(4);
+test("an unlike version 5 or 6 safety copy is kept and a second one written, also when only a file or cover differs", async () => {
+  for (const [version, step, change] of [[4, 5, "UPDATE acq_files SET content=x'00'"], [4, 5, "UPDATE acq_money SET amount_cents=1"], [5, 6, "UPDATE item_covers SET image=x'ffd8ff'"], [5, 6, "UPDATE parity_catalog_items SET title='Changed since'"]]) {
+    const path = await earlierLibrary(version);
     openLibrary(path).close();
-    const first = await readFile(`${path}.before-v5.bak`);
+    const first = await readFile(`${path}.before-v${step}.bak`);
     await writeFile(path, first);
     sql(path, db => db.exec(change));
     openLibrary(path).close();
-    assert.equal(userVersion(path), 5);
-    assert.deepEqual(await readFile(`${path}.before-v5.bak`), first, change);
-    const copies = await copiesOf(path, 5);
+    assert.equal(userVersion(path), 6);
+    assert.deepEqual(await readFile(`${path}.before-v${step}.bak`), first, change);
+    const copies = await copiesOf(path, step);
     assert.equal(copies.length, 2, change);
-    assert.match(copies.find(name => name !== `${basename(path)}.before-v5.bak`), /\.before-v5-[0-9a-f-]{36}\.bak$/);
+    assert.match(copies.find(name => name !== `${basename(path)}.before-v${step}.bak`), new RegExp(`\\.before-v${step}-[0-9a-f-]{36}\\.bak$`));
   }
+});
+
+test("the age column refuses anything but a whole number from 0 to 99", () => {
+  const { path, close, bookId } = library();
+  close();
+  sql(path, db => {
+    const update = db.prepare("UPDATE parity_catalog_items SET min_age=? WHERE id=?");
+    for (const age of [1.5, 100, -1, "twelve"]) assert.throws(() => update.run(age, bookId), /CHECK constraint/, String(age));
+    for (const age of [0, 99, null]) update.run(age, bookId);
+  });
 });
 
 test("the covers table refuses a stored picture of the German National Library and incomplete covers", () => {
@@ -449,13 +554,13 @@ test("backup and restore bring back identical covers, and earlier backups restor
     sql(path, db => db.exec("DELETE FROM item_covers"));
     backups.restoreFrom(backup);
     assert.deepEqual(covers(path), before);
-    for (const [version, drop] of [[4, "DROP TABLE item_covers"], [3, dropAcquisitions]]) {
+    for (const [version, drop] of [[5, dropShelving], [4, `${dropShelving}; DROP TABLE item_covers`], [3, dropAcquisitions]]) {
       const earlier = join(directory, `version${version}-${sequence}.sqlite`);
       backups.saveTo(earlier);
       sql(earlier, db => db.exec(`${drop}; PRAGMA user_version=${version}`));
       backups.restoreFrom(earlier);
-      assert.deepEqual(covers(path), [], `version ${version}`);
-      assert.equal(userVersion(path), 5);
+      assert.deepEqual(covers(path), version === 5 ? before : [], `version ${version}`);
+      assert.equal(userVersion(path), 6);
       backups.restoreFrom(backup);
     }
   } finally { close(); }
@@ -466,7 +571,7 @@ test("a damaged or unknown cover backup is refused before anything changes", () 
   try {
     const before = covers(path);
     const damages = {
-      unknown: "PRAGMA user_version=6",
+      unknown: "PRAGMA user_version=7",
       table: "DROP TABLE item_covers",
       column: "ALTER TABLE item_covers ADD COLUMN extra TEXT",
       reference: "PRAGMA foreign_keys=OFF; UPDATE item_covers SET catalog_item_id='missing' WHERE source='dnb'"
@@ -484,6 +589,504 @@ test("a damaged or unknown cover backup is refused before anything changes", () 
     assert.throws(() => backups.restoreFrom(forged));
     assert.deepEqual(covers(path), before);
   } finally { close(); }
+});
+
+const setShelving = (path, id, values) => sql(path, db => db.prepare("UPDATE parity_catalog_items SET call_number=?, min_age=?, series=?, series_volume=? WHERE id=?").run(...values, id));
+const catalogRows = path => tableRows(path, ["parity_catalog_items"]).parity_catalog_items;
+
+test("a backup brings the shelving details back, and backups of versions 3 to 5 restore with them empty", async () => {
+  const { path, library: rules, backups, close, bookId } = library();
+  try {
+    addItem(rules, "Without details");
+    setShelving(path, bookId, ["Kri Lin", 0, "Kalle Blomquist", "3a"]);
+    const before = catalogRows(path);
+    const backup = join(directory, `shelving-${sequence}.sqlite`);
+    backups.saveTo(backup);
+    setShelving(path, bookId, ["Changed", 16, "Changed", "9"]);
+    backups.restoreFrom(backup);
+    assert.deepEqual(catalogRows(path), before);
+    assert.deepEqual(shelving(path), [["Kri Lin", 0, "Kalle Blomquist", "3a"], [null, null, null, null]]);
+    for (const [version, drop] of [[5, dropShelving], [4, `${dropShelving}; DROP TABLE item_covers`], [3, dropAcquisitions]]) {
+      const earlier = join(directory, `before-shelving${version}-${sequence}.sqlite`);
+      backups.saveTo(earlier);
+      sql(earlier, db => db.exec(`${drop}; PRAGMA user_version=${version}`));
+      setShelving(path, bookId, ["Kri Lin", 12, "Series", "2"]);
+      const copies = async () => (await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-restore-`)).length;
+      const safety = await copies();
+      backups.restoreFrom(earlier);
+      assert.equal(await copies(), safety + 1, `version ${version}: a safety copy is made`);
+      assert.deepEqual(shelving(path), [[null, null, null, null], [null, null, null, null]], `version ${version}`);
+      assert.deepEqual(rules.listCatalog().map(entry => entry.title).sort(), ["Fictional item", "Without details"]);
+      backups.restoreFrom(backup);
+      assert.deepEqual(catalogRows(path), before);
+    }
+  } finally { close(); }
+});
+
+test("a version 6 backup that is damaged, lacks a column or holds shelving details of the wrong kind is refused with the library unchanged", async () => {
+  const { path, backups, close, bookId } = library();
+  try {
+    setShelving(path, bookId, ["Kri Lin", 12, "Series", "2"]);
+    const before = catalogRows(path);
+    const forge = (name, damage) => {
+      const file = join(directory, `refused-${name}-${sequence}.sqlite`);
+      backups.saveTo(file);
+      sql(file, db => db.exec(damage));
+      return file;
+    };
+    const shelvingValue = (column, value) => `PRAGMA ignore_check_constraints=ON; UPDATE parity_catalog_items SET ${column}=${value}`;
+    const copies = async () => (await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-restore-`)).length;
+    for (const [name, damage] of Object.entries({
+      unknown: "PRAGMA user_version=7",
+      column: "ALTER TABLE parity_catalog_items DROP COLUMN series",
+      older: "PRAGMA user_version=5",
+      "age-fraction": shelvingValue("min_age", "1.5"),
+      "age-high": shelvingValue("min_age", "100"),
+      "age-negative": shelvingValue("min_age", "-1"),
+      "age-text": shelvingValue("min_age", "'twelve'"),
+      "age-blob": shelvingValue("min_age", "x'0c'"),
+      "call-number": shelvingValue("call_number", "x'4b'"),
+      series: shelvingValue("series", "x'53'"),
+      volume: shelvingValue("series_volume", "x'32'")
+    })) assert.throws(() => backups.restoreFrom(forge(name, damage)), code("ERR_BACKUP_INVALID"), name);
+    assert.equal(await copies(), 0, "refused before a safety copy is made");
+    assert.deepEqual(catalogRows(path), before);
+  } finally { close(); }
+});
+
+test("a truncated backup or a file that is no database is refused as an invalid backup, other failures are not", async () => {
+  const { path, backups, close, bookId } = library();
+  try {
+    setShelving(path, bookId, ["Kri Lin", 12, "Series", "2"]);
+    const before = catalogRows(path);
+    const whole = join(directory, `whole-${sequence}.sqlite`);
+    backups.saveTo(whole);
+    const bytes = await readFile(whole);
+    for (const [name, content] of Object.entries({ text: "This is not a database, only a line of text.".repeat(100), half: bytes.subarray(0, bytes.length / 2), header: bytes.subarray(0, 100) })) {
+      const file = join(directory, `unreadable-${name}-${sequence}.sqlite`);
+      await writeFile(file, content);
+      assert.throws(() => backups.restoreFrom(file), code("ERR_BACKUP_INVALID"), name);
+    }
+    // A folder cannot be opened at all, which says nothing about a backup: the error stays what it is.
+    assert.throws(() => backups.restoreFrom(directory), error => error.code !== "ERR_BACKUP_INVALID" && /unable to open/i.test(error.message));
+    assert.equal((await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-restore-`)).length, 0);
+    assert.deepEqual(catalogRows(path), before);
+  } finally { close(); }
+});
+
+const details = entry => [entry.call_number, entry.min_age, entry.series, entry.series_volume];
+const shelved = { ...item, call_number: "Kri Lin", min_age: "12", series: "Kalle Blomquist", series_volume: "2" };
+
+test("shelving details are saved trimmed, kept when not given and returned to both lists", () => {
+  const { path, library: rules, close } = library();
+  try {
+    const id = rules.saveCatalog({ ...item, title: "Shelved", type: "dvd", call_number: "  Kri Lin ", min_age: " 12 ", series: " Kalle Blomquist  ", series_volume: " 3a " });
+    const listed = () => rules.listCatalog().find(entry => entry.id === id);
+    assert.deepEqual(details(listed()), ["Kri Lin", "12", "Kalle Blomquist", "3a"]);
+    const book = rules.listBooks().find(entry => entry.id === id);
+    assert.deepEqual([book.callNumber, book.minAge, book.series, book.seriesVolume, book.type], ["Kri Lin", "12", "Kalle Blomquist", "3a", "dvd"]);
+    // An update that does not speak of them, and one of another copy, changes nothing.
+    rules.saveCatalog({ ...item, id, title: "Renamed", type: "dvd" });
+    rules.saveCatalog({ ...item, title: "Another" , ...{ call_number: "Other", min_age: "", series: "", series_volume: "" } });
+    assert.deepEqual(details(listed()), ["Kri Lin", "12", "Kalle Blomquist", "3a"]);
+    rules.saveCatalog({ ...listed(), call_number: "   ", min_age: "", series: "", series_volume: "" });
+    assert.deepEqual(details(listed()), ["", "", "", ""]);
+    assert.deepEqual(sql(path, db => Object.values(db.prepare("SELECT call_number, min_age, series, series_volume FROM parity_catalog_items WHERE id=?").get(id))), [null, null, null, null]);
+    for (const [age, stored] of [["0", "0"], ["99", "99"], ["07", "7"]]) {
+      rules.saveCatalog({ ...listed(), min_age: age });
+      assert.equal(listed().min_age, stored);
+    }
+    assert.deepEqual(rules.listBooks().filter(entry => entry.title === "Fictional item").map(entry => [entry.callNumber, entry.minAge]), [["", ""]]);
+  } finally { close(); }
+});
+
+test("a disallowed age or too long a detail saves nothing", () => {
+  const { library: rules, close, bookId } = library();
+  try {
+    rules.saveCatalog({ ...shelved, id: bookId });
+    const before = rules.listCatalog();
+    for (const change of [{ min_age: "100" }, { min_age: "-1" }, { min_age: "1.5" }, { min_age: "1e1" }, { min_age: "twelve" }, { min_age: 12 }, { call_number: "x".repeat(51) }, { series: "x".repeat(256) }, { series_volume: "x".repeat(21) }]) {
+      for (const id of [bookId, undefined]) assert.throws(() => rules.saveCatalog({ ...shelved, id, title: "Refused", ...change }), code("ERR_INPUT"), JSON.stringify(change));
+    }
+    assert.deepEqual(rules.listCatalog(), before);
+    rules.saveCatalog({ ...before[0], call_number: "x".repeat(50), series: "x".repeat(255), series_volume: "x".repeat(20) });
+  } finally { close(); }
+});
+
+test("a CSV update keeps the shelving details, and CSV and legacy imports leave them empty", () => {
+  const { library: rules, close, bookId } = library();
+  try {
+    rules.saveCatalog({ ...shelved, id: bookId });
+    const number = rules.listCatalog()[0].catalog_id;
+    const result = rules.importCsv(`Titel;Inventarnr.;Autor\nUpdated;${number};Somebody\nImported;W-1;Somebody\n`, "update");
+    assert.deepEqual([result.updated_count, result.success_count], [1, 1]);
+    const entries = Object.fromEntries(rules.listCatalog().map(entry => [entry.title, details(entry)]));
+    assert.deepEqual(entries, { Updated: ["Kri Lin", "12", "Kalle Blomquist", "2"], Imported: ["", "", "", ""] });
+    const row = { id: "11111111-1111-4111-8111-111111111111", catalog_id: "D-1", type: "book", title: "Legacy", author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "English", location: null, status: "available", created_at: "2026-01-02T03:04:05Z", updated_at: "2026-01-02T03:04:05Z" };
+    rules.replaceLegacy({ data: { catalog_items: [row], patrons: [], loans: [], app_settings: [] } });
+    assert.deepEqual(rules.listCatalog().map(details), [["", "", "", ""]]);
+  } finally { close(); }
+});
+
+/** Every column an import reads, as the export names it, with the earlier headers of the first columns. */
+const csvHeaders = {
+  German: ["Inventarnr.", "Titel", "Autor", "Verlag", "Jahr", "ISBN", "Kategorie", "Medientyp", "Sprache", "Standort", "Signatur", "Empfohlen ab (Alter)", "Reihe", "Band", "Beschreibung"],
+  English: ["Inventory number", "Title", "Author", "Publisher", "Year", "ISBN", "Category", "Media type", "Language", "Location", "Call number", "Recommended from (age)", "Series", "Volume", "Description"]
+};
+const csvCells = ["N-1", "A title", "An author", "A publisher", "1999", "9781234567897", "Krimi", "Zeitschrift", "French", "Shelf 1", "Kri", "12", "A series", "3a", "A description"];
+const csvStored = ["N-1", "A title", "An author", "A publisher", "1999", "9781234567897", "Krimi", "magazine", "French", "Shelf 1", "Kri", "12", "A series", "3a", "A description"];
+const csvFields = ["catalog_id", "title", "author", "publisher", "year", "isbn", "genre", "type", "language", "location", "call_number", "min_age", "series", "series_volume", "description"];
+const fieldsOf = entry => csvFields.map(field => entry[field]);
+const entryOf = (rules, number) => rules.listCatalog().find(entry => entry.catalog_id === number);
+const csvLines = (...rows) => Buffer.from(rows.map(row => row.join(";")).join("\n"));
+
+test("CSV import reads every detail under its German, English and earlier headers", () => {
+  const files = [csvHeaders.German, csvHeaders.English,
+    ...["inventarnr", "catalog_id", "inventory_number"].map(name => [name, ...csvHeaders.English.slice(1)]),
+    csvHeaders.German.map(name => name === "Kategorie" ? "Genres" : name.toUpperCase()),
+    csvHeaders.English.map(name => name === "Category" ? "Genre" : name)];
+  for (const headers of files) {
+    const { library: rules, close } = library();
+    try {
+      const preview = rules.previewCsv(csvLines(headers, csvCells));
+      assert.deepEqual([preview.warning_rows, preview.error_rows, preview.details], [0, 0, csvFields.slice(1)], headers.join());
+      rules.importCsv(csvLines(headers, csvCells));
+      assert.deepEqual(fieldsOf(entryOf(rules, "N-1")), csvStored, headers.join());
+    } finally { close(); }
+  }
+});
+
+test("an older header keeps winning over a newly read one", () => {
+  const { library: rules, close } = library();
+  try {
+    rules.importCsv(csvLines(["Category", "Genre", "Inventory number", "Inventarnr.", "Title"], ["new", "old", "new number", "O-1", "T"]));
+    assert.equal(entryOf(rules, "O-1").genre, "old");
+  } finally { close(); }
+});
+
+test("a media type is read by its code or name in any case", () => {
+  const names = { book: ["book", "Buch", "BOOK"], dvd: ["dvd", "DVD"], cd: ["CD"], magazine: ["magazine", "Zeitschrift", "Magazine"], other: ["Sonstiges", "other"] };
+  const { library: rules, close } = library();
+  try {
+    for (const [type, spellings] of Object.entries(names)) {
+      for (const spelling of spellings) assert.equal(rules.previewCsv(csvLines(["title", "catalog_id", "media type"], ["T", "C", ` ${spelling} `])).rows[0].type, type, spelling);
+    }
+  } finally { close(); }
+});
+
+test("a file from elsewhere is still trimmed and drops the ISBN keine", () => {
+  const { library: rules, close } = library();
+  try {
+    rules.importCsv(csvLines(["Titel", "Inventarnr.", "ISBN", "Beschreibung"], ['"  Padded  "', "  P-1 ", "Keine", '"\t=x "']));
+    const entry = entryOf(rules, "P-1");
+    assert.deepEqual([entry.title, entry.isbn, entry.description, entry.language, entry.type], ["Padded", "", "=x", "German", "book"]);
+  } finally { close(); }
+});
+
+test("a file without the new columns imports as before", () => {
+  const { library: rules, close } = library();
+  try {
+    rules.importCsv(csvLines(["title", "catalog_id"], ["Bare", "B-1"]), "skip", "Danish");
+    assert.deepEqual(fieldsOf(entryOf(rules, "B-1")), ["B-1", "Bare", "", "", "", "", "", "book", "Danish", "", "", "", "", "", ""]);
+  } finally { close(); }
+});
+
+test("invalid year, media type and age warn, are not imported, and keep stored values including 0", () => {
+  const { library: rules, close } = library();
+  try {
+    const headers = ["title", "catalog_id", "year", "media type", "recommended from (age)"];
+    const invalid = csvLines(headers, ["Bad", "Z-1", "19999", "vinyl", "100"], ["Also bad", "Z-2", "-1", "Film", "1.5"]);
+    const preview = rules.previewCsv(invalid);
+    assert.deepEqual([preview.warning_rows, preview.rows[0].warnings], [2, ["Year is invalid", "Media type is unknown", "Age is invalid"]]);
+    assert.equal(rules.importCsv(invalid).success_count, 2);
+    assert.deepEqual(["year", "type", "min_age"].map(key => entryOf(rules, "Z-1")[key]), ["", "book", ""]);
+    rules.saveCatalog({ ...entryOf(rules, "Z-1"), year: "0", min_age: "0", type: "dvd" });
+    assert.equal(rules.importCsv(invalid, "update").updated_count, 2);
+    assert.deepEqual(["year", "type", "min_age"].map(key => entryOf(rules, "Z-1")[key]), ["0", "dvd", "0"]);
+  } finally { close(); }
+});
+
+test("too long text is an error that rolls back no other row", () => {
+  const limits = [["author", 255], ["publisher", 255], ["category", 100], ["isbn", 20], ["language", 50], ["location", 100], ["call number", 50], ["series", 255], ["volume", 20], ["description", 1000000]];
+  const { library: rules, close } = library();
+  try {
+    for (const [index, [header, limit]] of limits.entries()) {
+      const file = csvLines(["title", "catalog_id", header], ["Fits", `F-${index}`, "x".repeat(limit)], ["Long", `L-${index}`, "x".repeat(limit + 1)]);
+      const result = rules.importCsv(file);
+      assert.deepEqual([result.success_count, result.errors], [1, [{ row_number: 2, error: "Field is too long" }]], header);
+    }
+  } finally { close(); }
+});
+
+test("a CSV update with empty cells or missing columns keeps every detail", () => {
+  const { library: rules, close } = library();
+  try {
+    rules.importCsv(csvLines(csvHeaders.English, csvCells));
+    const empty = ["N-1", "A title", ...csvCells.slice(2).map((_, index) => index % 2 ? "   " : "")];
+    for (const file of [csvLines(csvHeaders.English, empty), csvLines(["Title", "Inventory number"], ["A title", "N-1"])]) {
+      assert.equal(rules.importCsv(file, "update").updated_count, 1);
+      assert.deepEqual(fieldsOf(entryOf(rules, "N-1")), csvStored);
+    }
+    rules.importCsv(csvLines(["Title", "Inventory number", "Location"], ["A title", "N-1", "Shelf 2"]), "update");
+    assert.deepEqual([entryOf(rules, "N-1").location, entryOf(rules, "N-1").type, entryOf(rules, "N-1").year], ["Shelf 2", "magazine", "1999"]);
+  } finally { close(); }
+});
+
+test("rows with a retirement date are skipped unless chosen, and a retired copy stays retired", () => {
+  const { library: rules, acquisitions, close, bookId } = library();
+  try {
+    const number = rules.listCatalog()[0].catalog_id;
+    acquisitions.retire({ itemIds: [bookId], date: localDate(new Date()), reason: "lost", note: "" });
+    for (const header of ["Retired on", "Ausgesondert am"]) {
+      const file = csvLines(["Title", "Inventory number", "Status", header], ["Changed", number, "Retired", "2020-01-31"], [`New ${header}`, `R-${header.length}`, "Retired", "2020-01-31"]);
+      assert.deepEqual(rules.previewCsv(file).rows.map(row => row.retired), [true, true]);
+      assert.deepEqual(rules.previewCsv(file).details, ["title"]);
+      for (const omittedOrFalse of [[], [false]]) {
+        assert.deepEqual(rules.importCsv(file, "update", "German", ...omittedOrFalse), { success_count: 0, skipped_count: 2, updated_count: 0, error_count: 0, errors: [] });
+      }
+      assert.equal(entryOf(rules, `R-${header.length}`), undefined);
+    }
+    assert.throws(() => rules.importCsv("title,catalog_id\n", "skip", "German", "yes"), code("ERR_INPUT"));
+    const file = csvLines(["Title", "Inventory number", "Status", "Retired on"], ["Changed", number, "On loan", "2020-01-31"], ["New", "R-9", "Retired", "2020-01-31"]);
+    const result = rules.importCsv(file, "update", "German", true);
+    assert.deepEqual([result.updated_count, result.success_count], [1, 1]);
+    const books = Object.fromEntries(rules.listBooks().map(book => [book.title, book]));
+    assert.deepEqual([books.Changed.status, Boolean(books.Changed.retirement)], ["available", true]);
+    assert.deepEqual([books.New.status, books.New.retirement], ["available", undefined]);
+  } finally { close(); }
+});
+
+/** The cells of a file the export wrote, read without the import's rules. */
+const exportedRows = bytes => {
+  const text = Buffer.from(bytes).toString("utf8");
+  return text.slice(1, -2).split("\r\n").map(line => line.slice(1, -1).split('";"').map(cell => cell.replaceAll('""', '"')));
+};
+/** Every value an export has to bring back, with the awkward ones. */
+const awkward = [
+  { catalog_id: "  1/26", title: "  Padded title  ", author: "Jörg Müller", isbn: "9783551551672", year: "0", min_age: "0" },
+  { catalog_id: "1/26", title: "Über Bäume; ein \"Jahr\"", description: "First line\r\nSecond line; with \"quotes\"\n'apostrophe'", series_volume: "007" },
+  { catalog_id: "007", title: "=1+1", author: "'=Zitat", publisher: "+49 Verlag", genre: "-Minus", location: "@Regal", call_number: "1 A", series: "＝Reihe" },
+  { catalog_id: "X-1", title: "\tStarts with a tab", author: "\t=tab and formula", isbn: "keine", description: "   " },
+  { catalog_id: "X-2", title: "  =after spaces", author: "\n@after a break", publisher: "\u0007+after a control", location: "＋full", series: "－full", call_number: "＠full" },
+  { catalog_id: "X-3", title: "\t\t", author: "\tplain tab", publisher: "１２３", language: "Deutsch " },
+  ...["book", "dvd", "cd", "magazine", "other"].map((type, index) => ({ catalog_id: `T-${index}`, title: `A ${type}`, type, year: "2001", min_age: "12", description: "MiniBiblio-CSV 1" }))
+].map(entry => ({ author: "", isbn: "", publisher: "", year: "", description: "", genre: "", language: "German", location: "", type: "book", call_number: "", min_age: "", series: "", series_volume: "", ...entry }));
+// A title of nothing but tabs cannot be stored.
+awkward[5].title = "\t\tx";
+const awkwardFields = ["catalog_id", "title", "author", "isbn", "publisher", "year", "description", "genre", "language", "location", "type", "call_number", "min_age", "series", "series_volume"];
+const valuesOf = rules => Object.fromEntries(rules.listCatalog().map(entry => [entry.catalog_id, Object.fromEntries(awkwardFields.map(key => [key, entry[key]]))]));
+/** A library holding exactly the awkward records, written past the form, which would trim the shelving awkwardFields. */
+function awkwardLibrary() {
+  const path = nextPath();
+  const opened = openLibrary(path);
+  for (const entry of awkward) {
+    const { year, min_age, ...rest } = entry;
+    const values = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== ""));
+    sql(path, db => {
+      const columns = { id: `id-${entry.catalog_id}`, status: "available", created_at: "2026-01-02T03:04:05.000Z", updated_at: "2026-01-02T03:04:05.000Z", ...values, ...(year && { year: Number(year) }), ...(min_age && { min_age: Number(min_age) }) };
+      db.prepare(`INSERT INTO parity_catalog_items (${Object.keys(columns).join(",")}) VALUES (${Object.keys(columns).map(() => "?").join(",")})`).run(...Object.values(columns));
+    });
+  }
+  return { path, ...opened };
+}
+
+test("the export is UTF-8 with a byte order mark, semicolons, CRLF, quoted cells and a format column", () => {
+  const { library: rules, close } = library();
+  try {
+    for (const [language, headers] of Object.entries({ de: csvHeaders.German, en: csvHeaders.English })) {
+      const bytes = rules.exportCsv(false, language);
+      assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+      const text = Buffer.from(bytes).toString("utf8").slice(1);
+      assert.ok(text.startsWith(`"${headers[0]}";"${headers[1]}";`) && text.endsWith(';""\r\n'), text);
+      assert.deepEqual(exportedRows(bytes)[0], [...headers, "Status", "MiniBiblio-CSV 1"]);
+      const number = rules.listCatalog()[0].catalog_id;
+      assert.deepEqual(exportedRows(bytes)[1], [`\t${number}`, "Fictional item", "", "", "", "", "", language === "de" ? "Buch" : "Book", "English", "", "", "", "", "", "", language === "de" ? "Verfügbar" : "Available", ""]);
+    }
+  } finally { close(); }
+});
+
+test("the export orders copies by inventory number and holds retired ones only when asked", () => {
+  const { path, library: rules, acquisitions, close } = library();
+  try {
+    for (const title of ["B", "A1", "10/2020", "9/2020", "Gone"]) rules.saveCatalog({ ...item, title });
+    const id = title => rules.listCatalog().find(entry => entry.title === title).id;
+    // Numbers with four-digit years, so that the order does not depend on today.
+    sql(path, db => {
+      for (const [title, number] of [["Fictional item", "2/2019"], ["B", "B"], ["A1", "A1"], ["10/2020", "10/2020"], ["9/2020", "9/2020"], ["Gone", "1/2020"]]) db.prepare("UPDATE parity_catalog_items SET catalog_id=? WHERE title=?").run(number, title);
+    });
+    acquisitions.retire({ itemIds: [id("Gone")], date: localDate(new Date()), reason: "worn_out", note: "Secret retirement note" });
+    const numbers = rows => rows.slice(1).map(row => row[0].replace(/^\t/, ""));
+    const without = exportedRows(rules.exportCsv(false, "en"));
+    assert.deepEqual(numbers(without), ["2/2019", "9/2020", "10/2020", "A1", "B"]);
+    assert.ok(!without[0].includes("Retired on") && !without[0].includes("Retirement reason"));
+    for (const [language, status, reason, headers] of [["en", "Retired", "Worn out", ["Retired on", "Retirement reason"]], ["de", "Ausgesondert", "Verschlissen", ["Ausgesondert am", "Aussonderungsgrund"]]]) {
+      const rows = exportedRows(rules.exportCsv(true, language));
+      assert.deepEqual(numbers(rows), ["2/2019", "1/2020", "9/2020", "10/2020", "A1", "B"]);
+      assert.deepEqual(rows[0].slice(-4), ["Status", ...headers, "MiniBiblio-CSV 1"]);
+      assert.deepEqual(rows[2].slice(-4), [status, localDate(new Date()), reason, ""]);
+      assert.deepEqual(rows[1].slice(-3), ["", "", ""]);
+    }
+  } finally { close(); }
+});
+
+test("the export holds catalog fields only, and text in them as typed", () => {
+  const { path, library: rules, acquisitions, close, bookId, patronId } = library();
+  try {
+    rules.savePatron({ ...rules.listPatrons()[0], first_name: "Borrowername", last_name: "Borrowerfamily", email: "secret@example.org", phone: "555123", address: "Secretstreet" });
+    rules.saveCatalog({ ...item, id: bookId, description: "Read by Frau Muster", cover: { source: "file", image: Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]).toString("base64") } });
+    acquisitions.addDonations({ date: localDate(new Date()), donor: "Donorname", items: [{ itemId: bookId }] });
+    const bought = rules.saveCatalog({ ...item, title: "Bought" });
+    acquisitions.saveInvoice({ supplier: "Suppliername", date: localDate(new Date()), shipping: 111, note: "Invoicenote", lines: [{ itemId: bought, price: 98765 }] });
+    rules.checkout(bookId, patronId, { dueDays: 7, notes: "Loannote" });
+    sql(path, db => db.prepare("UPDATE parity_catalog_items SET condition_notes='Conditionnote'").run());
+    const gone = rules.saveCatalog({ ...item, title: "Gone" });
+    acquisitions.retire({ itemIds: [gone], date: localDate(new Date()), reason: "sold", note: "Retirementnote" });
+    for (const language of ["de", "en"]) {
+      const bytes = rules.exportCsv(true, language), text = Buffer.from(bytes).toString("utf8");
+      for (const secret of ["Borrower", "secret@", "555123", "Secretstreet", "Donorname", "Suppliername", "Invoicenote", "98765", "987,65", "987.65", "Loannote", "Conditionnote", "Retirementnote", "/9j/", "file", "blue", patronId, bookId]) {
+        assert.ok(!text.includes(secret), `${language}: ${secret}`);
+      }
+      assert.ok(!Buffer.from(bytes).includes(Buffer.from([0xff, 0xd8, 0xff])));
+      const row = exportedRows(bytes).find(cells => cells[14] === "Read by Frau Muster");
+      assert.equal(row[15], language === "de" ? "Ausgeliehen" : "On loan");
+    }
+  } finally { close(); }
+});
+
+test("the export puts a tab before text a spreadsheet would run or rewrite", () => {
+  const { library: rules, close } = awkwardLibrary();
+  try {
+    const rows = exportedRows(rules.exportCsv(false, "en"));
+    const headers = rows[0];
+    const cell = (number, header) => rows.find(row => row[0] === (/^[\s]*\d/.test(number) ? `\t${number}` : number))[headers.indexOf(header)];
+    for (const [number, header, value] of [["007", "Title", "=1+1"], ["007", "Publisher", "+49 Verlag"], ["007", "Category", "-Minus"], ["007", "Location", "@Regal"], ["007", "Call number", "1 A"], ["007", "Series", "＝Reihe"],
+      ["X-2", "Title", "  =after spaces"], ["X-2", "Author", "\n@after a break"], ["X-2", "Publisher", "\u0007+after a control"], ["X-2", "Location", "＋full"], ["X-2", "Series", "－full"], ["X-2", "Call number", "＠full"],
+      ["X-3", "Publisher", "１２３"], ["X-1", "Author", "\t=tab and formula"], ["1/26", "Volume", "007"], ["  1/26", "ISBN", "9783551551672"]]) {
+      assert.equal(cell(number, header), `\t${value}`, `${number} ${header}`);
+    }
+    for (const [number, header, value] of [["007", "Author", "'=Zitat"], ["X-1", "Title", "\tStarts with a tab"], ["X-1", "ISBN", "keine"], ["X-3", "Author", "\tplain tab"], ["  1/26", "Year", "0"], ["  1/26", "Recommended from (age)", "0"], ["T-0", "Year", "2001"], ["T-0", "Recommended from (age)", "12"]]) {
+      assert.equal(cell(number, header), value, `${number} ${header}`);
+    }
+    assert.equal(cell("  1/26", "Title"), "  Padded title  ");
+  } finally { close(); }
+});
+
+test("text a spreadsheet would take for a date, a number or a truth value is protected and comes back exactly", () => {
+  const rewritten = [
+    "(1984)", ",5", "€ 5", "$ 3.50", "'99", "“2001”",
+    "November 1918", "August 1914", "Mai 2026", "mai 3", "  MÄRZ 1848", "Maerz/5", "Mär. 4", "Mrz-2", "Jänner 7", "Sept 1", "Dez. 24", "Okt5", "DEC/3", "May 1968", "Oct – 5", "jan.,2",
+    "WAHR", "falsch", "True", "FALSE", " wahr ",
+    // Already beginning with a tab: a second one protects them.
+    "\t(1984)", "\tNovember 1918", "\tWAHR", "\t\t€ 5"
+  ];
+  const ordinary = ["Die Verwandlung", "Anno 1984", "Mai", "November", "Mark 2", "Decade 5", "Maibaum 3", "Wahrheit", "True Grit", "falsch verbunden", "Der 1. Mai", "\tMai", "\tWahrheit", "\ttrue story"];
+  const source = library(), target = emptyLibrary();
+  try {
+    source.library.deleteCatalog(source.bookId);
+    for (const title of [...rewritten, ...ordinary]) source.library.saveCatalog({ ...item, title });
+    const file = source.library.exportCsv(false, "de");
+    const cells = exportedRows(file).slice(1).map(row => row[1]);
+    assert.deepEqual(cells.sort(), [...rewritten.map(title => `\t${title}`), ...ordinary].sort());
+    const titles = rules => rules.listCatalog().map(entry => entry.title).sort();
+    assert.equal(target.library.importCsv(file).success_count, rewritten.length + ordinary.length);
+    assert.deepEqual(titles(target.library), [...rewritten, ...ordinary].sort());
+    for (const entry of target.library.listCatalog()) target.library.saveCatalog({ ...entry, title: "Changed" });
+    assert.equal(target.library.importCsv(file, "update").updated_count, rewritten.length + ordinary.length);
+    assert.deepEqual(titles(target.library), [...rewritten, ...ordinary].sort());
+  } finally { source.close(); target.close(); }
+});
+
+test("an export imports exactly into an empty library and in update mode, in both languages", () => {
+  const source = awkwardLibrary();
+  try {
+    const expected = valuesOf(source.library);
+    for (const entry of awkward) assert.deepEqual(expected[entry.catalog_id], Object.fromEntries(awkwardFields.map(key => [key, entry[key]])), "the source holds what was meant");
+    for (const language of ["de", "en"]) {
+      const file = source.library.exportCsv(false, language);
+      const { library: rules, close } = emptyLibrary();
+      try {
+        const preview = rules.previewCsv(file);
+        assert.deepEqual([preview.error_rows, preview.rows.filter(row => row.duplicate).length], [0, 0], language);
+        assert.deepEqual(rules.importCsv(file, "skip", "Fallback"), { success_count: awkward.length, skipped_count: 0, updated_count: 0, error_count: 0, errors: [] });
+        assert.deepEqual(valuesOf(rules), expected, `${language}: new copies`);
+        // Change every detail, then let the update bring it back.
+        for (const entry of rules.listCatalog()) rules.saveCatalog({ ...entry, title: "Changed", author: "Changed", isbn: "Changed", publisher: "Changed", year: "1111", description: "Changed", genre: "Changed", language: "Changed", location: "Changed", type: "other", call_number: "Changed", min_age: "99", series: "Changed", series_volume: "Changed" });
+        assert.equal(rules.importCsv(file, "update").updated_count, awkward.length);
+        const updated = valuesOf(rules);
+        for (const [number, values] of Object.entries(expected)) {
+          for (const key of awkwardFields) {
+            // Nothing in an empty or blank cell replaces a stored value.
+            const given = key === "type" || String(values[key]).trim() !== "";
+            if (given) assert.equal(updated[number][key], values[key], `${language}: ${number} ${key}`);
+            else assert.notEqual(updated[number][key], values[key], `${language}: ${number} ${key} stays`);
+          }
+        }
+      } finally { close(); }
+    }
+    // Over the unchanged source, an update changes nothing at all.
+    assert.equal(source.library.importCsv(source.library.exportCsv(false, "de"), "update").updated_count, awkward.length);
+    assert.deepEqual(valuesOf(source.library), expected);
+  } finally { source.close(); }
+});
+
+test("whitespace-only text is stored as exported in a new copy and replaces nothing in an update", () => {
+  const source = awkwardLibrary();
+  const target = emptyLibrary();
+  try {
+    const file = source.library.exportCsv(false, "en");
+    target.library.importCsv(file);
+    assert.equal(valuesOf(target.library)["X-1"].description, "   ");
+    const entry = target.library.listCatalog().find(found => found.catalog_id === "X-1");
+    target.library.saveCatalog({ ...entry, description: "Kept" });
+    target.library.importCsv(file, "update");
+    assert.equal(valuesOf(target.library)["X-1"].description, "Kept");
+  } finally { source.close(); target.close(); }
+});
+
+test("the same column names without the format column are read as before", () => {
+  const { library: rules, close } = library();
+  try {
+    const quoted = cells => cells.map(cell => `"${cell}"`).join(";");
+    rules.importCsv(Buffer.from(`\uFEFF${quoted(csvHeaders.German)}\r\n${quoted(csvCells.map((cell, index) => index === 5 ? "keine" : `  ${cell}  `))}\r\n`));
+    assert.deepEqual(fieldsOf(entryOf(rules, "N-1")), csvStored.map((value, index) => index === 5 ? "" : value));
+    rules.importCsv(Buffer.from(`"Titel";"Inventarnr."\r\n"\t=x";"\t2/26"\r\n`));
+    assert.equal(entryOf(rules, "2/26").title, "=x");
+    // Only the exact header names the format.
+    for (const [index, marker] of [" MiniBiblio-CSV 1", "minibiblio-csv 1", "MiniBiblio-CSV 2"].entries()) {
+      const number = `M-${index}`;
+      rules.importCsv(Buffer.from(`"Titel";"Inventarnr.";"ISBN";"${marker}"\r\n"  Spaced  ";"${number}";"keine";""\r\n`));
+      assert.deepEqual([entryOf(rules, number).title, entryOf(rules, number).isbn], ["Spaced", ""], marker);
+    }
+  } finally { close(); }
+});
+
+test("an export edited below the header keeps the format's rules, and blank required values spare the other rows", () => {
+  const { library: rules, close } = emptyLibrary();
+  try {
+    const row = (title, number, language = "German", year = "") => `"${title}";"${number}";"${language}";"${year}";""`;
+    const file = Buffer.from(`\uFEFF"Title";"Inventory number";"Language";"Year";"MiniBiblio-CSV 1"\r\n${[row("   ", "E-1"), row("Title", "  "), row(" Edge ", " E-3 ", "   ", " 1999 "), row("Good", "E-4", "")].join("\r\n")}\r\n`);
+    assert.deepEqual(rules.previewCsv(file).rows.map(entry => entry.errors), [["Title is required"], ["Inventory number is required"], [], []]);
+    assert.deepEqual(rules.importCsv(file, "skip", "Fallback"), { success_count: 2, skipped_count: 0, updated_count: 0, error_count: 2, errors: [{ row_number: 1, error: "Title is required" }, { row_number: 2, error: "Inventory number is required" }] });
+    assert.deepEqual(["title", "language", "year"].map(key => entryOf(rules, " E-3 ")[key]), [" Edge ", "Fallback", "1999"]);
+    assert.equal(entryOf(rules, "E-4").language, "Fallback");
+  } finally { close(); }
+});
+
+/** An open library without any record. */
+function emptyLibrary() {
+  const path = nextPath();
+  return { path, ...openLibrary(path) };
+}
+
+test("importing an export of a lent copy and one with a cover creates available copies without loan or cover", () => {
+  const source = library(), target = emptyLibrary();
+  try {
+    source.library.saveCatalog({ ...item, id: source.bookId, cover: { source: "file", image: Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]).toString("base64") } });
+    const lent = source.library.saveCatalog({ ...item, title: "Lent" });
+    source.library.checkout(lent, source.patronId, { dueDays: 7, notes: "" });
+    assert.equal(target.library.importCsv(source.library.exportCsv(false, "de")).success_count, 2);
+    assert.deepEqual(target.library.listBooks().map(book => [book.status, book.history.length, book.cover, book.retirement]), [["available", 0, undefined, undefined], ["available", 0, undefined, undefined]]);
+  } finally { source.close(); target.close(); }
 });
 
 test("a cover goes with its deleted medium and with a legacy import", () => {
@@ -529,6 +1132,38 @@ test("saving keeps, replaces or removes a cover and lists it without contents", 
     rules.saveCatalog({ ...item, title: "New with a cover", cover: { source: "file", image: first } });
     assert.equal(rules.listCatalog().find(entry => entry.title === "New with a cover").cover.source, "file");
     assert.equal(rules.listCatalog().find(entry => entry.id === bookId).cover, undefined, "each medium has its own cover");
+  } finally { close(); }
+});
+
+test("a new record takes a cover of its own from another and saving names the record", () => {
+  const { path, library: rules, close, bookId } = coveredLibrary();
+  try {
+    const source = id => covers(path).find(row => row.catalog_item_id === id);
+    const contents = row => row && [row.source, row.isbn, row.image && base64(row.image)];
+    const [stored, reference] = [bookId, rules.listCatalog().find(entry => entry.title === "National Library").id];
+    const create = values => rules.saveCatalog({ ...item, ...values });
+    for (const from of [stored, reference]) {
+      const id = create({ title: "Another copy", coverFrom: from });
+      assert.equal(rules.listCatalog().find(entry => entry.id === id).title, "Another copy", "the returned ID names the record");
+      assert.deepEqual(contents(source(id)), contents(source(from)));
+    }
+    assert.deepEqual(contents(source(create({ coverFrom: reference }))), ["dnb", "9783551551672", null], "no picture of the National Library");
+
+    assert.equal(source(create({ coverFrom: stored, cover: null })), undefined, "removed");
+    const chosen = base64(jpeg(100, 3));
+    assert.deepEqual(contents(source(create({ coverFrom: stored, cover: { source: "file", image: chosen } }))), ["file", null, chosen], "replaced");
+    assert.equal(source(create({ coverFrom: "missing" })), undefined);
+    assert.equal(source(create({})), undefined);
+
+    const plain = create({ title: "Without a cover" });
+    assert.equal(rules.saveCatalog({ ...item, id: plain, coverFrom: stored }), plain);
+    assert.equal(source(plain), undefined, "editing ignores it");
+
+    const copy = create({ coverFrom: stored }), before = contents(source(copy));
+    rules.saveCatalog({ ...item, id: stored, cover: { source: "file", image: chosen } });
+    assert.deepEqual(contents(source(copy)), before);
+    rules.saveCatalog({ ...item, id: stored, cover: null });
+    assert.deepEqual(contents(source(copy)), before);
   } finally { close(); }
 });
 
@@ -790,4 +1425,139 @@ test("borrowers are the active patrons with their membership numbers, ordered by
     assert.ok(first.membershipId < second.membershipId, "namesakes by number");
     assert.ok([first.id, second.id].includes(patronId));
   } finally { close(); }
+});
+
+test("inventory numbers of the form number/year sort by year, then number, before all others", () => {
+  const today = new Date(2026, 5, 15);
+  const sorted = list => [...list].sort((a, b) => compareInventoryNumbers(a, b, today));
+  assert.deepEqual(sorted(["MB-10", "1/2010", "    3/9", "1/200", "2/09", "MB-2", "1/98", "1/9"]),
+    ["1/98", "1/9", "2/09", "    3/9", "1/2010", "1/200", "MB-2", "MB-10"]);
+  assert.deepEqual(sorted(["10 / 26", "2/26", "11/25"]), ["11/25", "2/26", "10 / 26"]);
+  // The current two-digit year belongs to this century, the next one to the last.
+  assert.deepEqual(sorted(["1/26", "1/27", "1/2000"]), ["1/27", "1/2000", "1/26"]);
+  assert.ok(compareInventoryNumbers("1/27", "1/26", new Date(2027, 0, 1)) > 0);
+  // Texts the collator takes for equal still have one order, and mixed forms order consistently.
+  const ordered = sorted(["1/26", "01/26", " 1/26", "1/2026", "MB-1", "MB-01", "1/200", "9", "09"]);
+  assert.deepEqual(sorted([...ordered].reverse()), ordered);
+  for (let first = 0; first < ordered.length; first++) {
+    for (let second = first + 1; second < ordered.length; second++) {
+      assert.ok(compareInventoryNumbers(ordered[first], ordered[second], today) < 0, `${ordered[first]} before ${ordered[second]}`);
+      assert.ok(compareInventoryNumbers(ordered[second], ordered[first], today) > 0, `${ordered[second]} after ${ordered[first]}`);
+    }
+  }
+});
+
+test("a medium carries the time its record was created as the date it was added", () => {
+  const before = new Date().toISOString();
+  const { path, library: rules, close, bookId } = library();
+  const added = id => rules.listBooks().find(book => book.id === id).addedAt;
+  try {
+    const created = added(bookId);
+    assert.ok(created >= before && created <= new Date().toISOString());
+    // An old creation date shows that later changes keep it.
+    sql(path, db => db.prepare("UPDATE parity_catalog_items SET created_at='2020-05-01T10:00:00Z' WHERE id=?").run(bookId));
+    rules.saveCatalog({ ...item, id: bookId, title: "Renamed" });
+    assert.equal(added(bookId), "2020-05-01T10:00:00Z", "edit");
+    const number = rules.listCatalog()[0].catalog_id;
+    const imported = new Date().toISOString();
+    assert.equal(rules.importCsv(Buffer.from(`title,catalog_id\nUpdated,${number}\n`), "update").updated_count, 1);
+    assert.equal(rules.importCsv(Buffer.from("title,catalog_id\nInserted,C-9\n")).success_count, 1);
+    assert.equal(added(bookId), "2020-05-01T10:00:00Z", "CSV update");
+    assert.ok(rules.listBooks().find(book => book.catalogId === "C-9").addedAt >= imported, "CSV insert");
+    assert.ok(!unusedMedia(rules.listBooks(), 1, new Date()).some(book => book.catalogId === "C-9"), "a CSV insert is not unused");
+    const stamp = "2019-03-04T05:06:07+01:00", id = "11111111-1111-4111-8111-111111111111";
+    const patron = "22222222-2222-4222-8222-222222222222", lentAt = "2022-06-15T12:00:00Z";
+    rules.replaceLegacy({ data: {
+      catalog_items: [{ id, catalog_id: "1/19", type: "book", title: "Old", author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "German", location: null, status: "available", created_at: stamp, updated_at: stamp }],
+      patrons: [{ id: patron, membership_id: "LIB-22", first_name: "Fictional", last_name: "Patron", email: null, phone: null, address: null, birthdate: null, status: "active", created_at: stamp, updated_at: stamp }],
+      loans: [{ id: "33333333-3333-4333-8333-333333333333", loan_id: "L-1", catalog_item_id: id, patron_id: patron, checkout_date: lentAt, due_date: "2022-06-29T12:00:00Z", return_date: "2022-06-20T12:00:00Z", status: "returned", notes: null, created_at: lentAt, updated_at: lentAt }],
+      app_settings: []
+    } });
+    assert.equal(added(id), stamp, "legacy import");
+    const [listed] = unusedMedia(rules.listBooks(), 3, new Date(2026, 11, 26, 12));
+    assert.deepEqual([listed?.id, calendarDay(listed?.addedAt), lastLoanDate(listed)], [id, localDate(stamp), localDate(lentAt)], "eligible with both exported dates");
+  } finally { close(); }
+});
+
+/** A copy as the media list holds it, added long ago and never lent unless said otherwise. */
+const copy = (title, change = {}) => ({ id: title, catalogId: title, title, status: "available", addedAt: local(2020, 1, 1).toISOString(), history: [], ...change });
+const lentOn = (...days) => days.map(([year, month, day]) => ({ checkoutAt: local(year, month, day).toISOString(), returnedAt: local(2026, 12, 1).toISOString() }));
+const titles = books => books.map(book => book.title);
+/** Made inside each test: the zone checks above can leave another zone in effect. */
+const reviewDay = () => local(2026, 12, 26);
+
+test("only copies neither added nor lent within the period are listed", () => {
+  assert.equal(reviewBoundary(3, reviewDay()), "2023-12-26");
+  const books = [
+    copy("never lent"),
+    copy("lent the day before", { history: lentOn([2023, 12, 25]) }),
+    copy("lent on the first day", { history: lentOn([2023, 12, 26]) }),
+    copy("added the day before", { addedAt: local(2023, 12, 25, 23, 59).toISOString() }),
+    copy("added on the first day", { addedAt: local(2023, 12, 26, 0, 0).toISOString() }),
+    // Returned this month, but the loan itself began before the period.
+    copy("returned lately", { history: lentOn([2022, 5, 1]) }),
+    copy("lent again", { history: lentOn([2024, 1, 1], [2021, 1, 1]) }),
+    copy("retired", { retirement: { date: "2025-01-01", reason: "lost", note: "", locked: false } }),
+    copy("on loan", { patron: "Anna Beispiel", status: "borrowed" }),
+    copy("borrowed without a loan", { status: "borrowed" }),
+    copy("damaged", { status: "damaged" }),
+    copy("lost", { status: "lost" }),
+    copy("without a date", { addedAt: undefined })
+  ];
+  assert.deepEqual(titles(unusedMedia(books, 3, reviewDay())).sort(), ["added the day before", "damaged", "lent the day before", "lost", "never lent", "returned lately"]);
+  assert.deepEqual(titles(unusedMedia(books, 5, reviewDay())).sort(), ["damaged", "lost", "never lent"]);
+});
+
+test("the period begins on a local calendar date, on 1 March for a missing 29 February", () => {
+  const leapDay = local(2028, 2, 29);
+  assert.equal(reviewBoundary(1, leapDay), "2027-03-01");
+  assert.deepEqual(titles(unusedMedia([copy("28 February", { history: lentOn([2027, 2, 28]) }), copy("1 March", { history: lentOn([2027, 3, 1]) })], 1, leapDay)), ["28 February"]);
+  // An ordinary day keeps its month and day, also in a year without 29 February.
+  assert.equal(reviewBoundary(1, local(2028, 7, 15)), "2027-07-15");
+  assert.equal(reviewBoundary(1, local(2028, 3, 1)), "2027-03-01");
+  inTimeZones(() => {
+    // The later moment has the earlier text.
+    const history = [{ checkoutAt: "2023-12-26T00:30:00+14:00" }, { checkoutAt: "2023-12-25T20:00:00-10:00" }];
+    assert.equal(lastLoanDate(copy("offsets", { history })), "2023-12-26");
+    assert.deepEqual(unusedMedia([copy("offsets", { history })], 3, reviewDay()), []);
+  }, ["Europe/Berlin"]);
+});
+
+test("the longest unused copy comes first, then by title and inventory number", () => {
+  const books = [
+    copy("lent four years ago", { addedAt: local(2018, 1, 1).toISOString(), history: lentOn([2022, 6, 1]) }),
+    copy("lent five years ago", { history: lentOn([2021, 6, 1]) }),
+    copy("B", { catalogId: "1/20" }),
+    copy("A", { catalogId: "10/26" }),
+    copy("A", { catalogId: "2/26" }),
+    copy("A", { catalogId: "10/25" }),
+    copy("added six years ago", { addedAt: local(2020, 1, 1).toISOString() })
+  ];
+  assert.deepEqual(unusedMedia(books, 3, reviewDay()).map(book => [book.title, book.catalogId]), [
+    ["A", "10/25"], ["A", "2/26"], ["A", "10/26"], ["added six years ago", "added six years ago"], ["B", "1/20"],
+    ["lent five years ago", "lent five years ago"], ["lent four years ago", "lent four years ago"]
+  ]);
+});
+
+test("a stored date without a time is that calendar day, a moment its local day", () => inTimeZones(() => {
+  // 9 March 2025 is the day the clocks change in New York.
+  assert.equal(calendarDay("2025-03-09"), "2025-03-09");
+  assert.equal(calendarDay(local(2025, 3, 9, 0, 0).toISOString()), "2025-03-09");
+  assert.equal(calendarDay(local(2025, 3, 8, 23, 59).toISOString()), "2025-03-08");
+  const lent = checkoutAt => copy(checkoutAt, { history: [{ checkoutAt }] });
+  const books = ["2025-03-09", "2025-03-08", local(2025, 3, 9, 0, 0).toISOString(), local(2025, 3, 8, 23, 59).toISOString()].map(lent);
+  assert.deepEqual(titles(unusedMedia(books, 3, local(2028, 3, 9))).sort(), [books[1].title, books[3].title].sort());
+  assert.deepEqual(titles(unusedMedia([copy("added on the day", { addedAt: "2025-03-09" }), copy("added before", { addedAt: "2025-03-08" })], 3, local(2028, 3, 9))), ["added before"]);
+}));
+
+test("a copy with a date that cannot be read is not listed", () => {
+  const old = lentOn([2020, 6, 1])[0];
+  for (const value of ["", "unknown", "2020-13-45"]) assert.equal(calendarDay(value), undefined, value);
+  const books = [
+    copy("readable", { history: [old] }),
+    copy("added unreadable", { addedAt: "unknown" }),
+    copy("only loan unreadable", { history: [{ checkoutAt: "unknown" }] }),
+    copy("one loan unreadable", { history: [old, { checkoutAt: "" }] })
+  ];
+  assert.deepEqual(titles(unusedMedia(books, 3, reviewDay())), ["readable"]);
 });

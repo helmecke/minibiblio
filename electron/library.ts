@@ -3,8 +3,11 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Book, LendingRefusal, Loan, Patron as Borrower } from "../src/api";
 import { MAX_COPIES, type Origin, type Retirement } from "../src/acquisitions";
 import { addCalendarDays, defaultLoanPeriods, exceedsMaximum, extendedDueDate, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
-import type { Catalog, CatalogInput, CsvPreview, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, PatronLoan, Report, ReportRequest, Settings } from "../src/domain";
-import { previewCsv } from "./csv";
+import type { Catalog, CatalogInput, CsvPreview, CsvPreviewRow, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, PatronLoan, Report, ReportRequest, Settings } from "../src/domain";
+import { compareInventoryNumbers } from "../src/cataloguing";
+import { translate, type Language } from "../src/i18n";
+import { reasonKeys } from "../src/validation";
+import { previewCsv, writeCsv } from "./csv";
 import type { LegacyDocument } from "./legacy";
 import { now, oneOf, Records, text } from "./records";
 import type { CatalogRecord, LoanRecord, PatronRecord } from "./records";
@@ -22,6 +25,29 @@ type ReturnReceipt = {
 export function yearValue(year: string): number | null {
   if (typeof year !== "string" || (year !== "" && !/^\d{1,4}$/.test(year))) throw new LibraryError("ERR_INPUT", "Invalid year");
   return year ? Number(year) : null;
+}
+
+/** The record fields a CSV row gives a value for; `counts` says which text is one. */
+function csvValues(row: CsvPreviewRow, counts: (value: string) => boolean = () => true): Partial<CatalogRecord> {
+  const { title, author, publisher, year, isbn, genre, type, language, location, call_number, min_age, series, series_volume, description } = row;
+  const values = { title, author, publisher, isbn, genre, type, language, location, call_number, series, series_volume, description,
+    year: year == null ? null : Number(year), min_age: min_age == null ? null : Number(min_age) };
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value != null && (typeof value !== "string" || counts(value))));
+}
+
+/** The stored form of the shelving details as typed: without surrounding spaces. A detail not given is left out, so that it stays. */
+function shelvingValues(input: CatalogInput): Partial<CatalogRecord> {
+  const values: Partial<CatalogRecord> = {};
+  for (const key of ["call_number", "min_age", "series", "series_volume"] as const) {
+    const given: unknown = input[key];
+    if (given === undefined) continue;
+    if (typeof given !== "string") throw new LibraryError("ERR_INPUT", `Invalid ${key}`);
+    const value = given.trim();
+    if (key !== "min_age") values[key] = value || null;
+    else if (!value || /^\d{1,2}$/.test(value)) values.min_age = value ? Number(value) : null;
+    else throw new LibraryError("ERR_INPUT", "Invalid min_age");
+  }
+  return values;
 }
 
 /** Circulation, catalog, patron, settings and report rules of one open library. Every change is atomic. */
@@ -45,7 +71,7 @@ export class Library {
     const covers = this.records.covers();
     return rows.map(book => {
       const loans = (history.all(book.id) as unknown as Required<Loan>[]).map(loan => ({ ...loan, status: loanStatusAt(loan.status, loan.dueDate, now) }));
-      return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", publisher: book.publisher ?? "", language: book.language, location: book.location ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron, origin: origins.get(book.id), retirement: retirements.get(book.id), undoReturn: this.undoableReturn(book.id)?.id, cover: covers.get(book.id) };
+      return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", publisher: book.publisher ?? "", language: book.language, location: book.location ?? "", type: book.type, callNumber: book.call_number ?? "", minAge: book.min_age?.toString() ?? "", series: book.series ?? "", seriesVolume: book.series_volume ?? "", addedAt: book.created_at, history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron, origin: origins.get(book.id), retirement: retirements.get(book.id), undoReturn: this.undoableReturn(book.id)?.id, cover: covers.get(book.id) };
     });
   }
   /** For display. Lists carry covers without contents. */
@@ -147,13 +173,13 @@ export class Library {
 
   listCatalog(): Catalog[] {
     const covers = this.records.covers();
-    return this.records.catalogItems().map(c => ({ cover: covers.get(c.id), id: c.id, catalog_id: c.catalog_id, title: c.title, type: c.type, status: c.status, language: c.language, author: c.author ?? "", isbn: c.isbn ?? "", publisher: c.publisher ?? "", year: c.year?.toString() ?? "", description: c.description ?? "", genre: c.genre ?? "", location: c.location ?? "" })).sort((a, b) => b.catalog_id.localeCompare(a.catalog_id, undefined, { numeric: true, sensitivity: "base" }));
+    return this.records.catalogItems().map(c => ({ cover: covers.get(c.id), id: c.id, catalog_id: c.catalog_id, title: c.title, type: c.type, status: c.status, language: c.language, author: c.author ?? "", isbn: c.isbn ?? "", publisher: c.publisher ?? "", year: c.year?.toString() ?? "", description: c.description ?? "", genre: c.genre ?? "", location: c.location ?? "", call_number: c.call_number ?? "", min_age: c.min_age?.toString() ?? "", series: c.series ?? "", series_volume: c.series_volume ?? "" })).sort((a, b) => b.catalog_id.localeCompare(a.catalog_id, undefined, { numeric: true, sensitivity: "base" }));
   }
-  /** Creates with the next free catalog ID when `id` is absent. */
-  saveCatalog(c: CatalogInput): void {
+  /** Creates with the next free catalog ID when `id` is absent. Returns the record ID. */
+  saveCatalog(c: CatalogInput): string {
     if (!c || typeof c !== "object") throw new LibraryError("ERR_INPUT", "Invalid catalog item");
-    const item = { title: c.title, author: c.author || null, isbn: c.isbn || null, publisher: c.publisher || null, year: yearValue(c.year), description: c.description || null, genre: c.genre || null, language: c.language, location: c.location || null, type: c.type, status: c.status };
-    this.records.transaction(() => {
+    const item = { title: c.title, author: c.author || null, isbn: c.isbn || null, publisher: c.publisher || null, year: yearValue(c.year), description: c.description || null, genre: c.genre || null, language: c.language, location: c.location || null, type: c.type, status: c.status, ...shelvingValues(c) };
+    return this.records.transaction(() => {
       // "borrowed" is set by checkout. Legacy records already borrowed without a loan stay editable.
       if (c.status === "borrowed" && !(c.id && this.records.catalogItem(c.id)?.status === "borrowed")) throw new LibraryError("ERR_BORROWED", "Only checkout can mark an item borrowed");
       if (c.id) {
@@ -164,6 +190,8 @@ export class Library {
       }
       const itemId = c.id || this.addItem(item);
       if (c.cover !== undefined) this.records.setCover(itemId, c.cover);
+      else if (!c.id && c.coverFrom) this.records.copyCover(c.coverFrom, itemId);
+      return itemId;
     });
   }
   /** Adds a copy under the next free catalog ID and returns its record ID. */
@@ -256,22 +284,43 @@ export class Library {
     return preview.next_id;
   }
 
+  /** The whole catalog as a CSV file, one row per copy, by inventory number. */
+  exportCsv(includeRetired: boolean, language: Language): Uint8Array {
+    const retired = this.db.prepare("SELECT catalog_item_id AS itemId, retired_on, reason FROM acq_retirements").all() as unknown as { itemId: string; retired_on: string; reason: Retirement["reason"] }[];
+    const retirements = new Map(retired.map(entry => [entry.itemId, entry]));
+    const today = new Date();
+    const rows = this.records.catalogItems().filter(item => includeRetired || !retirements.has(item.id))
+      .sort((a, b) => compareInventoryNumbers(a.catalog_id, b.catalog_id, today))
+      .map(item => {
+        const retirement = retirements.get(item.id);
+        return {
+          catalog_id: item.catalog_id, title: item.title, author: item.author ?? "", publisher: item.publisher ?? "", year: item.year?.toString(), isbn: item.isbn ?? "",
+          genre: item.genre ?? "", type: translate(language, item.type), language: item.language, location: item.location ?? "", call_number: item.call_number ?? "",
+          min_age: item.min_age?.toString(), series: item.series ?? "", series_volume: item.series_volume ?? "", description: item.description ?? "",
+          status: translate(language, retirement ? "retired" : item.status), retired_on: retirement?.retired_on, reason: retirement && translate(language, reasonKeys[retirement.reason])
+        };
+      });
+    return Buffer.from(writeCsv(rows, language, includeRetired));
+  }
   previewCsv(input: string | Uint8Array): CsvPreview {
     return previewCsv(input, catalogId => this.records.catalogItemByNumber(catalogId) !== null);
   }
-  importCsv(input: string | Uint8Array, duplicateHandling: DuplicateHandling = "skip", defaultLanguage = "German"): CsvResult {
+  importCsv(input: string | Uint8Array, duplicateHandling: DuplicateHandling = "skip", defaultLanguage = "German", importRetired = false): CsvResult {
     oneOf(duplicateHandling, ["skip", "update"], "duplicate handling"); text(defaultLanguage, "language", 50);
+    if (typeof importRetired !== "boolean") throw new LibraryError("ERR_INPUT", "Invalid choice for retired rows");
     const preview = this.previewCsv(input);
     return this.records.transaction(() => {
       const result: CsvResult = { success_count: 0, skipped_count: 0, updated_count: 0, error_count: 0, errors: [] };
       for (const row of preview.rows) {
         if (row.status === "error" || !row.catalog_id || !row.title) { result.error_count++; result.errors.push({ row_number: row.row_number, error: row.errors.join("; ") }); continue; }
+        if (row.retired && !importRetired) { result.skipped_count++; continue; }
         const existing = this.records.catalogItemByNumber(row.catalog_id);
         if (existing) {
           if (duplicateHandling === "skip") { result.skipped_count++; continue; }
-          this.records.updateCatalogItem(existing.id, { title: row.title, author: row.author || existing.author, publisher: row.publisher || existing.publisher, genre: row.genre || existing.genre, isbn: row.isbn || existing.isbn }); result.updated_count++;
+          // A blank value never replaces a stored one.
+          this.records.updateCatalogItem(existing.id, csvValues(row, value => value.trim() !== "")); result.updated_count++;
         } else {
-          this.records.addCatalogItem({ catalog_id: row.catalog_id, title: row.title, author: row.author, publisher: row.publisher, genre: row.genre, isbn: row.isbn, language: defaultLanguage }); result.success_count++;
+          this.records.addCatalogItem({ language: defaultLanguage, ...csvValues(row), catalog_id: row.catalog_id, title: row.title }); result.success_count++;
         }
       }
       return result;

@@ -16,11 +16,11 @@ try {
   await page.locator("tbody tr").first().waitFor();
   for (const { language, labels, group, search, available, placeholder } of [
     {
-      language: "de", labels: ["Katalog", "Ausleihe", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"],
+      language: "de", labels: ["Katalog", "Ausleihe", "Personen", "Erwerbung", "Berichte", "CSV-Dateien", "Einstellungen", "Migration"],
       group: "Medienansicht", search: "Medien suchen", available: "Nur verfügbare Medien", placeholder: "Titel, Autor, Inventarnr., ISBN, Person"
     },
     {
-      language: "en", labels: ["Catalog", "Loans", "Patrons", "Acquisitions", "Reports", "CSV import", "Settings", "Migration"],
+      language: "en", labels: ["Catalog", "Loans", "Patrons", "Acquisitions", "Reports", "CSV files", "Settings", "Migration"],
       group: "Media view", search: "Search items", available: "Only available media", placeholder: "Title, author, inventory no., ISBN, borrower"
     }
   ]) {
@@ -43,9 +43,10 @@ try {
   await page.getByRole("button", { name: "Deutsch", exact: true }).click();
   await page.locator(".sidebar nav").getByRole("button", { name: "Personen" }).click();
   await page.getByText("Personenverwaltung ist nur im Desktop verfügbar.").waitFor();
-  for (const label of ["Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"]) {
+  for (const label of ["Erwerbung", "Berichte", "CSV-Dateien", "Einstellungen", "Migration"]) {
     await page.locator(".sidebar nav").getByRole("button", { name: label, exact: true }).click();
     await page.getByText(/nur im Desktop verfügbar/).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Katalog exportieren" }).count(), 0);
   }
   await page.locator(".sidebar nav").getByRole("button", { name: "Katalog" }).click();
   assert.equal(await page.getByRole("button", { name: "Hinzufügen", exact: true }).count(), 0);
@@ -53,14 +54,26 @@ try {
   // Retiring belongs to the desktop application: no selection, retire action or retired view here.
   assert.equal(await page.locator("tbody input[type=checkbox]").count(), 0);
   assert.equal(await page.getByRole("button", { name: /Ausgesondert|Aussondern/ }).count(), 0);
+  // Neither are filters and sorting: only the availability filter is offered. The search matches the category here too.
+  assert.equal(await page.getByRole("button", { name: /^Filter/ }).count(), 0);
+  assert.equal(await page.getByRole("combobox").count(), 0);
+  assert.equal(await page.getByRole("checkbox").count(), 1);
+  const mediaSearch = page.getByRole("textbox", { name: "Medien suchen", exact: true });
+  await mediaSearch.fill("kinderbuch karte");
+  assert.deepEqual(await page.locator("tbody .book-link strong").allTextContents(), ["Eine Karte für morgen"]);
+  await mediaSearch.fill("");
   await page.locator("tbody .book-link").first().click();
   assert.equal(await page.getByRole("button", { name: /Aussonder/ }).count(), 0);
+  // Neither is there a form to add another copy in.
+  await page.locator(".detail-head").waitFor();
+  assert.equal(await page.getByRole("button", { name: /Weiteres Exemplar/ }).count(), 0);
   await page.getByRole("button", { name: "Zurück zu Katalog" }).click();
   const catalogIds = await page.locator("tbody tr td:nth-child(4)").allTextContents();
   assert.equal(catalogIds.length, 56);
   assert.equal(new Set(catalogIds).size, 56);
   const availability = page.getByRole("checkbox", { name: "Nur verfügbare Medien" });
   assert.equal(await availability.isChecked(), false);
+  assert.equal(await page.getByRole("checkbox", { name: "Nicht ausgeliehen seit" }).count(), 0);
   await availability.check();
   const statuses = page.locator("tbody .status");
   assert.equal(await statuses.count(), 54);
@@ -146,7 +159,9 @@ try {
   await tabTo(".detail-head button");
   await page.keyboard.press("Enter");
   await page.getByRole("dialog").waitFor();
-  await tabTo(".dialog input[role=combobox]");
+  // The dialog focuses its field a frame after it appears. A Tab before that lands on a focus guard, whose
+  // own queued focus move then takes the focus away while the name is typed.
+  await page.locator(".dialog input[role=combobox]:focus").waitFor();
   await page.keyboard.type("Max");
   await page.getByRole("option", { name: /Max Muster/ }).waitFor();
   await page.keyboard.press("Enter");

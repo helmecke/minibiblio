@@ -14,7 +14,7 @@ import { lookupSource, recordedAnswers } from "./recorded-lookup";
 import { sessionFetch } from "./session-fetch";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
-import { isLoanDays, LibraryError, MAX_COVER_BYTES } from "../src/domain";
+import { isLoanDays, LibraryError, localDate, MAX_COVER_BYTES, MAX_CSV_BYTES } from "../src/domain";
 import { normalizeIsbn, toIsbn13 } from "../src/isbn-lookup";
 import type { CatalogInput, ErrorCode, Patron, Settings, ReportRequest } from "../src/domain";
 import { MAX_COPIES, MAX_FILE_BYTES, type DonationChange, type DonationInput, type InvoiceInput, type MoneyInput, type RetireInput } from "../src/acquisitions";
@@ -39,7 +39,6 @@ let selectedExport: { bytes: Buffer; hash: string } | undefined;
 /** The summary being printed, served from memory only while its hidden window loads it. */
 let summaryPage: string | undefined;
 const MAX_EXPORT = 64 * 1024 * 1024;
-const MAX_CSV = 16 * 1024 * 1024;
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 function id(value: unknown): asserts value is string {
   if (typeof value !== "string" || !value.trim() || value.length > 100) throw new LibraryError("ERR_INPUT");
@@ -72,7 +71,7 @@ function copyReference(line: Record<string, unknown>): void {
   if (line.copy.cover !== undefined) coverFields(line.copy.cover);
 }
 function bytes(value: unknown): asserts value is Uint8Array {
-  if (!(value instanceof Uint8Array) || value.byteLength > MAX_CSV) throw new LibraryError("ERR_INPUT");
+  if (!(value instanceof Uint8Array) || value.byteLength > MAX_CSV_BYTES) throw new LibraryError("ERR_INPUT");
 }
 function readBounded(path: string, max = MAX_EXPORT, tooLarge: ErrorCode = "ERR_INPUT"): Buffer {
   const fd = openSync(path, "r");
@@ -230,7 +229,10 @@ else {
     register("parity:listCatalog", 0, () => library.listCatalog());
     register("parity:saveCatalog", 1, item => {
       const fields = ["id", "catalog_id", "title", "author", "isbn", "publisher", "year", "description", "genre", "language", "location", "type", "status"];
-      object(item, [...fields, "cover"]); stringFields(item, fields, ["id", "catalog_id"]); if (item.id !== undefined) id(item.id);
+      // Left out, a shelving detail stays as it is.
+      const shelving = ["call_number", "min_age", "series", "series_volume"];
+      object(item, [...fields, ...shelving, "cover", "coverFrom"]); stringFields(item, [...fields, ...shelving], ["id", "catalog_id", ...shelving]); if (item.id !== undefined) id(item.id);
+      if (item.coverFrom !== undefined) id(item.coverFrom);
       if (item.cover !== undefined && item.cover !== null) coverFields(item.cover);
       return library.saveCatalog(item as unknown as CatalogInput);
     });
@@ -244,9 +246,20 @@ else {
     register("parity:deletePatron", 1, value => { id(value); return library.deletePatron(value); });
     register("parity:previewCsv", 1, value => { bytes(value); return library.previewCsv(value); });
     register("parity:importCsv", 2, (value, options) => {
-      bytes(value); object(options, ["duplicate_handling", "default_language"]); stringFields(options, ["duplicate_handling", "default_language"]);
+      bytes(value); object(options, ["duplicate_handling", "default_language", "import_retired"]); stringFields(options, ["duplicate_handling", "default_language"]);
       if (options.duplicate_handling !== "skip" && options.duplicate_handling !== "update") throw new LibraryError("ERR_INPUT");
-      return library.importCsv(value, options.duplicate_handling, options.default_language as string);
+      if (options.import_retired !== undefined && typeof options.import_retired !== "boolean") throw new LibraryError("ERR_INPUT");
+      return library.importCsv(value, options.duplicate_handling, options.default_language as string, options.import_retired);
+    });
+    register("parity:exportCsv", 2, async (includeRetired, language) => {
+      if (typeof includeRetired !== "boolean" || (language !== "de" && language !== "en")) throw new LibraryError("ERR_INPUT");
+      const name = `minibiblio-${language === "de" ? "katalog" : "catalog"}-${localDate(new Date())}.csv`;
+      const result = await dialog.showSaveDialog(window!, { defaultPath: name, filters: [{ name: "CSV", extensions: ["csv"] }] });
+      if (result.canceled || !result.filePath) return "cancelled";
+      const content = library.exportCsv(includeRetired, language);
+      backups.writeOutside(result.filePath, content);
+      // Saved all the same, but staff are told that it cannot come back.
+      return content.length > MAX_CSV_BYTES ? "too_large" : "saved";
     });
     register("parity:getReport", 1, value => {
       object(value, ["type", "patronId", "year"]);

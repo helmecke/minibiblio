@@ -6,7 +6,7 @@
   "type": "module",
   "main": "dist-electron/main.cjs",
   "scripts": {
-    "test": "npm run test:initialization && npm run test:legacy && npm run test:signing-mode && npm run test:review && npm run test:rules && npm run test:acquisitions && npm run test:isbn && npm run test:theme",
+    "test": "npm run test:media-search && npm run test:catalog-list && npm run test:initialization && npm run test:legacy && npm run test:signing-mode && npm run test:review && npm run test:rules && npm run test:acquisitions && npm run test:isbn && npm run test:cataloguing && npm run test:theme",
     "dev": "vite --host 127.0.0.1 --strictPort",
     "build": "tsc --noEmit && vite build && esbuild electron/main.ts electron/preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist-electron --out-extension:.js=.cjs",
     "desktop": "npm run build && electron .",
@@ -33,11 +33,14 @@
     "test:acquisitions": "node tests/acquisition-rules.mjs",
     "test:acquisitions-ui": "npm run build && node tests/acquisitions-ui.mjs",
     "test:theme": "node tests/theme-contrast.mjs",
-    "test:isbn": "node tests/isbn-lookup.mjs"
+    "test:isbn": "node tests/isbn-lookup.mjs",
+    "test:cataloguing": "node tests/cataloguing.mjs",
+    "test:media-search": "node --test tests/media-search.mjs",
+    "test:catalog-list": "node tests/catalog-list.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
-    "lucide-react": "^1.94.0",
+    "lucide-react": "^1.96.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
@@ -49,14 +52,14 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.0.0",
-    "electron": "^45.6.1",
+    "electron": "^45.8.2",
     "electron-builder": "^26.0.0",
     "esbuild": "^0.28.2",
     "pdfjs-dist": "^6.5.438",
     "playwright": "^1.66.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.7.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.6"
   },
   "overrides": {
     "minimatch": "^11.0.10",

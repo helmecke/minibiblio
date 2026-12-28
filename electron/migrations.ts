@@ -17,20 +17,24 @@ function atomic(db: DatabaseSync, work: () => void): void {
   catch (error) { db.exec("ROLLBACK"); throw error; }
 }
 
-/** Brings the library at `path` to schema version 5, keeping a safety copy of every earlier state. */
+/** Brings the library at `path` to schema version 6, keeping a safety copy of every earlier state. */
 export function migrate(db: DatabaseSync, path: string, existing: boolean, { testCheckpoint, seedFixtures }: Options): void {
   const version = userVersion(db);
-  if (version > 5) throw new Error("The database was created by a newer version.");
+  if (version > 6) throw new Error("The database was created by a newer version.");
   if (version < 1) {
     if (existing) snapshot(db, `${path}.before-v1.bak`);
     atomic(db, () => { createV1(db, seedFixtures); db.exec("PRAGMA user_version=1"); });
   }
   if (version < 2) {
-    snapshot(db, `${path}.before-v2.bak`);
-    atomic(db, () => { upgradeToV2(db); db.exec("PRAGMA user_version=2"); });
+    ensureSafetyCopy(db, `${path}.before-v2`, 1, version1Tables);
+    atomic(db, () => {
+      upgradeToV2(db);
+      testCheckpoint?.("schema-v2-before-commit");
+      db.exec("PRAGMA user_version=2");
+    });
   }
   if (version < 3) {
-    ensureV3SafetyCopy(db, `${path}.before-v3.bak`);
+    ensureSafetyCopy(db, `${path}.before-v3`, 2, legacyTables);
     atomic(db, () => {
       db.exec("ALTER TABLE parity_catalog_items ADD COLUMN condition_notes TEXT NOT NULL DEFAULT ''");
       testCheckpoint?.("schema-v3-before-commit");
@@ -53,6 +57,22 @@ export function migrate(db: DatabaseSync, path: string, existing: boolean, { tes
       db.exec("PRAGMA user_version=5");
     });
   }
+  if (version < 6) {
+    ensureSafetyCopy(db, `${path}.before-v6`, 5, version5Tables);
+    atomic(db, () => {
+      addShelvingDetails(db);
+      testCheckpoint?.("schema-v6-before-commit");
+      db.exec("PRAGMA user_version=6");
+    });
+  }
+}
+
+/** Version 6 only adds optional columns. The type check also guards rows written without validation, as by a restore. */
+function addShelvingDetails(db: DatabaseSync): void {
+  db.exec(`ALTER TABLE parity_catalog_items ADD COLUMN call_number TEXT;
+    ALTER TABLE parity_catalog_items ADD COLUMN min_age INTEGER CHECK (min_age IS NULL OR (typeof(min_age) = 'integer' AND min_age BETWEEN 0 AND 99));
+    ALTER TABLE parity_catalog_items ADD COLUMN series TEXT;
+    ALTER TABLE parity_catalog_items ADD COLUMN series_volume TEXT;`);
 }
 
 /** Version 5 only adds a table. A cover of the German National Library is a reference: its picture cannot be stored. */
@@ -160,9 +180,11 @@ function upgradeToV2(db: DatabaseSync): void {
   for (const l of oldLoans) records.addLoan({ id: `v1-${l.id}`, loan_id: `v1-${l.id}`, catalog_item_id: l.book_id, patron_id: l.patron_id, checkout_date: l.checkout_at, due_date: new Date(Date.parse(l.checkout_at) + 14 * 86400000).toISOString(), return_date: l.returned_at, status: l.returned_at ? "returned" : "active", notes: null, created_at: l.checkout_at, updated_at: l.returned_at ?? l.checkout_at });
 }
 
-/** Versions 2 and 3 hold the same tables. */
-const legacyTables = ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
+/** Version 1. Versions 2 and 3 hold the same tables, these included. */
+const version1Tables = ["books", "patrons", "loans"];
+const legacyTables = [...version1Tables, "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
 const version4Tables = [...legacyTables, "acq_invoices", "acq_invoice_items", "acq_donations", "acq_money", "acq_retirements", "acq_files", "acq_closed_years"];
+const version5Tables = [...version4Tables, "item_covers"];
 
 /** The rows of one table in a comparable form. File contents count by their hash, so they are never held twice. */
 function comparableRows(db: DatabaseSync, table: string): string {
@@ -181,13 +203,6 @@ function copyMismatch(db: DatabaseSync, path: string, version: number, tables: s
     if (userVersion(backup) !== version || integrity.length !== 1 || integrity[0] !== "ok" || backup.prepare("PRAGMA foreign_key_check").all().length) return "is not valid";
     for (const table of tables) if (comparableRows(db, table) !== comparableRows(backup, table)) return "does not match the library";
   } finally { backup.close(); }
-}
-
-/** An interrupted v3 upgrade leaves its safety copy behind; reuse it only if it still matches. */
-function ensureV3SafetyCopy(db: DatabaseSync, path: string): void {
-  if (!existsSync(path)) { snapshot(db, path); return; }
-  const mismatch = copyMismatch(db, path, 2, legacyTables);
-  if (mismatch) throw new Error(`Existing migration safety copy ${mismatch}; migration aborted.`);
 }
 
 /** After a rollback and further use, or a partly written copy, a second copy is taken. Nothing is overwritten. */

@@ -43,6 +43,12 @@ jobs:
         run: npm run test:acquisitions
       - name: Verify the ISBN lookup with recorded answers (headless)
         run: npm run test:isbn
+      - name: Verify cataloguing rules (headless)
+        run: npm run test:cataloguing
+      - name: Verify the media search (headless)
+        run: npm run test:media-search
+      - name: Verify filtering and sorting of the media list (headless)
+        run: npm run test:catalog-list
       - name: Verify profile isolation (headless)
         run: node tests/profile-isolation.mjs
       - name: Check installer safety configuration (static)

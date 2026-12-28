@@ -36,7 +36,7 @@ try {
   page.once("dialog", dialog => dialog.accept());
   await ui.locator("tr", { hasText: "Anna" }).getByRole("button", { name: "Delete" }).click();
   await ui.getByText("Entries with loan history cannot be deleted.").waitFor();
-  await page.locator(".sidebar nav").getByRole("button", { name: "CSV import" }).click();
+  await page.locator(".sidebar nav").getByRole("button", { name: "CSV files" }).click();
   await ui.getByLabel("CSV file").setInputFiles({ name: "broken.csv", mimeType: "text/csv", buffer: Buffer.from('Titel;Inventarnr.\n"unfinished;12') });
   await ui.getByRole("button", { name: "Preview", exact: true }).click();
   await ui.getByText("The CSV file contains invalid quotation marks. Correct the file.").waitFor();
