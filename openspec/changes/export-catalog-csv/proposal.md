@@ -21,10 +21,11 @@ A library can bring its catalog into MiniBiblio from CSV but cannot take it out 
 ### Modified Capabilities
 
 - `staff-navigation`: the CSV entry in the Management group is renamed, also in the search shortcut's scenario.
+- `retirement`: a CSV update reaches a retired copy through a row without a retirement date, or one that staff chose to import.
 
 ## Dependency
 
-Lands after `speed-up-cataloguing`, whose inventory number order the export uses, and after `add-shelving-details`, which adds the call number, recommended age, series and volume fields. It needs nothing from later changes.
+Builds on `speed-up-cataloguing`, whose inventory number order the export uses, and `add-shelving-details`, which added the call number, recommended age, series and volume fields. Both are merged. It needs nothing from later changes.
 
 ## Impact
 

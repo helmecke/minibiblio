@@ -1,6 +1,6 @@
 # Tasks
 
-`speed-up-cataloguing` and `add-shelving-details` are merged into `main` and `main` into this branch before task 1.1. The MODIFIED requirements in `staff-navigation` are compared with the canonical spec again then.
+`speed-up-cataloguing` and `add-shelving-details` are merged into `main`, and `main` into this branch. The MODIFIED requirements in `staff-navigation` were compared with the canonical spec after that merge; they differ only in the entry's name.
 
 Every task ends with `npm run build` and `npm test` passing and is committed on its own.
 
