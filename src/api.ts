@@ -1,5 +1,6 @@
 import type { Catalog, CatalogInput, CatalogStatus, CatalogType, CoverInfo, CsvExportResult, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
 import type { LookupResult } from "./isbn-lookup";
+import type { EditChanges, EditItem } from "./edit-several";
 import type { Language } from "./i18n";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
 
@@ -90,6 +91,8 @@ export interface ParityBridge {
   /** Resolves to the record ID. */
   saveCatalog(item: CatalogInput): Promise<string>;
   deleteCatalog(id: string): Promise<void>;
+  /** Sets or clears the same fields of several copies, all or none; resolves to the number of copies that differed. */
+  editMany(items: EditItem[], changes: EditChanges): Promise<number>;
   listPatrons(): Promise<PatronRecord[]>;
   savePatron(patron: PatronRecord): Promise<void>;
   deletePatron(id: string): Promise<void>;
