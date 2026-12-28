@@ -1,13 +1,28 @@
 import { DatabaseSync } from "node:sqlite";
-import { closeSync, existsSync, fsyncSync, openSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { LibraryError } from "../src/domain";
 
 /** Writes a new copy of the open library. Never overwrites: safety copies must survive. */
 export function snapshot(db: DatabaseSync, path: string): void {
   if (existsSync(path)) throw new Error("A safety copy already exists at the destination; operation aborted.");
   db.exec(`VACUUM INTO '${path.replaceAll("'", "''")}'`);
+}
+
+/** The library and the files SQLite may keep beside it, by what follows the library's name. */
+const libraryFiles = ["", "-journal", "-wal", "-shm"];
+
+/** Where a path leads, in one spelling, whether or not a file is there yet: through links and other names of folders. */
+function destination(path: string, links = 0): string {
+  let full = resolve(path);
+  try { full = realpathSync.native(full); }
+  catch {
+    // A link to a file that is not there yet leads there all the same.
+    try { if (links < 10) return destination(resolve(dirname(full), readlinkSync(full)), links + 1); } catch { /* not a link */ }
+    try { full = join(realpathSync.native(dirname(full)), basename(full)); } catch { /* no such folder */ }
+  }
+  return process.platform === "win32" ? full.toLowerCase() : full;
 }
 
 const requiredColumns: Record<string, string[]> = {
@@ -94,27 +109,39 @@ export class Backups {
   /** Replaces a confirmed destination only after the new backup is complete. */
   saveTo(path: string): void {
     if (this.isLibrary(path)) throw new LibraryError("ERR_BACKUP_TARGET", "Backup destination must differ from the library.");
-    const temporary = join(dirname(resolve(path)), `.minibiblio-backup-${randomUUID()}.tmp`);
-    try {
-      snapshot(this.db, temporary);
-      const file = openSync(temporary, "r+");
-      try { fsyncSync(file); } finally { closeSync(file); }
-      this.testCheckpoint?.("backup-before-replace");
-      renameSync(temporary, path);
-    } finally { rmSync(temporary, { force: true }); }
+    this.replace(path, temporary => snapshot(this.db, temporary), "backup-before-replace");
   }
   /** Writes an exported file, such as an invoice attachment, anywhere but over the library. */
   writeOutside(path: string, content: Uint8Array): void {
     if (this.isLibrary(path)) throw new LibraryError("ERR_SAVE_TARGET", "Destination must differ from the library.");
-    try { writeFileSync(path, content); }
+    try { this.replace(path, temporary => writeFileSync(temporary, content), "export-before-replace"); }
     catch { throw new LibraryError("ERR_FILE_WRITE", "The destination cannot be written."); }
   }
-  /** Compares file identity, so other spellings, symlinks and hard links count too. */
+  /** Puts a new file at `path` only once it is complete and on disk; whatever stood there stays until then. */
+  private replace(path: string, create: (temporary: string) => void, checkpoint: string): void {
+    const temporary = join(dirname(resolve(path)), `.minibiblio-${randomUUID()}.tmp`);
+    try {
+      create(temporary);
+      const file = openSync(temporary, "r+");
+      try { fsyncSync(file); } finally { closeSync(file); }
+      this.testCheckpoint?.(checkpoint);
+      renameSync(temporary, path);
+    } finally { rmSync(temporary, { force: true }); }
+  }
+  /**
+   * Whether writing to `path` would touch the library or a file beside it, present or not. Compares where the path
+   * leads and file identity, so other spellings, symlinks and hard links count too.
+   */
   private isLibrary(path: string): boolean {
-    if (resolve(path) === resolve(this.path)) return true;
+    const files = libraryFiles.map(suffix => this.path + suffix), wanted = destination(path);
+    if (files.some(file => destination(file) === wanted)) return true;
     if (!existsSync(path)) return false;
-    const target = statSync(path, { bigint: true }), library = statSync(this.path, { bigint: true });
-    return realpathSync.native(path) === realpathSync.native(this.path) || (target.ino !== 0n && target.ino === library.ino && target.dev === library.dev);
+    const target = statSync(path, { bigint: true });
+    return target.ino !== 0n && files.some(file => {
+      if (!existsSync(file)) return false;
+      const own = statSync(file, { bigint: true });
+      return own.ino === target.ino && own.dev === target.dev;
+    });
   }
   restoreFrom(path: string, failAfterClear = false): void {
     const sourcePath = realpathSync(path);
