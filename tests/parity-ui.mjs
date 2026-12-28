@@ -1,5 +1,5 @@
 import { _electron as electron } from "playwright";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -105,6 +105,30 @@ try {
   await ui.getByText(/Imported: 3.*Skipped: 0/).waitFor();
   const titles = (await page.evaluate(() => window.library.parity.listCatalog())).filter(x => x.catalog_id.startsWith("R")).map(x => `${x.catalog_id} ${x.status}`).sort();
   assert.deepEqual(titles, ["R1-A available", "R3-A available", "R3-B available", "R3-C available"]);
+  // The file changes between preview and import, keeping size and time: what was previewed is imported.
+  const changing = join(dir, "changing.csv"), stamp = new Date("2020-01-01T00:00:00Z");
+  const writeChanging = async text => { await writeFile(changing, text); await utimes(changing, stamp, stamp); };
+  await writeChanging("Titel;Inventarnr.;Notiz_ab\nVorschau;SAME-1;Keller\n");
+  await ui.getByLabel("CSV file").setInputFiles(changing);
+  await ui.getByRole("button", { name: "Preview", exact: true }).click();
+  await ui.getByText("Vorschau", { exact: true }).waitFor();
+  await writeChanging("Titel;Inventarnr.;Standort\nGetauscht;S-2;Keller\n".replace("S-2", "SAME-2"));
+  await ui.getByRole("button", { name: "Import", exact: true }).click();
+  await ui.getByText(/Imported: 1/).waitFor();
+  const previewed = (await page.evaluate(() => window.library.parity.listCatalog())).filter(x => x.catalog_id.startsWith("SAME-"));
+  assert.deepEqual(previewed.map(x => [x.catalog_id, x.title, x.location]), [["SAME-1", "Vorschau", ""]]);
+  // Imported input is saved input: leaving asks nothing.
+  await page.keyboard.press("Control+f");
+  await page.getByLabel("Search items").waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await openTool("CSV files");
+  // A previewed but not imported file still is input that leaving would lose.
+  await ui.getByLabel("CSV file").setInputFiles(changing);
+  await ui.getByRole("button", { name: "Preview", exact: true }).click();
+  await ui.getByText("Getauscht", { exact: true }).waitFor();
+  await page.keyboard.press("Control+f");
+  await page.getByRole("dialog").waitFor();
+  await page.keyboard.press("Escape");
   await openTool("Reports");
   await ui.locator(".parity-grid select").nth(1).selectOption(patron.id);
   await ui.getByRole("button", { name: "Show", exact: true }).click();

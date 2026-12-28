@@ -10,7 +10,8 @@ export default function CsvImport({ api, language }: { api: ParityApi; language:
   const t = (key: MessageKey) => translate(language, key);
   const status = useScreenStatus(language);
   const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<CsvPreview | null>(null);
+  // With the bytes it was read from: they are what is imported, whatever has happened to the file since.
+  const [preview, setPreview] = useState<(CsvPreview & { bytes: Uint8Array }) | null>(null);
   const [result, setResult] = useState<CsvResult | null>(null);
   const [duplicates, setDuplicates] = useState<DuplicateHandling>("skip");
   const [importLanguage, setImportLanguage] = useState("German");
@@ -40,7 +41,11 @@ export default function CsvImport({ api, language }: { api: ParityApi; language:
       <div className="reading">
       <h2 className="section-heading">{t("importHeading")}</h2>
       <label>{t("csvFile")}<input disabled={status.busy} type="file" accept=".csv,text/csv" onChange={e => { setFile(e.target.files?.[0] ?? null); setImportRetired(false); reset(); }}/></label>
-      <div className="parity-actions"><button disabled={status.busy || !file} onClick={() => { if (file) void status.run(async () => { reset(); setPreview(await api.previewCsv(file)); }); }}>{t("preview")}</button></div>
+      <div className="parity-actions"><button disabled={status.busy || !file} onClick={() => { if (file) void status.run(async () => {
+        reset();
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        setPreview({ ...await api.previewCsv(bytes), bytes });
+      }); }}>{t("preview")}</button></div>
       </div>
       {preview && <>
         <p>{t("rows")}: {preview.total_rows} · {t("valid")}: {preview.valid_rows} · {t("warning")}: {preview.warning_rows} · {t("error")}: {preview.error_rows}</p>
@@ -57,7 +62,7 @@ export default function CsvImport({ api, language }: { api: ParityApi; language:
         </div>
         <p role="status">{duplicates === "update" && translate(language, "csvOverwritten", { details: preview.details.map(t).join(", ") })}</p>
         {retiredRows > 0 && <label><input type="checkbox" disabled={status.busy} checked={importRetired} onChange={e => setImportRetired(e.target.checked)}/>{t("importRetired")}</label>}
-        <div className="parity-actions"><button disabled={status.busy || !file} onClick={() => { if (file) void status.run(async () => { setResult(await api.importCsv(file, { duplicate_handling: duplicates, default_language: importLanguage, import_retired: importRetired })); setPreview(null); setImported(chosen); }); }}>{t("import")}</button></div>
+        <div className="parity-actions"><button disabled={status.busy} onClick={() => { void status.run(async () => { setResult(await api.importCsv(preview.bytes, { duplicate_handling: duplicates, default_language: importLanguage, import_retired: importRetired })); setPreview(null); setImported(chosen); }); }}>{t("import")}</button></div>
         </div>
       </>}
       {result && <div role="status">

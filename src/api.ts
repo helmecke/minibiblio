@@ -106,9 +106,6 @@ export interface ParityBridge {
 }
 /** Rows of retired copies are skipped unless `import_retired` is true. */
 export type CsvImportOptions = { duplicate_handling: DuplicateHandling; default_language: string; import_retired?: boolean };
-/** Renderer adapter: the bridge takes CSV bytes, the views hand over the selected File. */
-export interface ParityApi extends Omit<ParityBridge, "previewCsv" | "importCsv"> {
-  previewCsv(file: File): Promise<CsvPreview>;
-  importCsv(file: File, options: CsvImportOptions): Promise<CsvResult>;
-}
+/** What the management screens use. */
+export type ParityApi = ParityBridge;
 declare global { interface Window { library?: DesktopLibraryApi } }

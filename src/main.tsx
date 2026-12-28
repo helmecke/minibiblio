@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { Dialog } from "@base-ui/react/dialog";
@@ -175,13 +175,8 @@ function App() {
   // Messages belong to the view that caused them. The return notice with its Undo stays.
   useLayoutEffect(() => { setError(null); setNotice(""); setReturned(current => current?.refused ? null : current); }, [screen, mediaView, selected, catalogEditor, people.person]);
   useEffect(() => { setReturnNote(""); }, [screen, selected]);
-  // The adapter must keep its identity across language changes: a new one reloads the open screen and drops unsaved edits.
-  const parity = window.library?.parity;
-  const parityApi: ParityApi | undefined = useMemo(() => parity ? {
-    ...parity,
-    previewCsv: async (file) => parity.previewCsv(new Uint8Array(await file.arrayBuffer())),
-    importCsv: async (file, options) => parity.importCsv(new Uint8Array(await file.arrayBuffer()), options)
-  } : undefined, [parity]);
+  // The bridge keeps its identity: a new one would reload the open screen and drop unsaved edits.
+  const parityApi: ParityApi | undefined = window.library?.parity;
   useEffect(() => {
     Promise.all([api.listBooks(), api.listPatrons()]).then(([items, people]) => {
       setBooks(items); setPatrons(people);
