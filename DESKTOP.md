@@ -20,8 +20,10 @@ instance holds the profile lock, writes use SQLite transactions, active loans
 have a unique index, and foreign keys are enforced. The schema uses
 `PRAGMA user_version`; before schema upgrades it creates versioned local
 backups and refuses to overwrite one. Settings offer a selected-path SQLite
-backup and a restore that checks schema version, integrity and foreign keys,
-then makes a safety copy before a transactional replacement. Restore currently
+backup and a restore that checks schema version, integrity, foreign keys and the
+contents of the four shelving details, and refuses a damaged file or one that is
+no database as an invalid backup. Only then does it make a safety copy before a
+transactional replacement. Restore currently
 accepts this preview's own database schema only. Before an import it creates a uniquely
 named local backup, then replaces catalog, patrons, loans and settings in one
 transaction. The selected export is previewed and validated in the main
@@ -70,6 +72,97 @@ nobody is preselected.
 Browser mode has Loans and returns, but no person page and no lending of several
 media. `node tests/loans-ui.mjs` checks all of this in the desktop application.
 
+## Media not borrowed for a while
+
+For the yearly review of the collection, "Not borrowed for" in the list of all
+media shows the copies that were neither added nor lent within 1, 2, 3 (the
+preset) or 5 years, with the date of the last loan and the date added, longest
+unused first. A loan counts by the day it began. Retired copies and copies on
+loan are never listed. Staff select and retire from the list as usual; nothing
+is retired automatically. Browser mode has no such filter.
+
+The limits follow from what the application can know:
+
+- "Added" is when the catalog record was created, not a purchase or donation
+  date. Loans from before MiniBiblio are unknown unless a legacy import brought
+  them.
+- A library that filled its catalog by CSV import gets an empty list until the
+  chosen period has passed since the import.
+- A legacy import keeps the creation date of the old system, which is when the
+  record was entered there.
+- Deleting a record and entering the copy again starts the period anew.
+
+`node tests/collection-review-ui.mjs` checks this in the desktop application.
+
+## Finding and ordering media
+
+Every copy can have a call number, a recommended minimum age (0 to 99 years), a
+series and a volume. All four are optional, entered in the catalog form and shown
+on the item page only where filled. The form suggests the call numbers and series
+that media in the current collection already have; nothing is generated from a
+classification. "Add another copy" takes all four over. New copies on invoices
+and donations have no such fields; enter them on the record afterwards. CSV
+import neither reads them nor, when updating, changes them.
+
+The catalog search also finds a copy by its call number and series, not by age or
+volume, and by category, location and publisher. Exact
+inventory numbers and ISBNs come first; in the standard order, matches by title,
+author, number, ISBN or borrower then come before those that need one of the
+other details. This also holds where media are picked for a person or an
+invoice. Loans keeps its order by due date.
+
+"Filters" opens filters for category, location, language, media type and
+"Suitable for age"; they combine with each other, with "Only available media" and
+with "Not borrowed for". Different capitals and surrounding spaces count as one
+value. "Suitable for age" lists media recommended from that age or younger.
+**Media without a recommended age are hidden while it is set**, so that no
+unclassified title is offered to a child, and the list says how many are hidden
+only for that reason. "Clear filters" turns every filter off and keeps the search
+and the order.
+
+"Sort by" orders by title, author (by the last word of the name, or as written
+if it has a comma), inventory number (number/year by year, then number, before
+other forms), call number, year, or series with volume. Media without the value
+come last. "Standard" is the order in which media were added or, with "Not
+borrowed for", longest unused first. Choosing Catalog in the sidebar resets
+filters and order; going back from a record keeps them. Browser mode has neither.
+`node tests/catalog-list-ui.mjs` checks this in the desktop application,
+`npm run test:catalog-list` its rules and `npm run test:media-search` the search.
+
+## Adding media
+
+The catalog form and the new copies of invoices and donations name the copies
+the library already has with an entered ISBN, with inventory number, title and
+status, retired ones included. Spaces and hyphens do not matter, and an ISBN-10
+equals its ISBN-13. The notice informs only: it needs no lookup or internet
+connection and never prevents saving. Editing an existing medium shows none.
+
+"Add another copy", on the item page in Catalog and in that notice in the
+catalog form, opens the add form filled from a record: the bibliographic
+details, category, location, call number, recommended age, series, volume and
+cover. The new copy gets its own inventory
+number and no loans, origin or retirement; its status is preset to available.
+Nothing is stored before saving, and saving opens the new copy's page. The
+notice takes the copy last added to this library that is not retired, or else
+the retired one last added, and asks before it replaces anything entered besides
+the ISBN. Invoice and donation forms, and a form already filled from a record,
+offer no such button. A cover of the DNB is taken over as its reference only.
+
+The category and location fields of the catalog form suggest the values that
+media in the current collection already have, as written; any other text can be
+typed. A blank add form starts with the language of the interface, which a
+lookup may replace as long as nobody has changed it; another copy starts with the
+language of its source.
+
+If the record is gone when its form opens, the form says so and leads back to the
+catalog. Leaving the form while it saves does not stop the save, and the view
+stays where staff went. If another copy was saved but the list cannot be
+reloaded, the form says so and cannot save it again.
+
+Browser mode has no catalog form and so none of this.
+`node tests/cataloguing-ui.mjs` checks it in the desktop application, and
+`npm run test:cataloguing` its rules.
+
 ## Acquisitions
 
 The desktop application records invoices with their files, donated media, money
@@ -88,35 +181,45 @@ profile, manual).
 
 ### Upgrade and rollback
 
-This version uses schema version 5, which only adds a table for covers to
-version 4, the version of application version 0.4.0. At first start it copies the
-version 4 library to `MiniBiblio.sqlite.before-v5.bak` beside it and then
-upgrades. If that file already exists and no longer matches the library, a second
-copy named `.before-v5-<id>.bak` is written; no copy is overwritten. A library
-of version 3 is upgraded in two steps and also gets `.before-v4.bak`, named by
-the same rules.
+This version uses library format 6 (the schema version), which only adds four
+optional columns to the catalog of format 5: call number, recommended minimum
+age, series and volume. At first start it copies a format 5 library to
+`MiniBiblio.sqlite.before-v6.bak` beside it and then upgrades. If that file
+already exists and no longer matches the library, a second copy named
+`.before-v6-<id>.bak` is written; no copy is overwritten. A library of an earlier
+format is upgraded step by step and also gets a copy before each step, named by
+the same rules: `.before-v5.bak` holds format 4, `.before-v4.bak` format 3, and
+so on.
 
-Application version 0.4.0 and earlier builds cannot open a version 5 library or
-restore a version 5 backup. To go back:
+A build made for an earlier format cannot open a format 6 library or restore a
+format 6 backup. The application version alone does not tell the format: builds
+numbered 0.4.0 exist for format 4 and for format 5. Go by what the build knows:
+
+| The earlier build | Newest format it opens | Take the copy |
+| --- | --- | --- |
+| has covers, but no shelving details | 5 | `.before-v6` |
+| has Acquisitions, but no covers | 4 | `.before-v5` |
+| has no Acquisitions | 3 | `.before-v4` |
+
+To go back:
 
 1. Quit the application.
 2. Keep a copy of the current `MiniBiblio.sqlite` elsewhere.
-3. Find the copy written by the most recent upgrade. Among
-   `MiniBiblio.sqlite.before-v5.bak` and any
-   `MiniBiblio.sqlite.before-v5-<id>.bak`, it is the one with the newest
-   "Date modified". After an earlier rollback and a second upgrade it has
-   `<id>` in its name, and `.before-v5.bak` is the older state. The exception:
-   if you restored `.before-v5.bak` and upgraded again without entering
-   anything, that upgrade reused it and wrote no new copy. To go back to a build
-   from before acquisitions, such as 0.3.0, take the `.before-v4` copy instead.
-4. Install the earlier version and put a copy of that file in place of
+3. Take the copy that the table names. If there are several of that name, with
+   and without `<id>`, it is the one with the newest "Date modified": after an
+   earlier rollback and a second upgrade it has `<id>` in its name, and the one
+   without is the older state. The exception: if you restored the copy without
+   `<id>` and upgraded again without entering anything, that upgrade reused it
+   and wrote no new copy.
+4. Install the earlier build and put a copy of that file in place of
    `MiniBiblio.sqlite`.
 
 Everything entered after that upgrade is lost. This version restores version 3,
-4 and 5 backups. A version 4 backup leaves every medium without a cover, and a
-version 3 backup also leaves the acquisitions records empty. A legacy import
-removes all acquisitions records, invoice files, retirements, closed years and
-covers, after its safety copy.
+4, 5 and 6 backups. A backup of an earlier version leaves every copy without
+shelving details, a version 4 backup also leaves every medium without a cover,
+and a version 3 backup also leaves the acquisitions records empty. A legacy
+import removes all acquisitions records, invoice files, retirements, closed
+years and covers, after its safety copy, and leaves the shelving details empty.
 
 ### Attached files
 
@@ -233,7 +336,8 @@ npm run desktop
 
 Root `npm test` runs headless checks only (database initialization,
 legacy-import validation, signing mode, review regressions, library and
-acquisition rules, the ISBN lookup, theme colours and contrast); it does not replace the
+acquisition rules, the ISBN lookup, the cataloguing rules, the media search and
+list rules, theme colours and contrast); it does not replace the
 Electron, browser, packaging, or clean-VM acceptance checks below.
 
 For browser UI work (synthetic in-memory data, reset on reload):
@@ -260,9 +364,15 @@ node tests/backup-restore-ui.mjs
 node tests/crash-recovery.mjs
 node tests/workspace-ui.mjs
 node tests/loans-ui.mjs
+node tests/collection-review-ui.mjs
 node tests/screenshots-ui.mjs
 node tests/isbn-lookup-ui.mjs
 node tests/covers-ui.mjs
+node tests/cataloguing-ui.mjs
+node tests/catalog-list-ui.mjs
+node tests/staff-catalog.mjs
+npm run test:media-search
+npm run test:catalog-list
 ```
 
 `workspace-ui` checks theme, layout, navigation, the search shortcut, unsaved

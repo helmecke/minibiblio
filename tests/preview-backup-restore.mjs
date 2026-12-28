@@ -21,12 +21,15 @@ const directory = await mkdtemp(join(tmpdir(), "minibiblio-test-preview-restore-
 const selected = join(directory, "selected-preview-backup.sqlite");
 await copyFile(source, selected);
 const tables = ["parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
+const shelvingColumns = ["call_number", "min_age", "series", "series_volume"];
 function snapshot(path) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
-    return Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row => ({ ...row }))]));
+    // An empty column added by a later version counts as absent, so that an earlier backup compares with the restored library.
+    return Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row =>
+      Object.fromEntries(Object.entries(row).filter(([column, value]) => !(value === null && shelvingColumns.includes(column)))))]));
   } finally { db.close(); }
 }
 const expected = snapshot(selected);

@@ -47,16 +47,39 @@ footer span:last-child { margin-left: auto; }
 
 .catalog-panel, .panel { background: var(--surface); border: solid var(--border); border-width: 0 0 1px; }
 /* Heading and add above, view switches and search below, in the order of the document. */
-.catalog-top { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; padding: 10px 24px; gap: 8px 16px; }
+/* The last column keeps room for the search, which gives up some width before the filters wrap. */
+.catalog-top { display: grid; grid-template-columns: auto auto minmax(12.5rem, 1fr); align-items: center; padding: 10px 24px; gap: 8px 10px; }
+.catalog-top > .search { width: 100%; max-width: 290px; }
 .catalog-top > div:first-child { grid-column: 1 / 3; }
 .catalog-top > .primary { grid-column: 3; justify-self: end; }
 /* Loans has no views to switch, so its search sits beside the heading. */
 .loans .catalog-top > .search { grid-row: 1; }
-.catalog-top:not(:has(.media-filters)) > .availability-filter { grid-column: 1 / 3; }
+.catalog-top:not(:has(.media-filters)) > .list-filters { grid-column: 1 / 3; }
 .media-filters { grid-column: 1; }
-.availability-filter { grid-column: 2; }
+.list-filters { grid-column: 2; }
 .search { grid-column: 3; justify-self: end; }
+/* Below this width the fixed-width search would cover the filters beside it, so it takes a row of its own. */
+@media (max-width: 1200px) {
+  /* The last column takes the add button, so that the header text wraps before it. */
+  .catalog-top:has(.media-filters) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .catalog-top:has(.media-filters) > .list-filters { grid-column: 2 / -1; }
+  .catalog-top:has(.media-filters) > .search { grid-column: 1 / -1; }
+}
+/* Narrower still, the filters take the whole width, under the view switches. */
+@media (max-width: 800px) {
+  .catalog-top:has(.media-filters) > .list-filters { grid-column: 1 / -1; }
+}
 .catalog-top p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+.list-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin-top: 2px; }
+.catalog-top .list-summary p { margin: 0; }
+/* Set filters add these. The negative margins keep the line, and with it the header, as high as without them. */
+.list-summary select, .list-summary button { margin: -4px 0; padding: 0 6px; font-size: 12px; line-height: 16px; }
+.list-summary select { background: var(--surface); color: var(--text); border: 1px solid var(--control-border); border-radius: var(--radius); }
+/* In a wide window the summary has the whole first line, up to the add button: enough for every filter's text in one. */
+@media (min-width: 1201px) {
+  .catalog-top:has(.media-filters) > div:first-child { grid-area: 1 / 1 / 2 / -1; padding-right: 130px; }
+  .catalog-top:has(.media-filters) > .primary { grid-row: 1; }
+}
 .search { position: relative; display: flex; align-items: center; gap: 9px; color: var(--muted); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius); padding: 7px 10px; width: 290px; }
 .search input { border: 0; background: transparent; color: var(--text); outline: none; width: 100%; font-size: 13px; padding: 0; }
 .search:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -66,7 +89,15 @@ footer span:last-child { margin-left: auto; }
 .tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); padding: 7px 0 5px; font-size: 13px; font-weight: 600; }
 .tab:hover { color: var(--text); }
 .tab[aria-pressed="true"] { border-bottom-color: var(--accent); color: var(--accent); }
-.availability-filter { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; }
+.list-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
+.check-filter { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.sort-filter select, .filter-row select, .filter-row input { padding: 3px 6px; background: var(--surface); color: var(--text); border: 1px solid var(--control-border); border-radius: var(--radius); }
+.list-filters .secondary { padding: 3px 10px; }
+.sort-filter, .filter-row label { display: flex; align-items: center; gap: 6px; }
+.filter-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 13px; }
+/* A long value cuts off inside its closed list and shows in full when opened. */
+.filter-row select { max-width: 12rem; }
+.filter-row input { width: 4.5rem; }
 input[type="checkbox"] { accent-color: var(--accent); }
 
 /* Positioned, so that the hidden header texts scroll with the table and not with the page. */
@@ -83,6 +114,8 @@ td input[type="checkbox"] { width: 16px; height: 16px; }
 .book-link strong, .book-link small { display: block; }
 .book-link strong { font-size: 15px; font-weight: 600; line-height: 1.3; white-space: pre; }
 .book-link small { color: var(--muted); font-size: 12px; line-height: 1.35; margin-top: 1px; }
+/* A series or call number in front may be long, also without a space to break at. */
+.book-link small.shelved { white-space: normal; overflow-wrap: anywhere; max-width: 24rem; }
 .muted { color: var(--muted); }
 /* Lists of loans keep their buttons in view: the author line and the borrower wrap, long before the table would. */
 .loans th, .loans td, .person th, .person td { padding-left: 16px; padding-right: 16px; }
@@ -245,6 +278,7 @@ td.due { font-variant-numeric: tabular-nums; }
   .catalog-top { display: flex; align-items: stretch; flex-direction: column; }
   .catalog-top > .primary, .search { justify-self: auto; }
   .search { width: 100%; }
+  .catalog-top > .search { max-width: none; }
   .facts > div { grid-template-columns: 1fr; gap: 2px; }
   .person-head .facts { grid-template-columns: minmax(0, 1fr); }
   footer { padding: 8px 18px; }

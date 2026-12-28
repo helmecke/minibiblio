@@ -1,4 +1,4 @@
-import type { Catalog, CatalogInput, CatalogStatus, CoverInfo, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
+import type { Catalog, CatalogInput, CatalogStatus, CatalogType, CoverInfo, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
 import type { LookupResult } from "./isbn-lookup";
 import type { Language } from "./i18n";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
@@ -15,6 +15,16 @@ export type Book = {
   publisher?: string;
   language?: string;
   location?: string;
+  /** Desktop only: the media type. */
+  type?: CatalogType;
+  /** Desktop only, like the three below; empty where not entered. */
+  callNumber?: string;
+  /** The recommended minimum age in years. */
+  minAge?: string;
+  series?: string;
+  seriesVolume?: string;
+  /** Desktop only: when the catalog record was created. */
+  addedAt?: string;
   /** Desktop only; absent while no origin is recorded. */
   origin?: Origin;
   /** Desktop only; present while the copy is retired. */
@@ -77,7 +87,8 @@ export interface LookupBridge {
 /** Management operations across the preload bridge. Save methods create when id is absent and update otherwise. */
 export interface ParityBridge {
   listCatalog(): Promise<Catalog[]>;
-  saveCatalog(item: CatalogInput): Promise<void>;
+  /** Resolves to the record ID. */
+  saveCatalog(item: CatalogInput): Promise<string>;
   deleteCatalog(id: string): Promise<void>;
   listPatrons(): Promise<PatronRecord[]>;
   savePatron(patron: PatronRecord): Promise<void>;

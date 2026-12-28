@@ -34,7 +34,7 @@ try {
   await nav(/Katalog/);
   await views.getByRole("button", { name: "Ausgesondert" }).click();
   await page.getByLabel("Nur verfügbare Medien").check();
-  await page.getByText("Keine passenden Medien gefunden.", { exact: false }).waitFor();
+  await page.getByText("Kein Medium passt zu Suche und Filtern.", { exact: false }).waitFor();
   await language("English");
   assert.equal(await page.getByRole("button", { name: "Retired", exact: true }).getAttribute("aria-pressed"), "true");
   assert.equal(await page.getByLabel("Only available media").isChecked(), true);

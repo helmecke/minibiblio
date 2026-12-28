@@ -35,7 +35,7 @@ try {
   await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, exportFile);
   await page.evaluate(async () => {
     const { parity, acquisitions } = window.library;
-    for (const title of ["Sterne", "Wälder", "Wolken", "Wellen", "Gärten", "Alte Karten"]) await parity.saveCatalog({ title: `Fiktion ${title}`, author: "Test", isbn: "", publisher: "", year: "2024", description: "", genre: title === "Alte Karten" ? "" : "Atlas", language: "German", location: "", type: "book", status: "available" });
+    for (const title of ["Sterne", "Wälder", "Wolken", "Wellen", "Gärten", "Alte Karten"]) await parity.saveCatalog({ title: `Fiktion ${title}`, author: "Test", isbn: title === "Sterne" || title === "Alte Karten" ? "9783423282383" : "", publisher: "", year: "2024", description: "", genre: title === "Alte Karten" ? "" : "Atlas", language: "German", location: "", type: "book", status: "available" });
     const year = new Date().getFullYear(), day = `${year}-01-02`;
     await acquisitions.saveMoney({ kind: "opening", date: `${year}-01-01`, amount: 25000, donor: "", note: "Übertrag" });
     await acquisitions.saveMoney({ kind: "donation", date: day, amount: 5000, donor: "Fiktive Spenderin", note: "" });
@@ -54,7 +54,8 @@ try {
     const catalog = await parity.listCatalog();
     for (const [title, cover] of [["Wildes Grün", { source: "file", image: ownCover }], ["Das Haus am Meer", { source: "file", image: otherCover }], ["Fiktion Sterne", { source: "dnb", isbn: "9783423282383" }]]) {
       const item = catalog.find(entry => entry.title === title);
-      await parity.saveCatalog({ ...item, publisher: "Fiktiver Verlag", location: "Regal 3", cover });
+      const volume = title === "Wildes Grün" ? "2" : title === "Das Haus am Meer" ? "1" : "";
+      await parity.saveCatalog({ ...item, publisher: "Fiktiver Verlag", location: "Regal 3", cover, call_number: "Sig Fik", min_age: "10", series: volume && "Fiktive Gartenreihe", series_volume: volume });
     }
   }, { ownCover, otherCover });
   await page.reload();
@@ -121,6 +122,17 @@ try {
     await page.locator(".cover-previews button").last().scrollIntoViewIfNeeded();
     await page.locator(".cover-previews .cover.shown").nth(1).waitFor();
     await pages("07b-catalog-lookup");
+    // A new medium whose ISBN the library has, on the shelf and retired, and another copy of one of them.
+    await nav("Katalog");
+    await page.locator(".catalog-top .primary").click();
+    await page.getByLabel("ISBN", { exact: true }).fill("978-3-423-28238-3");
+    await page.locator(".known-isbn li").nth(1).waitFor();
+    await pages("07c-catalog-known-isbn");
+    await page.locator(".known-isbn button").click();
+    await page.getByRole("heading", { name: "Weiteres Exemplar von" }).waitFor();
+    await page.locator(".cover-previews").scrollIntoViewIfNeeded();
+    await page.locator(".cover-previews .cover.shown").waitFor();
+    await pages("07d-catalog-another-copy");
 
     await open("Zwischen den Zeilen");
     await shot("08-item-overdue");
@@ -204,6 +216,47 @@ try {
     await page.getByRole("heading", { name: "Vorschau" }).waitFor();
     await page.getByLabel(/Ich habe die Vorschau geprüft/).check();
     await pages("25-migration-preview");
+  }
+
+  // The filters with the order set, and the shelving details where they are read and entered, in both languages.
+  for (theme of ["light", "dark"]) {
+    if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+    for (const [language, words, other] of [
+      ["de", { catalog: "Katalog", filters: "Filter", age: "Geeignet für Alter", sort: "Sortierung", view: "ansehen", edit: "Bearbeiten", cancel: "Abbrechen" }, "English"],
+      ["en", { catalog: "Catalog", filters: "Filters", age: "Suitable for age", sort: "Sort by", view: "view", edit: "Edit", cancel: "Cancel" }, "Deutsch"]
+    ]) {
+      await nav(words.catalog);
+      await button(words.filters);
+      await shot(`26-media-filter-row-${language}`);
+      await page.getByRole("spinbutton", { name: words.age }).fill("12");
+      await page.getByRole("combobox", { name: words.sort, exact: true }).selectOption("series");
+      await shot(`27-media-filtered-${language}`);
+      await button(`Wildes Grün ${words.view}`);
+      await page.locator(".detail-head").waitFor();
+      await pages(`28-item-details-${language}`);
+      await button(words.edit);
+      await page.locator(".parity form").waitFor();
+      await page.locator(".cover-previews").scrollIntoViewIfNeeded();
+      await page.locator(".cover-previews .cover.shown").first().waitFor();
+      await pages(`29-catalog-details-${language}`);
+      await button(words.cancel);
+      await button(other);
+    }
+  }
+
+  // Last, because of the clock: four years ahead, so that today's media count as not borrowed for three.
+  const later = new Date();
+  later.setFullYear(later.getFullYear() + 4);
+  await page.clock.setFixedTime(later);
+  for (theme of ["light", "dark"]) {
+    if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+    for (const [language, catalog, filter, other] of [["de", "Katalog", "Nicht ausgeliehen seit", "English"], ["en", "Catalog", "Not borrowed for", "Deutsch"]]) {
+      await nav(catalog);
+      await page.getByRole("checkbox", { name: filter }).check();
+      await page.locator("tbody input[type=checkbox]").first().check();
+      await shot(`30-media-unused-${language}`);
+      await button(other);
+    }
   }
   console.log(`${files.length} images in ${output}:\n${files.join("\n")}\nDisposable profile: ${directory}`);
 } finally { await app.close().catch(() => {}); }

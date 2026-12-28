@@ -24,6 +24,21 @@ export function yearValue(year: string): number | null {
   return year ? Number(year) : null;
 }
 
+/** The stored form of the shelving details as typed: without surrounding spaces. A detail not given is left out, so that it stays. */
+function shelvingValues(input: CatalogInput): Partial<CatalogRecord> {
+  const values: Partial<CatalogRecord> = {};
+  for (const key of ["call_number", "min_age", "series", "series_volume"] as const) {
+    const given: unknown = input[key];
+    if (given === undefined) continue;
+    if (typeof given !== "string") throw new LibraryError("ERR_INPUT", `Invalid ${key}`);
+    const value = given.trim();
+    if (key !== "min_age") values[key] = value || null;
+    else if (!value || /^\d{1,2}$/.test(value)) values.min_age = value ? Number(value) : null;
+    else throw new LibraryError("ERR_INPUT", "Invalid min_age");
+  }
+  return values;
+}
+
 /** Circulation, catalog, patron, settings and report rules of one open library. Every change is atomic. */
 export class Library {
   private readonly db: DatabaseSync;
@@ -45,7 +60,7 @@ export class Library {
     const covers = this.records.covers();
     return rows.map(book => {
       const loans = (history.all(book.id) as unknown as Required<Loan>[]).map(loan => ({ ...loan, status: loanStatusAt(loan.status, loan.dueDate, now) }));
-      return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", publisher: book.publisher ?? "", language: book.language, location: book.location ?? "", history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron, origin: origins.get(book.id), retirement: retirements.get(book.id), undoReturn: this.undoableReturn(book.id)?.id, cover: covers.get(book.id) };
+      return { id: book.id, catalogId: book.catalog_id, title: book.title, author: book.author ?? "", category: book.genre ?? "", year: book.year?.toString() ?? "", isbn: book.isbn ?? "", color: book.color, description: book.description ?? "", publisher: book.publisher ?? "", language: book.language, location: book.location ?? "", type: book.type, callNumber: book.call_number ?? "", minAge: book.min_age?.toString() ?? "", series: book.series ?? "", seriesVolume: book.series_volume ?? "", addedAt: book.created_at, history: loans, status: book.status, patron: loans.find(loan => isOpenLoan(loan.status))?.patron, origin: origins.get(book.id), retirement: retirements.get(book.id), undoReturn: this.undoableReturn(book.id)?.id, cover: covers.get(book.id) };
     });
   }
   /** For display. Lists carry covers without contents. */
@@ -147,13 +162,13 @@ export class Library {
 
   listCatalog(): Catalog[] {
     const covers = this.records.covers();
-    return this.records.catalogItems().map(c => ({ cover: covers.get(c.id), id: c.id, catalog_id: c.catalog_id, title: c.title, type: c.type, status: c.status, language: c.language, author: c.author ?? "", isbn: c.isbn ?? "", publisher: c.publisher ?? "", year: c.year?.toString() ?? "", description: c.description ?? "", genre: c.genre ?? "", location: c.location ?? "" })).sort((a, b) => b.catalog_id.localeCompare(a.catalog_id, undefined, { numeric: true, sensitivity: "base" }));
+    return this.records.catalogItems().map(c => ({ cover: covers.get(c.id), id: c.id, catalog_id: c.catalog_id, title: c.title, type: c.type, status: c.status, language: c.language, author: c.author ?? "", isbn: c.isbn ?? "", publisher: c.publisher ?? "", year: c.year?.toString() ?? "", description: c.description ?? "", genre: c.genre ?? "", location: c.location ?? "", call_number: c.call_number ?? "", min_age: c.min_age?.toString() ?? "", series: c.series ?? "", series_volume: c.series_volume ?? "" })).sort((a, b) => b.catalog_id.localeCompare(a.catalog_id, undefined, { numeric: true, sensitivity: "base" }));
   }
-  /** Creates with the next free catalog ID when `id` is absent. */
-  saveCatalog(c: CatalogInput): void {
+  /** Creates with the next free catalog ID when `id` is absent. Returns the record ID. */
+  saveCatalog(c: CatalogInput): string {
     if (!c || typeof c !== "object") throw new LibraryError("ERR_INPUT", "Invalid catalog item");
-    const item = { title: c.title, author: c.author || null, isbn: c.isbn || null, publisher: c.publisher || null, year: yearValue(c.year), description: c.description || null, genre: c.genre || null, language: c.language, location: c.location || null, type: c.type, status: c.status };
-    this.records.transaction(() => {
+    const item = { title: c.title, author: c.author || null, isbn: c.isbn || null, publisher: c.publisher || null, year: yearValue(c.year), description: c.description || null, genre: c.genre || null, language: c.language, location: c.location || null, type: c.type, status: c.status, ...shelvingValues(c) };
+    return this.records.transaction(() => {
       // "borrowed" is set by checkout. Legacy records already borrowed without a loan stay editable.
       if (c.status === "borrowed" && !(c.id && this.records.catalogItem(c.id)?.status === "borrowed")) throw new LibraryError("ERR_BORROWED", "Only checkout can mark an item borrowed");
       if (c.id) {
@@ -164,6 +179,8 @@ export class Library {
       }
       const itemId = c.id || this.addItem(item);
       if (c.cover !== undefined) this.records.setCover(itemId, c.cover);
+      else if (!c.id && c.coverFrom) this.records.copyCover(c.coverFrom, itemId);
+      return itemId;
     });
   }
   /** Adds a copy under the next free catalog ID and returns its record ID. */

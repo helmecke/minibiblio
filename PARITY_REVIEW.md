@@ -13,6 +13,18 @@ in Git history, not runnable files or current dependencies.
   loans are rejected rather than cascading. `tests/parity-ui.mjs` exercises
   create/edit/delete through the renderer and bridge; `tests/keyboard-ui.mjs`
   creates both using the keyboard. A name in Patrons opens the person page.
+  While a medium is added, desktop also names the copies with the same ISBN,
+  fills another copy from a record and suggests categories and locations in use;
+  a new medium's language follows the interface (`tests/cataloguing-ui.mjs`).
+  CSV and legacy imports keep their own defaults and are not checked for
+  duplicate ISBNs.
+- **Shelving details, filters and order:** desktop copies can record a call
+  number, recommended age, series and volume, which the search finds along with
+  category, location and publisher. The media list filters by category,
+  location, language, media type and suitable age, and sorts
+  (`tests/catalog-list-ui.mjs`, `tests/catalog-list.mjs`). Legacy export and CSV
+  carry none of the four details: a legacy import leaves them empty, and a CSV
+  update keeps what is there.
 - **Circulation:** historical `api/routers/loans.py` provided checkout, return, extension,
   dates and notes. Desktop checkout, return and extension use transactions and
   retain notes and history. `tests/migrated.mjs` covers the real bridge with an
