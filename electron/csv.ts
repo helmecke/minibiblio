@@ -1,10 +1,10 @@
 import { catalogTypes, LibraryError } from "../src/domain";
 import type { CatalogType, CsvDetail, CsvPreview, CsvPreviewRow } from "../src/domain";
-import { translate } from "../src/i18n";
+import { translate, type Language } from "../src/i18n";
 
 /** A column with this header and empty cells names the format whose rules read the file exactly. */
 export const CSV_FORMAT = "MiniBiblio-CSV 1";
-type CsvField = "catalog_id" | CsvDetail | "status" | "retired_on" | "reason";
+export type CsvField = "catalog_id" | CsvDetail | "status" | "retired_on" | "reason";
 /**
  * The columns in the order they are written. `names` are the headers a column is read by, in lower case; where a file
  * has several, the first named one counts.
@@ -31,6 +31,8 @@ export const csvColumns: readonly { field: CsvField; de: string; en: string; nam
 ];
 /** Whether the writer puts a tab before a text value, so that a spreadsheet neither runs nor rewrites it. */
 const isProtected = (value: string) => /^[\s\p{Cc}]*[\p{Nd}=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/u.test(value);
+/** Numbers and dates, which a spreadsheet should read as such. */
+const unprotected: ReadonlySet<CsvField> = new Set(["year", "min_age", "retired_on"]);
 /** A media type by its stored code or its German or English name, all in lower case. */
 const mediaTypes = new Map<string, CatalogType>(catalogTypes.flatMap(type => [type, translate("de", type), translate("en", type)].map(name => [name.toLowerCase(), type] as const)));
 /** The text fields an import limits, as `electron/records.ts` does. Title and inventory number have messages of their own. */
@@ -72,6 +74,20 @@ function decodeCsv(input: string | Uint8Array): string {
   if (typeof input === "string") return input.replace(/^\uFEFF/, "");
   try { return new TextDecoder("utf-8", { fatal: true }).decode(input).replace(/^\uFEFF/, ""); }
   catch { return Array.from(input, byte => byte >= 0x80 && byte <= 0x9f ? windows1252[byte - 0x80] : String.fromCharCode(byte)).join(""); }
+}
+
+/**
+ * A catalog CSV in the own format, as German Excel opens it: a byte order mark, semicolons, CRLF and every cell quoted.
+ * A row contributes only the fields the columns name.
+ */
+export function writeCsv(rows: readonly Partial<Record<CsvField, string>>[], language: Language, includeRetired: boolean): string {
+  const columns = csvColumns.filter(({ field }) => includeRetired || (field !== "retired_on" && field !== "reason"));
+  const line = (cells: string[]) => `${cells.map(cell => `"${cell.replaceAll('"', '""')}"`).join(";")}\r\n`;
+  const written = rows.map(row => line([...columns.map(({ field }) => {
+    const value = row[field] ?? "";
+    return !unprotected.has(field) && isProtected(value) ? `\t${value}` : value;
+  }), ""]));
+  return `\uFEFF${line([...columns.map(column => column[language]), CSV_FORMAT])}${written.join("")}`;
 }
 
 /** Reads a catalog CSV without changing anything. `exists` tells whether a catalog ID is already taken. */

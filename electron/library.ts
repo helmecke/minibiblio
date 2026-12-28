@@ -4,7 +4,10 @@ import type { Book, LendingRefusal, Loan, Patron as Borrower } from "../src/api"
 import { MAX_COPIES, type Origin, type Retirement } from "../src/acquisitions";
 import { addCalendarDays, defaultLoanPeriods, exceedsMaximum, extendedDueDate, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
 import type { Catalog, CatalogInput, CsvPreview, CsvPreviewRow, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, PatronLoan, Report, ReportRequest, Settings } from "../src/domain";
-import { previewCsv } from "./csv";
+import { compareInventoryNumbers } from "../src/cataloguing";
+import { translate, type Language } from "../src/i18n";
+import { reasonKeys } from "../src/validation";
+import { previewCsv, writeCsv } from "./csv";
 import type { LegacyDocument } from "./legacy";
 import { now, oneOf, Records, text } from "./records";
 import type { CatalogRecord, LoanRecord, PatronRecord } from "./records";
@@ -281,6 +284,24 @@ export class Library {
     return preview.next_id;
   }
 
+  /** The whole catalog as a CSV file, one row per copy, by inventory number. */
+  exportCsv(includeRetired: boolean, language: Language): Uint8Array {
+    const retired = this.db.prepare("SELECT catalog_item_id AS itemId, retired_on, reason FROM acq_retirements").all() as unknown as { itemId: string; retired_on: string; reason: Retirement["reason"] }[];
+    const retirements = new Map(retired.map(entry => [entry.itemId, entry]));
+    const today = new Date();
+    const rows = this.records.catalogItems().filter(item => includeRetired || !retirements.has(item.id))
+      .sort((a, b) => compareInventoryNumbers(a.catalog_id, b.catalog_id, today))
+      .map(item => {
+        const retirement = retirements.get(item.id);
+        return {
+          catalog_id: item.catalog_id, title: item.title, author: item.author ?? "", publisher: item.publisher ?? "", year: item.year?.toString(), isbn: item.isbn ?? "",
+          genre: item.genre ?? "", type: translate(language, item.type), language: item.language, location: item.location ?? "", call_number: item.call_number ?? "",
+          min_age: item.min_age?.toString(), series: item.series ?? "", series_volume: item.series_volume ?? "", description: item.description ?? "",
+          status: translate(language, retirement ? "retired" : item.status), retired_on: retirement?.retired_on, reason: retirement && translate(language, reasonKeys[retirement.reason])
+        };
+      });
+    return Buffer.from(writeCsv(rows, language, includeRetired));
+  }
   previewCsv(input: string | Uint8Array): CsvPreview {
     return previewCsv(input, catalogId => this.records.catalogItemByNumber(catalogId) !== null);
   }
