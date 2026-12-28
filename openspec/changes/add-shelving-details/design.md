@@ -49,7 +49,7 @@ See `proposal.md` for the motivation. What shapes the approach, on `main` at ver
 
 ### Values travel as strings, like the year
 
-`Catalog` gets `call_number`, `min_age`, `series`, `series_volume` as strings, empty when unset. `saveCatalog` trims them and converts the age like `yearValue` does (one or two digits, else `ERR_INPUT`). `Book` gets `callNumber`, `minAge`, `series`, `seriesVolume` (strings) and `type`, all optional and absent in browser fixtures.
+`Catalog` gets `call_number`, `min_age`, `series`, `series_volume` as strings, empty when unset. `saveCatalog` trims them and converts the age like `yearValue` does (one or two digits, else `ERR_INPUT`). `Book` gets `callNumber`, `minAge`, `series`, `seriesVolume` (strings) and `type`, all optional and absent in browser fixtures. As input to `saveCatalog` the four are optional: a detail left out stays as stored, so a caller that does not know them clears nothing. `addCatalogItem` leaves empty ones out of its `INSERT`, because the upgrade from version 1 adds records before the version 6 columns exist.
 
 The form places the four inputs after location; the age is a number input with `min=0 max=99`, the others have `maxLength`. The item page adds one facts row per filled value, unlike the older rows, which show "—" when empty.
 
