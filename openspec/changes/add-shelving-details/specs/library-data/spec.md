@@ -24,6 +24,15 @@ The desktop application SHALL upgrade an existing library to support acquisition
 - **WHEN** the upgrade fails before it is finished
 - **THEN** the library is still in that format with unchanged records
 
+#### Scenario: Safety copy cannot be written
+- **WHEN** the safety copy before the step that adds shelving details cannot be written
+- **THEN** the library is unchanged and, once it can be written, the next start finishes the upgrade
+
+#### Scenario: Unusable safety copy from an earlier attempt
+- **GIVEN** a safety copy of a step that cannot be read or does not match the library
+- **WHEN** the new version opens the library
+- **THEN** that copy is kept unchanged, a second one is written and the upgrade completes
+
 #### Scenario: Failure late in a long upgrade
 - **GIVEN** a library from before acquisitions or covers
 - **WHEN** the step that adds shelving details fails
@@ -48,3 +57,15 @@ A backup SHALL contain every copy's call number, recommended age, series and vol
 #### Scenario: Legacy import
 - **WHEN** a staff member imports a legacy export
 - **THEN** no imported copy has shelving details
+
+### Requirement: A backup that cannot be restored is refused before anything changes
+The application SHALL refuse, as an invalid backup and before it makes a safety copy or replaces anything, a file that is no database, a truncated or damaged database, and a backup whose call number, series or volume is neither empty nor text, or whose recommended age is neither empty nor a whole number from 0 to 99.
+
+#### Scenario: Invalid shelving details
+- **GIVEN** a backup holding the age 1.5 or a call number that is not text
+- **WHEN** a staff member restores it
+- **THEN** it is refused as invalid, no safety copy is made and the library is unchanged
+
+#### Scenario: Truncated or foreign file
+- **WHEN** a staff member restores a truncated backup or a file that is no database
+- **THEN** it is refused as invalid and the library is unchanged

@@ -34,7 +34,7 @@ export function migrate(db: DatabaseSync, path: string, existing: boolean, { tes
     });
   }
   if (version < 3) {
-    ensureV3SafetyCopy(db, `${path}.before-v3.bak`);
+    ensureSafetyCopy(db, `${path}.before-v3`, 2, legacyTables);
     atomic(db, () => {
       db.exec("ALTER TABLE parity_catalog_items ADD COLUMN condition_notes TEXT NOT NULL DEFAULT ''");
       testCheckpoint?.("schema-v3-before-commit");
@@ -203,13 +203,6 @@ function copyMismatch(db: DatabaseSync, path: string, version: number, tables: s
     if (userVersion(backup) !== version || integrity.length !== 1 || integrity[0] !== "ok" || backup.prepare("PRAGMA foreign_key_check").all().length) return "is not valid";
     for (const table of tables) if (comparableRows(db, table) !== comparableRows(backup, table)) return "does not match the library";
   } finally { backup.close(); }
-}
-
-/** An interrupted v3 upgrade leaves its safety copy behind; reuse it only if it still matches. */
-function ensureV3SafetyCopy(db: DatabaseSync, path: string): void {
-  if (!existsSync(path)) { snapshot(db, path); return; }
-  const mismatch = copyMismatch(db, path, 2, legacyTables);
-  if (mismatch) throw new Error(`Existing migration safety copy ${mismatch}; migration aborted.`);
 }
 
 /** After a rollback and further use, or a partly written copy, a second copy is taken. Nothing is overwritten. */

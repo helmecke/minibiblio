@@ -45,6 +45,15 @@ const versionColumns: Record<number, Record<string, string[]>> = {
   5: { ...coverColumns, ...acquisitionColumns, ...requiredColumns },
   6: { ...coverColumns, ...acquisitionColumns, ...requiredColumns, ...shelvingColumns }
 };
+/**
+ * Version 6 details that the application cannot have written: they could not be saved again, or the column of the live
+ * library would refuse them only halfway through the restore. An integrity check passes them.
+ */
+const invalidShelving = `SELECT 1 FROM parity_catalog_items WHERE typeof(call_number) NOT IN ('null', 'text')
+  OR typeof(series) NOT IN ('null', 'text') OR typeof(series_volume) NOT IN ('null', 'text')
+  OR (min_age IS NOT NULL AND (typeof(min_age) <> 'integer' OR min_age NOT BETWEEN 0 AND 99)) LIMIT 1`;
+/** SQLite's codes for a damaged database and for a file that is none. */
+const unreadableSource = [11, 26];
 /** Returns the tables a restorable source holds, with their columns. */
 function validateSource(path: string): Record<string, string[]> {
   const source = new DatabaseSync(path, { readOnly: true });
@@ -61,7 +70,13 @@ function validateSource(path: string): Record<string, string[]> {
       if (found.length !== columns.length || columns.some(column => !found.includes(column))) throw reject("Backup has an unsupported schema.");
     }
     if (source.prepare("PRAGMA foreign_key_check").all().length) throw reject("Backup contains invalid references.");
+    if (version >= 6 && source.prepare(invalidShelving).get()) throw reject("Backup contains invalid shelving details.");
     return expected;
+  } catch (error) {
+    // The low byte is the primary code. Anything else, such as a failing disk, stays what it is.
+    const sqlite = (error as { errcode?: number }).errcode;
+    if (sqlite !== undefined && unreadableSource.includes(sqlite & 0xff)) throw reject("Unsupported or damaged backup.");
+    throw error;
   } finally { source.close(); }
 }
 

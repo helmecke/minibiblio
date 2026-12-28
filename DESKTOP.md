@@ -20,8 +20,10 @@ instance holds the profile lock, writes use SQLite transactions, active loans
 have a unique index, and foreign keys are enforced. The schema uses
 `PRAGMA user_version`; before schema upgrades it creates versioned local
 backups and refuses to overwrite one. Settings offer a selected-path SQLite
-backup and a restore that checks schema version, integrity and foreign keys,
-then makes a safety copy before a transactional replacement. Restore currently
+backup and a restore that checks schema version, integrity, foreign keys and the
+contents of the four shelving details, and refuses a damaged file or one that is
+no database as an invalid backup. Only then does it make a safety copy before a
+transactional replacement. Restore currently
 accepts this preview's own database schema only. Before an import it creates a uniquely
 named local backup, then replaces catalog, patrons, loans and settings in one
 transaction. The selected export is previewed and validated in the main

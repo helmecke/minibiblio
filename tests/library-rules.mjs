@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createRequire } from "node:module";
@@ -345,21 +345,27 @@ test("an upgrade from format 1 interrupted after its safety copy completes on th
   assert.deepEqual(await readFile(`${path}.before-v2.bak`), copy);
 });
 
-test("a v2 database upgrades only next to a matching safety copy", async () => {
-  const source = library();
-  source.close();
-  const path = source.path;
-  await rm(`${path}.before-v3.bak`);
-  sql(path, db => db.exec(`${dropAcquisitions}; ALTER TABLE parity_catalog_items DROP COLUMN condition_notes; PRAGMA user_version=2`));
-  sql(path, db => db.exec(`VACUUM INTO '${`${path}.stale`.replaceAll("'", "''")}'`));
-  sql(path, db => db.exec("UPDATE parity_catalog_items SET title='Changed since the copy'"));
-  sql(`${path}.stale`, db => db.exec(`VACUUM INTO '${`${path}.before-v3.bak`.replaceAll("'", "''")}'`));
-  assert.throws(() => openLibrary(path), /does not match/);
-  const clean = nextPath();
-  sql(path, db => db.exec(`VACUUM INTO '${clean.replaceAll("'", "''")}'`));
-  const upgraded = openLibrary(clean);
-  try { assert.equal(upgraded.library.listCatalog()[0].title, "Changed since the copy"); }
-  finally { upgraded.close(); }
+test("an unreadable or differing version 3 safety copy is kept and a second one written", async () => {
+  for (const kind of ["differing", "unreadable"]) {
+    const source = library();
+    source.close();
+    const path = source.path, copy = `${path}.before-v3.bak`;
+    await rm(copy);
+    sql(path, db => db.exec(`${dropAcquisitions}; ALTER TABLE parity_catalog_items DROP COLUMN condition_notes; PRAGMA user_version=2`));
+    if (kind === "differing") sql(path, db => db.exec(`VACUUM INTO '${copy.replaceAll("'", "''")}'`));
+    else await writeFile(copy, "a partly written copy");
+    sql(path, db => db.exec("UPDATE parity_catalog_items SET title='Changed since the copy'"));
+    const earlier = await readFile(copy);
+    const upgraded = openLibrary(path);
+    try { assert.equal(upgraded.library.listCatalog()[0].title, "Changed since the copy", kind); }
+    finally { upgraded.close(); }
+    assert.equal(userVersion(path), 6, kind);
+    assert.deepEqual(await readFile(copy), earlier, `${kind}: the earlier copy is unchanged`);
+    const [second, ...more] = (await copiesOf(path, 3)).filter(name => name !== basename(copy));
+    assert.deepEqual(more, [], kind);
+    assert.match(second, /\.before-v3-[0-9a-f-]{36}\.bak$/, kind);
+    assert.equal(sql(join(directory, second), db => db.prepare("SELECT title FROM parity_catalog_items").get().title), "Changed since the copy", kind);
+  }
 });
 
 const version3Tables = ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
@@ -431,6 +437,20 @@ test("a failure at the version 6 step leaves version 5 with unchanged records, a
     assert.deepEqual(await copiesOf(path, 6), [`${basename(path)}.before-v6.bak`]);
     assert.deepEqual(await readFile(`${path}.before-v6.bak`), copy);
   }
+});
+
+test("a version 6 safety copy that cannot be written leaves the library unchanged, and the next start completes the upgrade", async () => {
+  const path = await earlierLibrary(5), before = recordRows(path, 5);
+  // A link into a folder that does not exist: nothing is there to reuse, and nothing can be written.
+  await symlink(join(directory, "no-such-folder", "copy"), `${path}.before-v6.bak`, "junction");
+  assert.throws(() => openLibrary(path), /unable to open|cannot open/i);
+  assert.equal(userVersion(path), 5);
+  assert.deepEqual(recordRows(path, 5), before);
+  await unlink(`${path}.before-v6.bak`);
+  openLibrary(path).close();
+  assert.equal(userVersion(path), 6);
+  assert.deepEqual(recordRows(path, 5), before);
+  assert.equal(userVersion(`${path}.before-v6.bak`), 5);
 });
 
 test("an interrupted or failed version 5 upgrade leaves version 4 and the retry reuses the safety copy", async () => {
@@ -603,7 +623,7 @@ test("a backup brings the shelving details back, and backups of versions 3 to 5 
   } finally { close(); }
 });
 
-test("a version 6 backup that is damaged, lacks a column or holds the age 1.5 is refused with the library unchanged", () => {
+test("a version 6 backup that is damaged, lacks a column or holds shelving details of the wrong kind is refused with the library unchanged", async () => {
   const { path, backups, close, bookId } = library();
   try {
     setShelving(path, bookId, ["Kri Lin", 12, "Series", "2"]);
@@ -614,13 +634,42 @@ test("a version 6 backup that is damaged, lacks a column or holds the age 1.5 is
       sql(file, db => db.exec(damage));
       return file;
     };
+    const shelvingValue = (column, value) => `PRAGMA ignore_check_constraints=ON; UPDATE parity_catalog_items SET ${column}=${value}`;
+    const copies = async () => (await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-restore-`)).length;
     for (const [name, damage] of Object.entries({
       unknown: "PRAGMA user_version=7",
       column: "ALTER TABLE parity_catalog_items DROP COLUMN series",
-      older: "PRAGMA user_version=5"
+      older: "PRAGMA user_version=5",
+      "age-fraction": shelvingValue("min_age", "1.5"),
+      "age-high": shelvingValue("min_age", "100"),
+      "age-negative": shelvingValue("min_age", "-1"),
+      "age-text": shelvingValue("min_age", "'twelve'"),
+      "age-blob": shelvingValue("min_age", "x'0c'"),
+      "call-number": shelvingValue("call_number", "x'4b'"),
+      series: shelvingValue("series", "x'53'"),
+      volume: shelvingValue("series_volume", "x'32'")
     })) assert.throws(() => backups.restoreFrom(forge(name, damage)), code("ERR_BACKUP_INVALID"), name);
-    // The integrity check accepts the age; the live column refuses it while restoring, which rolls back.
-    assert.throws(() => backups.restoreFrom(forge("age", "PRAGMA ignore_check_constraints=ON; UPDATE parity_catalog_items SET min_age=1.5")), /CHECK constraint/);
+    assert.equal(await copies(), 0, "refused before a safety copy is made");
+    assert.deepEqual(catalogRows(path), before);
+  } finally { close(); }
+});
+
+test("a truncated backup or a file that is no database is refused as an invalid backup, other failures are not", async () => {
+  const { path, backups, close, bookId } = library();
+  try {
+    setShelving(path, bookId, ["Kri Lin", 12, "Series", "2"]);
+    const before = catalogRows(path);
+    const whole = join(directory, `whole-${sequence}.sqlite`);
+    backups.saveTo(whole);
+    const bytes = await readFile(whole);
+    for (const [name, content] of Object.entries({ text: "This is not a database, only a line of text.".repeat(100), half: bytes.subarray(0, bytes.length / 2), header: bytes.subarray(0, 100) })) {
+      const file = join(directory, `unreadable-${name}-${sequence}.sqlite`);
+      await writeFile(file, content);
+      assert.throws(() => backups.restoreFrom(file), code("ERR_BACKUP_INVALID"), name);
+    }
+    // A folder cannot be opened at all, which says nothing about a backup: the error stays what it is.
+    assert.throws(() => backups.restoreFrom(directory), error => error.code !== "ERR_BACKUP_INVALID" && /unable to open/i.test(error.message));
+    assert.equal((await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-restore-`)).length, 0);
     assert.deepEqual(catalogRows(path), before);
   } finally { close(); }
 });
