@@ -55,9 +55,9 @@ const retire = titles => page.evaluate(async titles => {
 }, titles);
 
 const words = {
-  de: { bar: "Auswahl", retire: "Aussondern", clear: "Auswahl aufheben", search: "Medien suchen", view: "ansehen", other: "English", box: /^(.+) \(.+\) auswählen$/,
+  de: { selectAll: "Angezeigte auswählen", limit: "Höchstens 500 Medien auf einmal aussondern – Auswahl verkleinern", bar: "Auswahl", retire: "Aussondern", clear: "Auswahl aufheben", search: "Medien suchen", view: "ansehen", other: "English", box: /^(.+) \(.+\) auswählen$/,
     onLoan: count => `${count} ausgeliehen – zum Aussondern abwählen`, selected: count => `${count} ausgewählt`, hidden: count => `${count} davon nicht angezeigt` },
-  en: { bar: "Selection", retire: "Retire", clear: "Clear selection", search: "Search items", view: "view", other: "Deutsch", box: /^Select (.+) \(.+\)$/,
+  en: { selectAll: "Select all shown", limit: "At most 500 media can be retired at once – select fewer", bar: "Selection", retire: "Retire", clear: "Clear selection", search: "Search items", view: "view", other: "Deutsch", box: /^Select (.+) \(.+\)$/,
     onLoan: count => `${count} on loan – unselect to retire`, selected: count => `${count} selected`, hidden: count => `${count} of them not displayed` }
 };
 let w = words.de;
@@ -186,10 +186,121 @@ async function loaned() {
   assert.equal(await bar().count(), 0);
 }
 
+/** Seeded over the bridge: that many copies with the same details, numbered from 1. */
+const many = (count, title, details = {}) => add(Array.from({ length: count }, (_, index) => ({ title: `${title} ${index + 1}`, ...details })));
+const shownTitles = () => page.locator("tbody tr .book-link strong").evaluateAll(cells => cells.map(cell => cell.textContent.replaceAll("\n", "")));
+const checked = () => page.locator("tbody tr:has(input:checked) .book-link strong").evaluateAll(cells => cells.map(cell => cell.textContent.replaceAll("\n", "")));
+
+/** "Select all shown" adds what search and filters leave, and keeps the rest. */
+async function selectShown() {
+  await open();
+  await many(14, "Reihe", { genre: "Krimi" });
+  await add([{ title: "Anderes", genre: "Roman" }, { title: "Drittes", genre: "Roman" }, { title: "Weg", genre: "Krimi" }]);
+  await lend(["Reihe 3"]);
+  await retire(["Weg"]);
+  await reload();
+  for (const next of ["de", "en"]) {
+    await language(next);
+    await focusStart();
+    await press(box("Anderes"), "Space");
+    // Narrowed by a filter.
+    if (!await page.locator(".filter-row").count()) await page.getByRole("button", { name: next === "de" ? "Filter" : "Filters", exact: true }).click();
+    await page.locator(".filter-row").getByRole("combobox", { name: next === "de" ? "Kategorie" : "Category", exact: true }).selectOption("Krimi");
+    assert.equal((await shownTitles()).length, 14);
+    await focusStart();
+    await press(button(w.selectAll));
+    await statusIs(w.selected(15), w.hidden(1), w.onLoan(1));
+    assert.equal((await checked()).length, 14, "exactly those shown, the one on loan among them");
+    assert.equal(await box("Reihe 3").isChecked(), true);
+    assert.equal(await button(w.selectAll).isDisabled(), true, "all shown are selected");
+    assert.equal(await bar().evaluate(element => element === document.activeElement), true, "the focus moves to the selection");
+    await page.getByRole("button", { name: next === "de" ? "Filter zurücksetzen" : "Clear filters", exact: true }).first().click();
+    assert.deepEqual((await checked()).sort(), [...Array.from({ length: 14 }, (_, index) => `Reihe ${index + 1}`), "Anderes"].sort(), "the other category was never selected");
+    await button(w.clear).click();
+
+    // Narrowed by search and availability together: the copy on loan is not shown, so it is not taken.
+    await search().fill("Reihe 1");
+    await page.getByRole("checkbox", { name: next === "de" ? "Nur verfügbare Medien" : "Only available media" }).check();
+    const shown = await shownTitles();
+    await button(w.selectAll).click();
+    assert.deepEqual((await checked()).sort(), shown.sort());
+    await statusIs(w.selected(shown.length));
+    await page.getByRole("checkbox", { name: next === "de" ? "Nur verfügbare Medien" : "Only available media" }).uncheck();
+    await search().fill("nichts davon");
+    assert.equal(await button(w.selectAll).isDisabled(), true, "nothing is shown");
+    await statusIs(w.selected(shown.length), w.hidden(shown.length));
+    await search().fill("");
+    await button(w.clear).click();
+  }
+  await language("de");
+  await page.locator(".media-filters").getByRole("button", { name: "Ausgesondert", exact: true }).click();
+  assert.equal(await page.getByRole("button", { name: w.selectAll, exact: true }).count(), 0);
+}
+
+/** Retiring ends at 500 copies; selecting does not. */
+async function limit() {
+  await open();
+  await many(500, "Menge");
+  await add([{ title: "Extra Eins" }, { title: "Extra Zwei" }]);
+  await reload();
+  const retireButton = () => button(w.retire);
+  for (const next of ["de", "en"]) {
+    await language(next);
+    await search().fill("Menge");
+    await button(w.selectAll).click();
+    await statusIs(w.selected(500));
+    assert.equal(await retireButton().isEnabled(), true, "500 can be retired");
+    await search().fill("Extra Eins");
+    await button(w.selectAll).click();
+    await statusIs(w.selected(501), w.hidden(500), w.limit);
+    assert.equal(await retireButton().isDisabled(), true, "501 cannot, though 500 of them are not displayed");
+    await search().fill("");
+    await statusIs(w.selected(501), w.limit);
+    assert.equal((await checked()).length, 501, "all stay selected");
+    await button(w.clear).click();
+  }
+  await language("de");
+
+  // With a copy on loan among more than 500 both reasons show.
+  await lend(["Extra Zwei"]);
+  await reload();
+  await button(w.selectAll).click();
+  await statusIs(w.selected(502), w.onLoan(1), w.limit);
+  assert.equal(await retireButton().isDisabled(), true);
+  await box("Extra Eins").uncheck();
+  await statusIs(w.selected(501), w.onLoan(1), w.limit);
+  await language("en");
+  await button(w.selectAll).click();
+  await statusIs(w.selected(502), w.onLoan(1), w.limit);
+  await language("de");
+
+  // The library keeps both limits, also against a direct call.
+  const all = await books(), before = stored();
+  const direct = itemIds => page.evaluate(itemIds => window.library.acquisitions.retire({ itemIds, date: "2020-01-02", reason: "worn_out", note: "" }), itemIds);
+  await assert.rejects(direct(all.filter(entry => !entry.patron).map(entry => entry.id)), /ERR_INPUT/);
+  await assert.rejects(direct(all.filter(entry => ["Extra Zwei", "Menge 1"].includes(entry.title)).map(entry => entry.id)), /ERR_RETIRE_ON_LOAN/);
+  assert.deepEqual(stored(), before);
+
+  // Exactly 500 go through the dialog.
+  await button(w.clear).click();
+  await search().fill("Menge");
+  await button(w.selectAll).click();
+  await retireButton().click();
+  const dialog = page.getByRole("dialog");
+  // The renderer's clock is fixed ahead of the real one, which the library goes by.
+  await dialog.locator("input[type=date]").fill("2020-01-02");
+  await dialog.locator("select").selectOption("worn_out");
+  await dialog.getByRole("button", { name: "Aussonderung bestätigen" }).click();
+  await dialog.waitFor({ state: "hidden", timeout: 30000 });
+  assert.equal((await books()).filter(entry => entry.retirement).length, 500);
+}
+
 try {
   await open();
   await bridge();
   await loaned();
+  await selectShown();
+  await limit();
   console.log("Editing several media passed");
   console.log("Disposable profile:", directory);
 } finally { await close(); }

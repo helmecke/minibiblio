@@ -13,7 +13,7 @@ import { browserApi } from "./browser-api";
 import { translate, type Language, type MessageKey } from "./i18n";
 import { errorMessage, reasonKeys } from "./validation";
 import { catalogTypes, defaultLoanPeriods, localDate, type CatalogType } from "./domain";
-import { formatAmount } from "./acquisitions";
+import { formatAmount, MAX_COPIES } from "./acquisitions";
 import type { ParityApi } from "./api";
 import Acquisitions from "./screens/Acquisitions";
 import CatalogEditor from "./screens/CatalogEditor";
@@ -213,6 +213,14 @@ function App() {
   const displayed = new Set(filtered);
   const hidden = chosen.filter(item => !displayed.has(item)).length;
   const chosenOnLoan = chosen.filter(item => !canRetire(item)).length;
+  /** Selecting and editing have no limit, retiring does. */
+  const tooManyToRetire = chosen.length > MAX_COPIES;
+  const allShownSelected = filtered.every(item => selection.has(item.id));
+  function selectShown() {
+    setSelection(current => new Set([...current, ...filtered.map(item => item.id)]));
+    // The button is disabled now and would drop the focus.
+    selectionBar.current?.focus();
+  }
   const summary = <>{filtered.length} {t(filtered.length === 1 ? "itemCountOne" : "itemCountMany")} {t("shown")}{browserMode && <> · {t("sampleCatalog")}</>}{reviewing && <> · {translate(language, "unusedSince", { date: boundary })}</>}{ageHidden > 0 && <> · {translate(language, "ageHidden", { count: String(ageHidden) })}</>}</>;
   function toggle(id: string) {
     setSelection(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
@@ -522,9 +530,10 @@ function App() {
             </div>
             {selectable && <div ref={selectionBar} tabIndex={-1} className="selection-bar" role="group" aria-label={t("selection")}>
               {/* The reasons against retiring stand here, in room kept for them: neither buttons nor rows move. */}
-              <span role="status" id="selection-status">{translate(language, "selectedCount", { count: String(chosen.length) })}{hidden > 0 && <> · {translate(language, "hiddenCount", { count: String(hidden) })}</>}{chosenOnLoan > 0 && <> · {translate(language, "selectedOnLoan", { count: String(chosenOnLoan) })}</>}</span>
+              <span role="status" id="selection-status">{translate(language, "selectedCount", { count: String(chosen.length) })}{hidden > 0 && <> · {translate(language, "hiddenCount", { count: String(hidden) })}</>}{chosenOnLoan > 0 && <> · {translate(language, "selectedOnLoan", { count: String(chosenOnLoan) })}</>}{tooManyToRetire && <> · {t("retireLimit")}</>}</span>
               <div className="selection-actions">
-                <button className="secondary" disabled={!chosen.length || chosenOnLoan > 0} aria-describedby="selection-status" onClick={event => openRetire(chosen, event.currentTarget)}>{t("retire")}</button>
+                <button className="secondary" disabled={allShownSelected} onClick={selectShown}>{t("selectShown")}</button>
+                <button className="secondary" disabled={!chosen.length || chosenOnLoan > 0 || tooManyToRetire} aria-describedby="selection-status" onClick={event => openRetire(chosen, event.currentTarget)}>{t("retire")}</button>
                 <button className="secondary" disabled={!chosen.length} onClick={() => setSelection(new Set())}>{t("clearSelection")}</button>
               </div>
             </div>}

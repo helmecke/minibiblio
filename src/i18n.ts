@@ -151,6 +151,8 @@ const messages = {
   selectedCount: ["{count} ausgewählt", "{count} selected"],
   hiddenCount: ["{count} davon nicht angezeigt", "{count} of them not displayed"],
   clearSelection: ["Auswahl aufheben", "Clear selection"],
+  selectShown: ["Angezeigte auswählen", "Select all shown"],
+  retireLimit: ["Höchstens 500 Medien auf einmal aussondern – Auswahl verkleinern", "At most 500 media can be retired at once – select fewer"],
   selectedOnLoan: ["{count} ausgeliehen – zum Aussondern abwählen", "{count} on loan – unselect to retire"],
   retiredNotice: ["Die Aussonderung wurde erfasst.", "The retirement was recorded."],
   undoRetirement: ["Aussonderung zurücknehmen", "Undo retirement"],

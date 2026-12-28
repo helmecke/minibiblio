@@ -53,6 +53,8 @@ try {
   assert.equal(await page.title(), "MiniBiblio");
   // Retiring belongs to the desktop application: no selection, retire action or retired view here.
   assert.equal(await page.locator("tbody input[type=checkbox]").count(), 0);
+  // Neither is there a selection to fill or to edit.
+  for (const name of ["Angezeigte auswählen", "Bearbeiten"]) assert.equal(await page.getByRole("button", { name, exact: true }).count(), 0, name);
   assert.equal(await page.getByRole("button", { name: /Ausgesondert|Aussondern/ }).count(), 0);
   // Neither are filters and sorting: only the availability filter is offered. The search matches the category here too.
   assert.equal(await page.getByRole("button", { name: /^Filter/ }).count(), 0);
