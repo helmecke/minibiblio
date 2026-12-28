@@ -185,6 +185,35 @@ filters and order; going back from a record keeps them. Browser mode has neither
 `node tests/catalog-list-ui.mjs` checks this in the desktop application,
 `npm run test:catalog-list` its rules and `npm run test:media-search` the search.
 
+## Editing several media
+
+Every copy in the list of all media that is not retired can be selected, also one
+on loan. "Select all shown" adds every copy that search and filters leave on the
+screen to the selection; copies already selected stay, shown or not.
+
+"Edit" sets the category, location, recommended age, series or media type of all
+selected copies to one value per field. Each field starts as "Leave unchanged".
+Removing a value takes the choice "Clear", which the media type does not have;
+an empty box never clears. Values that media in the collection already have are
+suggested for category, location and series, and the spine colour follows the
+category. Nothing else of a copy changes: not its status, loan or due date,
+inventory number, title, ISBN, volume, origin or cover.
+
+Before anything is saved, a review says how many of the selected copies change,
+how many of those are not displayed, and which values are replaced, each with its
+number. **It cannot be undone**; only a backup made before still holds the old
+values, and restoring it also drops everything else entered since. All copies are
+changed or none: if a selected copy was changed in one of the chosen fields, deleted or
+retired since the review, nothing is saved and the review shows the present
+values.
+
+Retiring takes at most 500 copies at once and none on loan. While the selection
+holds more, or a copy on loan, "Retire" is disabled and the bar says why;
+selecting and editing have no limit. Browser mode has neither selection nor
+editing of several media. `node tests/edit-several-ui.mjs` checks all this in the
+desktop application and prints the times for 5,000 copies, and
+`npm run test:rules` checks the rule of the library.
+
 ## Adding media
 
 The catalog form and the new copies of invoices and donations name the copies
@@ -426,6 +455,7 @@ node tests/isbn-lookup-ui.mjs
 node tests/covers-ui.mjs
 node tests/cataloguing-ui.mjs
 node tests/catalog-list-ui.mjs
+node tests/edit-several-ui.mjs
 node tests/staff-catalog.mjs
 npm run test:media-search
 npm run test:catalog-list

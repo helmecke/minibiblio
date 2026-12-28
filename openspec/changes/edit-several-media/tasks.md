@@ -18,7 +18,7 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 
 ## 3. Guidance and acceptance
 
-- [ ] 3.1 Describe editing several media, including that it cannot be undone, and the retiring limit in `DESKTOP.md`, and verify the text against the running application.
+- [x] 3.1 Describe editing several media, including that it cannot be undone, and the retiring limit in `DESKTOP.md`, and verify the text against the running application.
 - [ ] 3.2 Add the dialog's two steps to `tests/screenshots-ui.mjs`; run it at 1366 by 688 in light and dark and look at each new image for clipping and overflow.
 - [ ] 3.3 Run `npm run build`, `npm test`, `npm run test:browser`, `npm run test:behavior`, `node tests/edit-several-ui.mjs`, `node tests/workspace-ui.mjs`, `node tests/keyboard-ui.mjs`, `node tests/acquisitions-ui.mjs`, `node tests/catalog-list-ui.mjs`, `node tests/collection-review-ui.mjs`, `node tests/profile-isolation.mjs`, `npm run test:desktop`, and `openspec validate edit-several-media --strict`; report any that could not run.
 
