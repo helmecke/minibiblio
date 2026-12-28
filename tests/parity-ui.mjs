@@ -184,6 +184,20 @@ try {
   assert.equal(await exportThrough(false, "de"), "too_large");
   assert.ok((await stat(saved)).size > 16 * 1024 * 1024);
   // The export on the screen: notice before the button, success, the too-large message, cancel, refusal and keyboard.
+  await ui.getByText("Die Datei enthält nur Katalogdaten; Text in Katalogfeldern wird unverändert übernommen. Ein Import stellt Status, Aussonderung, Ausleihen und Cover nicht wieder her.", { exact: true }).waitFor();
+  // A searched and filtered media list does not narrow the export.
+  await page.locator(".sidebar nav").getByRole("button", { name: "Katalog", exact: true }).click();
+  await page.getByLabel("Medien suchen").fill("Nummerntest");
+  await page.getByLabel("Nur verfügbare Medien").check();
+  assert.equal(await page.locator("tbody tr").count(), 1);
+  await page.locator(".sidebar nav").getByRole("button", { name: "CSV-Dateien" }).click();
+  await chooseTarget(saved);
+  await ui.getByRole("button", { name: "Katalog exportieren", exact: true }).click();
+  await ui.getByRole("status").getByText(/^CSV-Datei gespeichert\./).waitFor();
+  const wholeCatalog = await page.evaluate(() => window.library.parity.listCatalog()), wholeFile = await readFile(saved, "utf8");
+  assert.ok(wholeCatalog.length > 5);
+  for (const entry of wholeCatalog) assert.ok(wholeFile.includes(`"${/^\d/.test(entry.catalog_id) ? "\t" : ""}${entry.catalog_id}";"${entry.title}"`), entry.title);
+  await rm(saved);
   await page.getByRole("button", { name: "English", exact: true }).click();
   await ui.getByText("The file contains catalog data only", { exact: false }).waitFor();
   const include = ui.getByLabel("Include retired copies");

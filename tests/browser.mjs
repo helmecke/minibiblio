@@ -46,6 +46,7 @@ try {
   for (const label of ["Erwerbung", "Berichte", "CSV-Dateien", "Einstellungen", "Migration"]) {
     await page.locator(".sidebar nav").getByRole("button", { name: label, exact: true }).click();
     await page.getByText(/nur im Desktop verfügbar/).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Katalog exportieren" }).count(), 0);
   }
   await page.locator(".sidebar nav").getByRole("button", { name: "Katalog" }).click();
   assert.equal(await page.getByRole("button", { name: "Hinzufügen", exact: true }).count(), 0);

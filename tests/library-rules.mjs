@@ -1053,6 +1053,17 @@ function emptyLibrary() {
   return { path, ...openLibrary(path) };
 }
 
+test("importing an export of a lent copy and one with a cover creates available copies without loan or cover", () => {
+  const source = library(), target = emptyLibrary();
+  try {
+    source.library.saveCatalog({ ...item, id: source.bookId, cover: { source: "file", image: Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]).toString("base64") } });
+    const lent = source.library.saveCatalog({ ...item, title: "Lent" });
+    source.library.checkout(lent, source.patronId, { dueDays: 7, notes: "" });
+    assert.equal(target.library.importCsv(source.library.exportCsv(false, "de")).success_count, 2);
+    assert.deepEqual(target.library.listBooks().map(book => [book.status, book.history.length, book.cover, book.retirement]), [["available", 0, undefined, undefined], ["available", 0, undefined, undefined]]);
+  } finally { source.close(); target.close(); }
+});
+
 test("a cover goes with its deleted medium and with a legacy import", () => {
   const { path, library: rules, close, bookId } = coveredLibrary();
   try {
