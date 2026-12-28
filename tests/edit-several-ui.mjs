@@ -693,6 +693,27 @@ async function refused() {
   }
   await language("de");
 
+  // The list cannot be reloaded after a refusal: both are said, nothing is saved and the dialog stays.
+  await selectAll();
+  await openEdit();
+  await field(LOCATION, "Speicher");
+  await toReview();
+  await save({ ...await record("Eins"), location: "Flur" });
+  await intercept("library:listBooks", "fail");
+  const stale = stored();
+  await confirmButton().click();
+  await dialog().getByRole("alert").filter({ hasText: w.refused }).waitFor();
+  await dialog().getByRole("alert").filter({ hasText: w.unloaded }).waitFor();
+  assert.deepEqual(stored(), stale);
+  assert.equal(await value(LOCATION).count() + await dialog().locator(".edit-summary").count(), 1, "still on the review");
+  await intercept("library:listBooks", "real");
+  await confirmButton().click();
+  await page.waitForFunction(() => document.querySelector(".edit-changes")?.textContent.includes("Flur"));
+  assert.deepEqual(stored(), stale);
+  await dialogButton(w.cancel).click();
+  await closed();
+  await button(w.clear).click();
+
   // All of the selection gone: nothing to save, and the dialog can be left.
   await selectAll();
   await openEdit();
@@ -780,7 +801,8 @@ async function layout() {
     const shot = name => page.screenshot({ path: join(images, `${name}-${width}-${next}-${theme}.png`), animations: "disabled" });
 
     // Selecting moves neither the buttons of the bar nor the rows, whatever the bar has to say.
-    const places = async () => [await boxes(bar().getByRole("button")), (await boxes(page.locator("tbody tr").first()))[0], (await boxes(bar()))[0]];
+    // Of the first row only where it begins: its width follows the rows the table shows.
+    const places = async () => [await boxes(bar().getByRole("button")), (await boxes(page.locator("tbody tr").first()))[0].slice(0, 2), (await boxes(bar()))[0]];
     const inBar = async state => {
       const said = bar().getByRole("status");
       assert.ok(await said.evaluate(element => element.scrollHeight <= element.clientHeight + 1 && element.scrollWidth <= element.clientWidth + 1), `${label} ${state}: the whole text shows`);
