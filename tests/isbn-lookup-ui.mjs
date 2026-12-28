@@ -33,9 +33,15 @@ try {
   /** For an ISBN the library has: the notice about its copies stands above the cover, which loads once in view. */
   const coverInView = async (name = "Cover") => {
     await finished();
-    await page.locator(".cover-previews .cover").last().scrollIntoViewIfNeeded();
+    await previewsLoaded(name);
     await preview(name).waitFor();
   };
+  /** Scrolls on every look, to a preview still without its picture: each answer to a lookup replaces the frames. */
+  const previewsLoaded = name => page.waitForFunction(name => {
+    const covers = [...document.querySelectorAll(".cover-previews .cover")];
+    covers.find(cover => !cover.querySelector("img"))?.scrollIntoView({ block: "nearest" });
+    return Boolean(document.querySelector(`.cover-previews img[alt="${name}"]`));
+  }, name);
   const finished = () => page.waitForFunction(() => document.querySelector(".isbn-row button").getAttribute("aria-disabled") !== "true");
   /** What has the focus: the text of its label or its own. */
   const focused = () => page.evaluate(() => (document.activeElement.closest("label") ?? document.activeElement).textContent);
@@ -154,8 +160,7 @@ try {
   await field("ISBN").fill("9783423282383");
   await lookUp();
   // A picture loads once it is in view; the form is longer than the window.
-  await finished();
-  await page.locator(".cover-previews .cover").first().scrollIntoViewIfNeeded();
+  await coverInView();
   await page.locator(".cover-previews .cover.shown").waitFor();
   assert.equal(await preview("Cover").getAttribute("src"), "minibiblio://app/cover/dnb/9783423282383");
   await page.getByText("Es wird nicht gespeichert", { exact: false }).waitFor();
@@ -164,8 +169,7 @@ try {
   await preview("Cover").dispatchEvent("error");
   await preview("Cover").waitFor({ state: "detached" });
   await lookUp();
-  await finished();
-  await page.locator(".cover-previews > div").first().locator(".cover").scrollIntoViewIfNeeded();
+  await coverInView();
   await page.locator(".cover-previews > div").first().locator(".cover.shown").waitFor();
   await save();
   assert.equal((await record("Die Erfindung des Countdowns")).cover.source, "dnb");

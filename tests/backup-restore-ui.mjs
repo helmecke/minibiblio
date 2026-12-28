@@ -58,7 +58,7 @@ try {
   await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, invalidPath);
   page.once("dialog", dialog => dialog.accept());
   await ui.getByRole("button", { name: "Restore backup" }).click();
-  await ui.getByText("The action failed.", { exact: true }).waitFor();
+  await ui.getByText("This file is not a compatible backup, or it is damaged.", { exact: true }).waitFor();
   assert.equal((await readdir(dir)).filter(x => x.includes(".before-restore-")).length, 2, "invalid file is rejected before creating a safety copy");
   console.log("Backup/restore UI: selected-path snapshot, invalid-file refusal, interrupted transaction rollback and pre-restore safety copies passed");
 } finally { await app.close(); }
