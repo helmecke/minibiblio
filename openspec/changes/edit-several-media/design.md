@@ -5,17 +5,17 @@
 See `proposal.md` for motivation and dependencies. State of `main` today:
 
 - The media list is rendered inline in `src/main.tsx`. `selection` is a set of record ids; search and filters keep it, `navigate` and `showMedia` clear it. `chosen` and `hidden` are derived from it and `filtered`. The selection bar exists when `mediaView === "all"` and `window.library` is present.
+- `canRetire` (`isOnShelf`: not retired, no open loan, status not `borrowed`) disables the checkbox, prunes the selection when `books` changes, filters `chosen`, and disables Retire on the item page. `retire` in `electron/acquisitions.ts` already refuses a copy on loan (`ERR_RETIRE_ON_LOAN`), all or nothing. The canonical `retirement` spec still says that a copy on loan is not selectable.
 - `src/RetireDialog.tsx` is the pattern for an action on the selection: a Base UI dialog, `busy` and `error` state, closing keeps the selection.
 - `electron/records.ts` has `updateCatalogItem(id, changes)`, which validates the whole record and sets `updated_at`; `transaction` nests. `retiredOn(id)` tells a retired copy.
 - `listBooks` (`electron/library.ts`) gives category (the stored `genre`) and location as empty strings where the record has null.
 - Retiring is limited to `MAX_COPIES` (500) by the `list` helper of `electron/main.ts` and by `retire` in `electron/acquisitions.ts`.
 - Undoing a return compares the loan, not the medium (`undoableReturn`), so changing details does not affect it. `src/spine.ts` derives the colour from the category.
 
-From the plans of the earlier changes:
+From the earlier changes, merged:
 
 - `add-shelving-details`: record columns `min_age` (integer or null) and `series`; `Book.minAge` and `Book.series` as strings, `Book.type`; age 0 to 99, series at most 255 characters; filters narrow `filtered`.
 - `speed-up-cataloguing`: `valuesInUse` in `src/cataloguing.ts` with native `datalist` suggestions.
-- `print-labels`: every non-retired copy is selectable; Retire is disabled with a hint while a chosen copy is on loan.
 
 ## Goals / Non-Goals
 
@@ -61,12 +61,13 @@ German and English labels:
 | --- | --- | --- |
 | Button in the selection bar | Bearbeiten | Edit |
 | Button in the selection bar | Angezeigte auswählen | Select all shown |
+| Bar hint | {count} ausgeliehen – zum Aussondern abwählen | {count} on loan – unselect to retire |
 | Dialog title | Mehrere Medien bearbeiten | Edit several media |
 | Field choices | Unverändert lassen / Setzen auf / Leeren | Leave unchanged / Set to / Clear |
 | Field labels | Kategorie, Standort, Empfohlen ab (Alter), Reihe, Medientyp | Category, Location, Recommended from (age), Series, Media type |
 | Step buttons | Weiter, Zurück, {count} Medien ändern (one: 1 Medium ändern) | Continue, Back, Change {count} media |
-| Review count | {changed} von {selected} ausgewählten Medien werden geändert | {changed} of {selected} selected media will change |
-| Review, hidden | {count} davon werden gerade nicht angezeigt | {count} of them are not displayed |
+| Review count | {changed} von {selected} ausgewählten Medien werden geändert (changed one: wird geändert) | {changed} of {selected} selected media will change |
+| Review, hidden | {count} davon werden gerade nicht angezeigt (one: 1 davon wird gerade nicht angezeigt) | {count} of them are not displayed (one: 1 of them is not displayed) |
 | Review, no value | (ohne Angabe) | (not set) |
 | Review, cleared | wird geleert | will be cleared |
 | Review, warning | Dies lässt sich nicht rückgängig machen. | This cannot be undone. |
@@ -87,17 +88,23 @@ A copy changes if at least one chosen field differs after normalization, compare
 
 The bridge method is `editMany` on `ParityBridge`, desktop only; `electron/main.ts` allows only the five fields. `src/browser-api.ts` is not touched.
 
+### Copies on loan can be selected
+
+`canRetire` stays the rule for retiring. Selecting, pruning, and `chosen` use "not retired" instead. In the bar, Retire is disabled while any chosen copy fails `canRetire`, with the hint of the table. Alternative: retire the others and skip copies on loan. Rejected: it silently differs from what was selected, and retiring is all or nothing. The library rule is unchanged.
+
 ### The 500 limit stays with retiring only
 
-"Select all shown" can exceed 500, and a clean-up must not be split into batches, so the `editMany` handler checks its array without the cap of the `list` helper (still every id with `id`). In the selection bar, Retire is disabled while more than `MAX_COPIES` copies are chosen, hidden ones included, with its own hint, beside the on-loan hint of `print-labels` if both apply. The selection is kept. The bridge and `retire` keep their limit and the on-loan refusal unchanged. Alternative: let the retire dialog fail. Rejected: it ends in the general input message after date and reason were entered.
+"Select all shown" can exceed 500, and a clean-up must not be split into batches, so the `editMany` handler checks its array without the cap of the `list` helper (still every id with `id`). In the selection bar, Retire is disabled while more than `MAX_COPIES` copies are chosen, hidden ones included, with its own hint, beside the on-loan hint if both apply. The selection is kept. The bridge and `retire` keep their limit and the on-loan refusal unchanged. Alternative: let the retire dialog fail. Rejected: it ends in the general input message after date and reason were entered.
 
 ### The selection bar and select all
 
-"Edit" sits beside the actions already in the bar, disabled without a selection. "Select all shown" is in the bar, adds every selectable copy of `filtered` to the selection, and is disabled when all of them are selected or none is shown. A button rather than a header checkbox: with hidden selected copies a tri-state checkbox cannot say clearly what a second click removes.
+"Edit" sits beside the actions already in the bar, disabled without a selection. The hints stand in the announced count at the left, in room reserved for them, so that selecting moves neither buttons nor rows. "Select all shown" is in the bar, adds every selectable copy of `filtered` to the selection, and is disabled when all of them are selected or none is shown. A button rather than a header checkbox: with hidden selected copies a tri-state checkbox cannot say clearly what a second click removes. Selecting moves the focus to the bar, because the button that had it is disabled then.
 
 ### After saving, refusal, and Ctrl+F
 
 On success the dialog closes, books are reloaded, the selection is cleared (as after retiring), the notice confirms the number, and focus goes to the selection bar. On `ERR_NOT_FOUND`, `ERR_RETIRED`, or `ERR_CHANGED` the dialog stays on the review, shows the refusal, and reloads the books, so counts and replaced values are current; staff confirm again or cancel. Ctrl+F is ignored while the dialog is open, like the retire dialog, so no `useUnsaved` registration is needed.
+
+Because nothing can be undone, the dialog differs from the retire dialog in three ways. A click beside it does not close it, so that the second click of a double click cannot drop the draft. It cannot be closed while a save runs, so that nobody takes a running change for cancelled. Reaching the review puts the focus on its summary, not on the confirming button, and that button ignores the second click of a double click and a held key.
 
 ## Risks / Trade-offs
 
