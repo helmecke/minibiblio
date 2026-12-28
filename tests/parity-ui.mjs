@@ -1,5 +1,5 @@
 import { _electron as electron } from "playwright";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -119,6 +119,44 @@ try {
   await ui.getByLabel("CSV-Datei").setInputFiles({ name: "invalid.csv", mimeType: "text/csv", buffer: Buffer.from("Titel;Inventarnr.\n;BROKEN\n") });
   await ui.getByRole("button", { name: "Vorschau", exact: true }).click();
   await ui.getByText("Titel ist erforderlich.", { exact: true }).waitFor();
+  // The export through the bridge; the screen is checked below.
+  const chooseTarget = path => app.evaluate(({ dialog }, path) => {
+    dialog.showSaveDialog = async (_window, options) => { globalThis.suggested = options.defaultPath; return path ? { canceled: false, filePath: path } : { canceled: true, filePath: "" }; };
+  }, path);
+  const exportThrough = (...args) => page.evaluate(args => window.library.parity.exportCsv(...args).catch(error => error.message), args);
+  const localToday = await page.evaluate(() => { const now = new Date(); return new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10); });
+  const saved = join(dir, "export.csv");
+  await chooseTarget(saved);
+  assert.equal(await exportThrough(false, "de"), "saved");
+  assert.equal(await app.evaluate(() => globalThis.suggested), `minibiblio-katalog-${localToday}.csv`);
+  const exported = await readFile(saved, "utf8");
+  assert.ok(exported.startsWith('\uFEFF"Inventarnr.";"Titel";') && exported.includes('"Nummerntest"') && exported.includes('"MiniBiblio-CSV 1"'), exported);
+  await chooseTarget(null);
+  await rm(saved);
+  assert.equal(await exportThrough(true, "en"), "cancelled");
+  assert.equal(await app.evaluate(() => globalThis.suggested), `minibiblio-catalog-${localToday}.csv`);
+  await assert.rejects(readFile(saved), { code: "ENOENT" });
+  const count = (await page.evaluate(() => window.library.parity.listCatalog())).length;
+  await chooseTarget(join(dir, "MiniBiblio.sqlite"));
+  assert.match(await exportThrough(false, "de"), /ERR_SAVE_TARGET/);
+  assert.equal((await page.evaluate(() => window.library.parity.listCatalog())).length, count);
+  // A directory cannot be written as a file.
+  await chooseTarget(dir);
+  assert.match(await exportThrough(false, "de"), /ERR_FILE_WRITE/);
+  await chooseTarget(saved);
+  for (const args of [["yes", "de"], [false, "fr"], [false], [undefined, "de"]]) assert.match(await exportThrough(...args), /ERR_INPUT/, JSON.stringify(args));
+  await assert.rejects(readFile(saved), { code: "ENOENT" });
+  const importThrough = options => page.evaluate(options => window.library.parity.importCsv(new TextEncoder().encode("Titel;Inventarnr.;Ausgesondert am\nAlt;OLD-1;2020-01-31\n"), options).catch(error => error.message), options);
+  for (const import_retired of ["true", 1, null]) assert.match(await importThrough({ duplicate_handling: "skip", default_language: "German", import_retired }), /ERR_INPUT/);
+  assert.equal((await importThrough({ duplicate_handling: "skip", default_language: "German" })).skipped_count, 1);
+  assert.equal((await importThrough({ duplicate_handling: "skip", default_language: "German", import_retired: true })).success_count, 1);
+  // Past 16 MB the file is still saved, and said to be too large to come back.
+  await page.evaluate(async () => {
+    const item = { title: "Large", author: "", isbn: "", publisher: "", year: "", description: "x".repeat(1000000), genre: "", language: "German", location: "", type: "book", status: "available" };
+    for (let index = 0; index < 17; index++) await window.library.parity.saveCatalog({ ...item });
+  });
+  assert.equal(await exportThrough(false, "de"), "too_large");
+  assert.ok((await stat(saved)).size > 16 * 1024 * 1024);
   console.log("Electron UI: DE/EN, catalog/patron create/edit/delete, CSV preview and duplicate skip/update, patron/yearly reports and settings save passed");
   console.log("Disposable data:", dir);
 } finally { await app.close(); }

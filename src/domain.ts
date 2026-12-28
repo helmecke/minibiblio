@@ -76,6 +76,9 @@ export type Catalog = { id?: string; catalog_id?: string; title: string; author:
  */
 export type CatalogInput = Omit<Catalog, "cover"> & { cover?: CoverInput | null; coverFrom?: string };
 export type Patron = { id?: string; membership_id?: string; first_name: string; last_name: string; email: string; phone: string; address: string; birthdate: string; status: PatronStatus };
+/** The largest CSV file an import accepts. */
+export const MAX_CSV_BYTES = 16 * 1024 * 1024;
+export type CsvExportResult = "cancelled" | "saved" | "too_large";
 export type DuplicateHandling = "skip" | "update";
 /** The catalog details a CSV file can hold besides the inventory number. Each is also the message key of its name. */
 export type CsvDetail = "title" | "author" | "publisher" | "year" | "isbn" | "genre" | "type" | "language" | "location" | "call_number" | "min_age" | "series" | "series_volume" | "description";

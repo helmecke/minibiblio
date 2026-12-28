@@ -1,4 +1,4 @@
-import type { Catalog, CatalogInput, CatalogStatus, CatalogType, CoverInfo, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
+import type { Catalog, CatalogInput, CatalogStatus, CatalogType, CoverInfo, CsvExportResult, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
 import type { LookupResult } from "./isbn-lookup";
 import type { Language } from "./i18n";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
@@ -95,6 +95,8 @@ export interface ParityBridge {
   deletePatron(id: string): Promise<void>;
   previewCsv(bytes: Uint8Array): Promise<CsvPreview>;
   importCsv(bytes: Uint8Array, options: CsvImportOptions): Promise<CsvResult>;
+  /** Asks where to save the catalog as CSV. A file too large to be imported again is saved and reported. */
+  exportCsv(includeRetired: boolean, language: Language): Promise<CsvExportResult>;
   getReport(request: ReportRequest): Promise<Report>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
