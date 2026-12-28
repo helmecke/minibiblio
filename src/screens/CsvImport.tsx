@@ -10,6 +10,8 @@ export default function CsvImport({ api, language }: { api: ParityApi; language:
   const t = (key: MessageKey) => translate(language, key);
   const status = useScreenStatus(language);
   const [file, setFile] = useState<File | null>(null);
+  // Counts the choices of a file: another file can have the same name, size and time.
+  const [selection, setSelection] = useState(0);
   // With the bytes it was read from: they are what is imported, whatever has happened to the file since.
   const [preview, setPreview] = useState<(CsvPreview & { bytes: Uint8Array }) | null>(null);
   const [result, setResult] = useState<CsvResult | null>(null);
@@ -20,7 +22,7 @@ export default function CsvImport({ api, language }: { api: ParityApi; language:
   const [includeRetired, setIncludeRetired] = useState(false);
   const retiredRows = preview?.rows.filter(row => row.retired).length ?? 0;
   // What an import would read: the chosen file and its options. An imported choice is saved.
-  const chosen = { file: file && `${file.name} ${file.size} ${file.lastModified}`, duplicates, importLanguage, importRetired };
+  const chosen = { file: file && selection, duplicates, importLanguage, importRetired };
   const [imported, setImported] = useState<typeof chosen>({ file: null, duplicates: "skip", importLanguage: "German", importRetired: false });
   useUnsaved(chosen, imported);
   const reset = () => { setPreview(null); setResult(null); };
@@ -40,7 +42,7 @@ export default function CsvImport({ api, language }: { api: ParityApi; language:
     <section className="parity-panel">
       <div className="reading">
       <h2 className="section-heading">{t("importHeading")}</h2>
-      <label>{t("csvFile")}<input disabled={status.busy} type="file" accept=".csv,text/csv" onChange={e => { setFile(e.target.files?.[0] ?? null); setImportRetired(false); reset(); }}/></label>
+      <label>{t("csvFile")}<input disabled={status.busy} type="file" accept=".csv,text/csv" onChange={e => { setFile(e.target.files?.[0] ?? null); setSelection(count => count + 1); setImportRetired(false); reset(); }}/></label>
       <div className="parity-actions"><button disabled={status.busy || !file} onClick={() => { if (file) void status.run(async () => {
         reset();
         const bytes = new Uint8Array(await file.arrayBuffer());

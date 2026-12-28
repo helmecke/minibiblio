@@ -107,12 +107,13 @@ try {
   assert.deepEqual(titles, ["R1-A available", "R3-A available", "R3-B available", "R3-C available"]);
   // The file changes between preview and import, keeping size and time: what was previewed is imported.
   const changing = join(dir, "changing.csv"), stamp = new Date("2020-01-01T00:00:00Z");
-  const writeChanging = async text => { await writeFile(changing, text); await utimes(changing, stamp, stamp); };
-  await writeChanging("Titel;Inventarnr.;Notiz_ab\nVorschau;SAME-1;Keller\n");
+  const writeChanging = async (text, path = changing) => { await writeFile(path, text); await utimes(path, stamp, stamp); return (await stat(path)).size; };
+  const previewedSize = await writeChanging("Titel;Inventarnr.;Notiz_ab\nVorschau;SAME-1;Keller\n");
   await ui.getByLabel("CSV file").setInputFiles(changing);
   await ui.getByRole("button", { name: "Preview", exact: true }).click();
   await ui.getByText("Vorschau", { exact: true }).waitFor();
-  await writeChanging("Titel;Inventarnr.;Standort\nGetauscht;S-2;Keller\n".replace("S-2", "SAME-2"));
+  const changed = "Titel;Inventarnr.;Standort\nTauschen;SAME-2;Keller\n";
+  assert.equal(await writeChanging(changed), previewedSize);
   await ui.getByRole("button", { name: "Import", exact: true }).click();
   await ui.getByText(/Imported: 1/).waitFor();
   const previewed = (await page.evaluate(() => window.library.parity.listCatalog())).filter(x => x.catalog_id.startsWith("SAME-"));
@@ -125,9 +126,18 @@ try {
   // A previewed but not imported file still is input that leaving would lose.
   await ui.getByLabel("CSV file").setInputFiles(changing);
   await ui.getByRole("button", { name: "Preview", exact: true }).click();
-  await ui.getByText("Getauscht", { exact: true }).waitFor();
+  await ui.getByText("Tauschen", { exact: true }).waitFor();
   await page.keyboard.press("Control+f");
   await page.getByRole("dialog").waitFor();
+  await page.keyboard.press("Escape");
+  // Another file with the name, size and time of the imported one is input all the same.
+  await ui.getByRole("button", { name: "Import", exact: true }).click();
+  await ui.getByText(/Imported: 1/).waitFor();
+  const twin = join(await mkdtemp(join(dir, "twin-")), "changing.csv");
+  assert.equal(await writeChanging(changed.replace("SAME-2", "SAME-3"), twin), previewedSize);
+  await ui.getByLabel("CSV file").setInputFiles(twin);
+  await page.keyboard.press("Control+f");
+  await page.getByRole("dialog").waitFor({ timeout: 5000 });
   await page.keyboard.press("Escape");
   await openTool("Reports");
   await ui.locator(".parity-grid select").nth(1).selectOption(patron.id);
