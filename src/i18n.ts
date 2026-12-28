@@ -15,7 +15,7 @@ const messages = {
   patrons: ["Personen", "Patrons"],
   management: ["Verwaltung", "Management"],
   reports: ["Berichte", "Reports"],
-  csvImport: ["CSV-Import", "CSV import"],
+  csvFiles: ["CSV-Dateien", "CSV files"],
   settings: ["Einstellungen", "Settings"],
   migration: ["Migration", "Migration"],
   testLibrary: ["Testbibliothek", "Test library"],
@@ -222,7 +222,17 @@ const messages = {
   loading: ["Wird geladen…", "Loading…"],
   saved: ["Gespeichert.", "Saved."],
 
-  // CSV import
+  // CSV export and import
+  exportHeading: ["Export", "Export"],
+  importHeading: ["Import", "Import"],
+  includeRetired: ["Ausgesonderte Exemplare einschließen", "Include retired copies"],
+  exportCatalog: ["Katalog exportieren", "Export catalog"],
+  csvExported: ["CSV-Datei gespeichert.", "CSV file saved."],
+  csvExportedTooLarge: ["CSV-Datei gespeichert. Sie ist größer als 16 MB und kann nicht wieder importiert werden.", "CSV file saved. It is larger than 16 MB and cannot be imported again."],
+  exportNotice: ["Die Datei enthält nur Katalogdaten; Text in Katalogfeldern wird unverändert übernommen. Ein Import stellt Status, Aussonderung, Ausleihen und Cover nicht wieder her.", "The file contains catalog data only; text in catalog fields is included as typed. An import does not restore status, retirement, loans or covers."],
+  csvOverwritten: ["Kann überschrieben werden (leere oder ungültige Zellen ändern nichts): {details}", "Can be overwritten (empty or invalid cells change nothing): {details}"],
+  csvRetiredRows: ["Zeilen ausgesonderter Exemplare: {count}", "Rows of retired copies: {count}"],
+  importRetired: ["Ausgesonderte Exemplare als verfügbar importieren", "Import retired copies as available"],
   csvFile: ["CSV-Datei", "CSV file"],
   preview: ["Vorschau", "Preview"],
   import: ["Importieren", "Import"],

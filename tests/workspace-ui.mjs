@@ -199,12 +199,13 @@ async function readingWidth() {
     await nav("Einstellungen");
     await check(page.locator(".parity form"), form, "settings");
 
-    await nav("CSV-Import");
-    await check(page.locator(".parity .reading"), form, "CSV file");
+    await nav("CSV-Dateien");
+    await check(page.locator(".parity .reading"), form, "CSV export");
+    await check(page.locator(".parity .reading").nth(1), form, "CSV file");
     await page.getByLabel("CSV-Datei").setInputFiles({ name: "fiction.csv", mimeType: "text/csv", buffer: Buffer.from("Titel;Inventarnr.;Autor\nFiktives Buch;W-1;Test\n") });
     await page.getByRole("button", { name: "Vorschau", exact: true }).click();
     await span(page.locator(".parity-table table"), "CSV preview");
-    await check(page.locator(".parity .reading").nth(1), form, "CSV options");
+    await check(page.locator(".parity .reading").nth(2), form, "CSV options");
 
     await nav("Berichte");
     await check(page.locator(".parity .reading"), form, "report options");
@@ -745,7 +746,7 @@ async function searchShortcut() {
   await page.setViewportSize({ width: 1366, height: 688 });
   const main = page.locator("#main");
   const selection = () => searchField().evaluate(element => element.value.slice(element.selectionStart, element.selectionEnd));
-  for (const name of ["Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"]) {
+  for (const name of ["Personen", "Erwerbung", "Berichte", "CSV-Dateien", "Einstellungen", "Migration"]) {
     await nav(name);
     await jumps(name);
     assert.equal(await searchField().inputValue(), "");
@@ -829,7 +830,7 @@ async function unsavedInput() {
 
   const csv = { name: "fiktion.csv", mimeType: "text/csv", buffer: Buffer.from("Titel;Inventarnr.;Autor\nFiktiver Import;W-9;Test\n") };
   await check("CSV import", {
-    open: async () => { await nav("CSV-Import"); await field("CSV-Datei").waitFor(); },
+    open: async () => { await nav("CSV-Dateien"); await field("CSV-Datei").waitFor(); },
     change: async () => { await field("CSV-Datei").setInputFiles(csv); return field("CSV-Datei"); },
     save: async () => { await press(page, "Vorschau"); await press(page, "Importieren"); await page.getByRole("heading", { name: "Importergebnis" }).waitFor(); }
   });

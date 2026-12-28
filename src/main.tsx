@@ -47,7 +47,7 @@ type Tool = (typeof tools)[number];
 type Screen = "catalog" | "loans" | "patrons" | Tool;
 const sortLabels: Record<SortKey, MessageKey> = { title: "title", author: "author", number: "itemNumberColumn", callNumber: "call_number", year: "publicationYear", series: "sortSeries" };
 const valueFilters = [["category", "category"], ["location", "location"], ["language", "language"]] as const;
-const screenLabels: Record<Screen, MessageKey> = { catalog: "catalog", loans: "loansWorkspace", patrons: "patrons", acquisitions: "acquisitions", reports: "reports", csv: "csvImport", settings: "settings", migration: "migration" };
+const screenLabels: Record<Screen, MessageKey> = { catalog: "catalog", loans: "loansWorkspace", patrons: "patrons", acquisitions: "acquisitions", reports: "reports", csv: "csvFiles", settings: "settings", migration: "migration" };
 const screenIcons: Record<Screen, typeof Library> = { catalog: Library, loans: CalendarClock, patrons: Users, acquisitions: Receipt, reports: ChartColumn, csv: FileSpreadsheet, settings: Settings, migration: DatabaseBackup };
 /** The return the notice is about. A refused Undo leaves only the message naming the medium. */
 type Returned = { id: string; title: string; refused?: boolean };

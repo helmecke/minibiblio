@@ -50,7 +50,7 @@ const day = monthDay => [`${thisYear}-${monthDay}`, seedLimit].sort()[0];
 /** Budget: opening balance and money entries, the warning, both languages. */
 async function budget() {
   await acquisitions();
-  assert.deepEqual((await sidebar().locator("button").allTextContents()).map(text => text.trim()), ["Katalog", "Ausleihe", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"]);
+  assert.deepEqual((await sidebar().locator("button").allTextContents()).map(text => text.trim()), ["Katalog", "Ausleihe", "Personen", "Erwerbung", "Berichte", "CSV-Dateien", "Einstellungen", "Migration"]);
   assert.equal(await sidebar().getByRole("button", { name: "Erwerbung" }).getAttribute("aria-current"), "page");
   await addMoney("Anfangsbestand", `${day("01-01")}`, "-5,00");
   await ui.locator(".budget-warning", { hasText: "Der Kontostand ist negativ" }).waitFor();

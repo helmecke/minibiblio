@@ -11,8 +11,8 @@ try {
   await page.getByLabel("Medien suchen").waitFor();
   const navigation = page.locator(".sidebar nav");
   for (const { group, main, tools, other } of [
-    { group: "Verwaltung", main: ["Katalog", "Ausleihe", "Personen"], tools: ["Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"], other: "English" },
-    { group: "Management", main: ["Catalog", "Loans", "Patrons"], tools: ["Acquisitions", "Reports", "CSV import", "Settings", "Migration"], other: "Deutsch" }
+    { group: "Verwaltung", main: ["Katalog", "Ausleihe", "Personen"], tools: ["Erwerbung", "Berichte", "CSV-Dateien", "Einstellungen", "Migration"], other: "English" },
+    { group: "Management", main: ["Catalog", "Loans", "Patrons"], tools: ["Acquisitions", "Reports", "CSV files", "Settings", "Migration"], other: "Deutsch" }
   ]) {
     assert.deepEqual((await navigation.locator("button").allTextContents()).map(text => text.trim()), [...main, ...tools]);
     const management = navigation.getByRole("group", { name: group, exact: true });
@@ -21,7 +21,7 @@ try {
     for (const [index, target] of ["#budget-title", ".parity-panel", ".parity-panel", ".parity-panel", "#migration-title"].entries()) {
       const entry = management.getByRole("button", { name: tools[index], exact: true });
       await entry.click();
-      await page.locator(target).waitFor();
+      await page.locator(target).first().waitFor();
       assert.equal(await entry.getAttribute("aria-current"), "page");
       assert.equal(await navigation.locator('[aria-current="page"]').count(), 1);
       assert.equal(await page.locator(".topbar strong").innerText(), tools[index]);
