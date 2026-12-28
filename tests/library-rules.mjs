@@ -327,6 +327,24 @@ test("a v1 library with books and loans upgrades to version 6, and so does a new
   assert.equal(userVersion(seeded), 6);
 });
 
+test("an upgrade from format 1 interrupted after its safety copy completes on the next start", async () => {
+  const path = nextPath();
+  sql(path, db => db.exec(`CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, category TEXT NOT NULL, year TEXT NOT NULL, isbn TEXT NOT NULL, color TEXT NOT NULL, description TEXT NOT NULL);
+    CREATE TABLE patrons (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE loans (id INTEGER PRIMARY KEY, book_id TEXT NOT NULL REFERENCES books(id), patron_id TEXT NOT NULL REFERENCES patrons(id), checkout_at TEXT NOT NULL, returned_at TEXT);
+    INSERT INTO books VALUES ('OLD-1', 'Fictional old book', 'Somebody', 'Roman', '2001', '', 'blue', '');
+    PRAGMA user_version=1`));
+  assert.throws(() => openLibrary(path, failAt("schema-v2-before-commit")), /Injected/);
+  assert.equal(userVersion(path), 1);
+  const copy = await readFile(`${path}.before-v2.bak`);
+  const opened = openLibrary(path);
+  try { assert.deepEqual(opened.library.listBooks().map(book => book.title), ["Fictional old book"]); }
+  finally { opened.close(); }
+  assert.equal(userVersion(path), 6);
+  assert.deepEqual(await copiesOf(path, 2), [`${basename(path)}.before-v2.bak`]);
+  assert.deepEqual(await readFile(`${path}.before-v2.bak`), copy);
+});
+
 test("a v2 database upgrades only next to a matching safety copy", async () => {
   const source = library();
   source.close();

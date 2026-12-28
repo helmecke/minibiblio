@@ -26,8 +26,12 @@ export function migrate(db: DatabaseSync, path: string, existing: boolean, { tes
     atomic(db, () => { createV1(db, seedFixtures); db.exec("PRAGMA user_version=1"); });
   }
   if (version < 2) {
-    snapshot(db, `${path}.before-v2.bak`);
-    atomic(db, () => { upgradeToV2(db); db.exec("PRAGMA user_version=2"); });
+    ensureSafetyCopy(db, `${path}.before-v2`, 1, version1Tables);
+    atomic(db, () => {
+      upgradeToV2(db);
+      testCheckpoint?.("schema-v2-before-commit");
+      db.exec("PRAGMA user_version=2");
+    });
   }
   if (version < 3) {
     ensureV3SafetyCopy(db, `${path}.before-v3.bak`);
@@ -176,8 +180,9 @@ function upgradeToV2(db: DatabaseSync): void {
   for (const l of oldLoans) records.addLoan({ id: `v1-${l.id}`, loan_id: `v1-${l.id}`, catalog_item_id: l.book_id, patron_id: l.patron_id, checkout_date: l.checkout_at, due_date: new Date(Date.parse(l.checkout_at) + 14 * 86400000).toISOString(), return_date: l.returned_at, status: l.returned_at ? "returned" : "active", notes: null, created_at: l.checkout_at, updated_at: l.returned_at ?? l.checkout_at });
 }
 
-/** Versions 2 and 3 hold the same tables. */
-const legacyTables = ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
+/** Version 1. Versions 2 and 3 hold the same tables, these included. */
+const version1Tables = ["books", "patrons", "loans"];
+const legacyTables = [...version1Tables, "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
 const version4Tables = [...legacyTables, "acq_invoices", "acq_invoice_items", "acq_donations", "acq_money", "acq_retirements", "acq_files", "acq_closed_years"];
 const version5Tables = [...version4Tables, "item_covers"];
 
