@@ -22,6 +22,11 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 - [x] 3.2 Add the dialog's two steps to `tests/screenshots-ui.mjs`; run it at 1366 by 688 in light and dark and look at each new image for clipping and overflow.
 - [x] 3.3 Run `npm run build`, `npm test`, `npm run test:browser`, `npm run test:behavior`, `node tests/edit-several-ui.mjs`, `node tests/workspace-ui.mjs`, `node tests/keyboard-ui.mjs`, `node tests/acquisitions-ui.mjs`, `node tests/catalog-list-ui.mjs`, `node tests/collection-review-ui.mjs`, `node tests/profile-isolation.mjs`, `npm run test:desktop`, and `openspec validate edit-several-media --strict`; report any that could not run.
 
+## 4. Corrections from the code review
+
+- [x] 4.1 Show and send the review as it was read, renewed only after a refusal or on entering it again, and not confirmable after a failed reload; verify in `tests/edit-several-ui.mjs` with a list reload held until the review is open.
+- [x] 4.2 Clear the load message after a later successful reload, keep focus on the selection bar after "Clear selection", set the number of copies apart before each replaced value, say "item" in English, and assert the number of replaced values in the layout check.
+
 ## Workflow follow-up
 
 - Sync the `cataloguing` and `retirement` deltas when archiving, after the changes this depends on.

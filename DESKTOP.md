@@ -205,7 +205,9 @@ number. **It cannot be undone**; only a backup made before still holds the old
 values, and restoring it also drops everything else entered since. All copies are
 changed or none: if a selected copy was changed in one of the chosen fields, deleted or
 retired since the review, nothing is saved and the review shows the present
-values.
+values. Until then a review stays as it was read, also when the list behind it
+is loaded anew. If the present values cannot be loaded after such a refusal, it
+cannot be confirmed; "Back" and "Continue" try again.
 
 Retiring takes at most 500 copies at once and none on loan. While the selection
 holds more, or a copy on loan, "Retire" is disabled and the bar says why;

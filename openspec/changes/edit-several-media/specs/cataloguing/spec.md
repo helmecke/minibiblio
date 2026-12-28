@@ -60,7 +60,7 @@ Each offered field SHALL start as "leave unchanged". Removing a value SHALL requ
 - **THEN** each copy keeps its series volume
 
 ### Requirement: The effect is reviewed before saving
-Before anything is saved, the application SHALL show how many selected copies will change, how many of those are currently not displayed, and for each chosen field the new value and the values it replaces with their number of copies. It SHALL state that the change cannot be undone.
+Before anything is saved, the application SHALL show how many selected copies will change, how many of those are currently not displayed, and for each chosen field the new value and the values it replaces with their number of copies. It SHALL state that the change cannot be undone. A review SHALL stay as it was read, also when the media are loaded anew meanwhile, and only what it shows SHALL be saved; only a refused change and entering the review again SHALL renew it.
 
 #### Scenario: Hidden selected copies
 - **GIVEN** twelve selected copies, of which the search hides five, and all twelve would change
@@ -76,6 +76,11 @@ Before anything is saved, the application SHALL show how many selected copies wi
 - **GIVEN** selected copies with the categories "Krimis" (three), none (two), and "Thriller" (one)
 - **WHEN** a staff member reviews setting the category to "Krimi"
 - **THEN** the review lists "Krimis" with 3, no value with 2, and "Thriller" with 1 as replaced by "Krimi"
+
+#### Scenario: The list is loaded anew during the review
+- **GIVEN** an open review of two copies, of which one has been given another location since the list was loaded
+- **WHEN** the list is loaded anew behind it and a staff member confirms
+- **THEN** the review still shows what was read until then, no copy is changed, and the present values are shown for a new confirmation
 
 #### Scenario: Go back or cancel
 - **WHEN** a staff member goes back from the review, or cancels or presses Escape
@@ -94,6 +99,11 @@ The application SHALL save the change to all selected copies or to none. It SHAL
 - **GIVEN** a review of setting the location for three copies, one of which has since been given another location
 - **WHEN** a staff member confirms
 - **THEN** no copy is changed, staff are told that nothing was changed, and the review shows the present values
+
+#### Scenario: The present values cannot be loaded
+- **GIVEN** a change that was refused because the review was out of date
+- **WHEN** the media cannot be loaded anew
+- **THEN** that review cannot be confirmed, and no new one is shown until they can be loaded
 
 #### Scenario: A value is not accepted
 - **WHEN** a change contains a value that is not accepted for its field

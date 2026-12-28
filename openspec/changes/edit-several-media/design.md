@@ -33,7 +33,7 @@ From the earlier changes, merged:
 
 ### A review step instead of undo
 
-The dialog has two steps: choose, then review. The review lists the replaced values with their counts, the number of changing copies, how many of those are hidden, and that the change cannot be undone. A mistake that matters is then visible before it happens: unexpected values or hidden copies in the list.
+The dialog has two steps: choose, then review. The review lists the replaced values with their counts, the number of changing copies, how many of those are hidden, and that the change cannot be undone. The number of copies stands in a column of its own before each value: after it, "Regal 3 3×" reads as part of the value. A mistake that matters is then visible before it happens: unexpected values or hidden copies in the list.
 
 Alternative: one-level Undo held in memory, like the return receipts in `electron/library.ts`. It would need stored previous values per copy, rules for when a later edit, CSV import, deletion, retirement, or restore invalidates them, a second bridge call, and a notice. It is the larger solution and is lost on closing the application anyway. Alternative: a safety copy before each edit. Restoring it would also throw away all other work since.
 
@@ -65,21 +65,24 @@ German and English labels:
 | Dialog title | Mehrere Medien bearbeiten | Edit several media |
 | Field choices | Unverändert lassen / Setzen auf / Leeren | Leave unchanged / Set to / Clear |
 | Field labels | Kategorie, Standort, Empfohlen ab (Alter), Reihe, Medientyp | Category, Location, Recommended from (age), Series, Media type |
-| Step buttons | Weiter, Zurück, {count} Medien ändern (one: 1 Medium ändern) | Continue, Back, Change {count} media |
-| Review count | {changed} von {selected} ausgewählten Medien werden geändert (changed one: wird geändert) | {changed} of {selected} selected media will change |
+| Step buttons | Weiter, Zurück, {count} Medien ändern (one: 1 Medium ändern) | Continue, Back, Change {count} items (one: Change 1 item) |
+| Review count | {changed} von {selected} ausgewählten Medien werden geändert (changed one: wird geändert) | {changed} of {selected} selected items will change |
 | Review, hidden | {count} davon werden gerade nicht angezeigt (one: 1 davon wird gerade nicht angezeigt) | {count} of them are not displayed (one: 1 of them is not displayed) |
 | Review, above the replaced values | Bisher | Replaces |
+| Review, before each replaced value | {count} Medien (one: 1 Medium) | {count} items (one: 1 item) |
 | Review, no value | (ohne Angabe) | (not set) |
 | Review, cleared | wird geleert | will be cleared |
 | Review, warning | Dies lässt sich nicht rückgängig machen. | This cannot be undone. |
 | Nothing differs | Alle ausgewählten Medien haben diese Werte bereits. | All selected media already have these values. |
 | Refused | Nichts wurde geändert: Ein ausgewähltes Medium wurde inzwischen geändert, gelöscht oder ausgesondert. | Nothing was changed: a selected item has since been changed, deleted, or retired. |
-| Success | {count} Medien geändert (one: 1 Medium geändert) | {count} media changed |
+| Success | {count} Medien geändert (one: 1 Medium geändert) | {count} items changed (one: 1 item changed) |
 | Retire hint | Höchstens 500 Medien auf einmal aussondern – Auswahl verkleinern | At most 500 media can be retired at once – select fewer |
 
 Existing message keys are reused where the wording matches.
 
 ### The review is computed in the renderer
+
+The review is a snapshot taken on entering it: the ids, the reviewed values, the counts, and the hidden count. It is what is shown and what is sent. A reload of the list that arrives later, asked for before the dialog opened, changes nothing in it; otherwise it would replace the reviewed values under a focused confirm button, and the library would accept the new ones. Going back and on takes a new snapshot.
 
 A copy changes if at least one chosen field differs after normalization, compared exactly, so "krimi" to "Krimi" counts. The count and the replaced values come from the selected books; hidden ones are those not in `filtered`. Replaced values are listed per distinct stored value, in a scrolling list like `.retire-list`; the new value itself is not listed as replaced. A value with spaces around it is shown in quotation marks, so that the difference to the new one can be seen. Alternative: a preview call to the library. Rejected: the renderer has the data, and the write checks what was reviewed.
 
@@ -99,11 +102,11 @@ The bridge method is `editMany` on `ParityBridge`, desktop only; `electron/main.
 
 ### The selection bar and select all
 
-"Edit" sits beside the actions already in the bar, disabled without a selection. The hints stand in the announced count at the left, in room reserved for them, so that selecting moves neither buttons nor rows. "Select all shown" is in the bar, adds every selectable copy of `filtered` to the selection, and is disabled when all of them are selected or none is shown. A button rather than a header checkbox: with hidden selected copies a tri-state checkbox cannot say clearly what a second click removes. Selecting moves the focus to the bar, because the button that had it is disabled then.
+"Edit" sits beside the actions already in the bar, disabled without a selection. The hints stand in the announced count at the left, in room reserved for them, so that selecting moves neither buttons nor rows. "Select all shown" is in the bar, adds every selectable copy of `filtered` to the selection, and is disabled when all of them are selected or none is shown. A button rather than a header checkbox: with hidden selected copies a tri-state checkbox cannot say clearly what a second click removes. Selecting and "Clear selection" move the focus to the bar, because the button that had it is disabled then.
 
 ### After saving, refusal, and Ctrl+F
 
-On success the dialog closes, books are reloaded, the selection is cleared (as after retiring), the notice confirms the number, and focus goes to the selection bar. On `ERR_NOT_FOUND`, `ERR_RETIRED`, or `ERR_CHANGED` the dialog stays on the review, shows the refusal, and reloads the books, so counts and replaced values are current; staff confirm again or cancel. Ctrl+F is ignored while the dialog is open, like the retire dialog, so no `useUnsaved` registration is needed.
+On success the dialog closes, books are reloaded, the selection is cleared (as after retiring), the notice confirms the number, and focus goes to the selection bar. On `ERR_NOT_FOUND`, `ERR_RETIRED`, or `ERR_CHANGED` the dialog stays on the review, reloads the books, takes a new snapshot of them, shows it with the refusal, and moves the focus to the summary, so that a held or second Enter does not confirm it; staff confirm again or cancel. With no selected copy left or nothing differing, there is nothing to confirm. If that reload fails, the books are known to be out of date: the review cannot be confirmed, and going on from the first step reloads before it takes a snapshot. A later successful reload removes the message that the library could not be loaded. Ctrl+F is ignored while the dialog is open, like the retire dialog, so no `useUnsaved` registration is needed.
 
 Because nothing can be undone, the dialog differs from the retire dialog in three ways. A click beside it does not close it, so that the second click of a double click cannot drop the draft. It cannot be closed while a save runs, so that nobody takes a running change for cancelled. Reaching the review puts the focus on its summary, not on the confirming button, and that button ignores the second click of a double click and a held key.
 
