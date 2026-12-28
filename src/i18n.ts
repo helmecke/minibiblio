@@ -184,6 +184,7 @@ const messages = {
   min_age: ["Empfohlen ab (Alter)", "Recommended from (age)"],
   series: ["Reihe", "Series"],
   series_volume: ["Band", "Volume"],
+  isbn: ["ISBN", "ISBN"],
   type: ["Medientyp", "Media type"],
   status: ["Status", "Status"],
   first_name: ["Vorname", "First name"],
@@ -244,6 +245,9 @@ const messages = {
   csvNumberTooLong: ["Inventarnummer ist zu lang.", "Inventory number is too long."],
   csvFieldTooLong: ["Ein Feld ist zu lang.", "A field is too long."],
   csvIsbnInvalid: ["ISBN ist möglicherweise ungültig.", "ISBN may be invalid."],
+  csvYearInvalid: ["Jahr ist ungültig und wird nicht übernommen.", "Year is invalid and is not imported."],
+  csvTypeUnknown: ["Medientyp ist unbekannt und wird nicht übernommen.", "Media type is unknown and is not imported."],
+  csvAgeInvalid: ["Altersangabe ist ungültig und wird nicht übernommen.", "Age is invalid and is not imported."],
   csvInvalidRow: ["Ungültige CSV-Zeile.", "Invalid CSV row."],
 
   // Reports

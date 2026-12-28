@@ -1,5 +1,40 @@
-import { LibraryError } from "../src/domain";
-import type { CsvPreview, CsvPreviewRow } from "../src/domain";
+import { catalogTypes, LibraryError } from "../src/domain";
+import type { CatalogType, CsvDetail, CsvPreview, CsvPreviewRow } from "../src/domain";
+import { translate } from "../src/i18n";
+
+/** A column with this header and empty cells names the format whose rules read the file exactly. */
+export const CSV_FORMAT = "MiniBiblio-CSV 1";
+type CsvField = "catalog_id" | CsvDetail | "status" | "retired_on" | "reason";
+/**
+ * The columns in the order they are written. `names` are the headers a column is read by, in lower case; where a file
+ * has several, the first named one counts.
+ */
+export const csvColumns: readonly { field: CsvField; de: string; en: string; names: readonly string[] }[] = [
+  { field: "catalog_id", de: "Inventarnr.", en: "Inventory number", names: ["inventarnr.", "inventarnr", "catalog_id", "inventory_number", "inventory number"] },
+  { field: "title", de: "Titel", en: "Title", names: ["titel", "title"] },
+  { field: "author", de: "Autor", en: "Author", names: ["autor", "author"] },
+  { field: "publisher", de: "Verlag", en: "Publisher", names: ["verlag", "publisher"] },
+  { field: "year", de: "Jahr", en: "Year", names: ["jahr", "year"] },
+  { field: "isbn", de: "ISBN", en: "ISBN", names: ["isbn"] },
+  { field: "genre", de: "Kategorie", en: "Category", names: ["genres", "genre", "kategorie", "category"] },
+  { field: "type", de: "Medientyp", en: "Media type", names: ["medientyp", "media type"] },
+  { field: "language", de: "Sprache", en: "Language", names: ["sprache", "language"] },
+  { field: "location", de: "Standort", en: "Location", names: ["standort", "location"] },
+  { field: "call_number", de: "Signatur", en: "Call number", names: ["signatur", "call number"] },
+  { field: "min_age", de: "Empfohlen ab (Alter)", en: "Recommended from (age)", names: ["empfohlen ab (alter)", "recommended from (age)"] },
+  { field: "series", de: "Reihe", en: "Series", names: ["reihe", "series"] },
+  { field: "series_volume", de: "Band", en: "Volume", names: ["band", "volume"] },
+  { field: "description", de: "Beschreibung", en: "Description", names: ["beschreibung", "description"] },
+  { field: "status", de: "Status", en: "Status", names: ["status"] },
+  { field: "retired_on", de: "Ausgesondert am", en: "Retired on", names: ["ausgesondert am", "retired on"] },
+  { field: "reason", de: "Aussonderungsgrund", en: "Retirement reason", names: ["aussonderungsgrund", "retirement reason"] }
+];
+/** Whether the writer puts a tab before a text value, so that a spreadsheet neither runs nor rewrites it. */
+const isProtected = (value: string) => /^[\s\p{Cc}]*[\p{Nd}=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/u.test(value);
+/** A media type by its stored code or its German or English name, all in lower case. */
+const mediaTypes = new Map<string, CatalogType>(catalogTypes.flatMap(type => [type, translate("de", type), translate("en", type)].map(name => [name.toLowerCase(), type] as const)));
+/** The text fields an import limits, as `electron/records.ts` does. Title and inventory number have messages of their own. */
+const limits = { author: 255, publisher: 255, genre: 100, isbn: 20, language: 50, location: 100, call_number: 50, series: 255, series_volume: 20, description: 1000000 } as const;
 
 function parseCsv(content: string): string[][] {
   const firstLine = content.split(/\r?\n/, 1)[0] ?? "";
@@ -42,23 +77,48 @@ function decodeCsv(input: string | Uint8Array): string {
 /** Reads a catalog CSV without changing anything. `exists` tells whether a catalog ID is already taken. */
 export function previewCsv(input: string | Uint8Array, exists: (catalogId: string) => boolean): CsvPreview {
   const parsed = parseCsv(decodeCsv(input)), headers = parsed.shift() ?? [];
-  const find = (names: string[]) => names.map(name => headers.findIndex(h => h.trim().toLowerCase() === name)).find(i => i >= 0) ?? -1;
-  const title = find(["titel", "title"]), author = find(["autor", "author"]), publisher = find(["verlag", "publisher"]), genre = find(["genres", "genre"]), catalog = find(["inventarnr.", "inventarnr", "catalog_id", "inventory_number"]), isbn = find(["isbn"]);
+  const exact = headers.includes(CSV_FORMAT);
+  const names = headers.map(header => header.trim().toLowerCase());
+  const at = new Map(csvColumns.map(column => [column.field, column.names.map(name => names.indexOf(name)).find(i => i >= 0) ?? -1]));
+  const details = csvColumns.map(column => column.field).filter((field): field is CsvDetail => !["catalog_id", "status", "retired_on", "reason"].includes(field) && at.get(field)! >= 0);
   const seen = new Set<string>();
   const rows: CsvPreviewRow[] = [];
   parsed.forEach((cells, index) => {
     if (cells.every(c => !c.trim())) return;
-    const get = (i: number) => i < 0 ? null : cells[i]?.trim() || null;
-    const item = { row_number: index + 1, title: get(title), author: get(author), publisher: get(publisher), genre: get(genre), catalog_id: get(catalog), isbn: get(isbn) };
-    if (item.isbn?.toLowerCase() === "keine") item.isbn = null;
+    /** The value as the file means it: trimmed, or in the own format as written, without the tab that protects it. */
+    const get = (field: CsvField) => {
+      const cell = cells[at.get(field)!] ?? "";
+      if (!exact) return cell.trim() || null;
+      return (cell.startsWith("\t") && isProtected(cell.slice(1)) ? cell.slice(1) : cell) || null;
+    };
     const errors: string[] = [], warnings: string[] = [];
-    if (!item.title) errors.push("Title is required"); else if (item.title.length > 500) errors.push("Title is too long");
-    if (!item.catalog_id) errors.push("Inventory number is required"); else if (item.catalog_id.length > 20) errors.push("Inventory number is too long");
-    if ((item.author?.length ?? 0) > 255 || (item.publisher?.length ?? 0) > 255 || (item.genre?.length ?? 0) > 100 || (item.isbn?.length ?? 0) > 20) errors.push("Field is too long");
+    /** A value that only counts when it can be read. */
+    const read = <T>(field: CsvField, parse: (value: string) => T | undefined, warning: string): T | null => {
+      const value = get(field)?.trim();
+      if (!value) return null;
+      const result = parse(value);
+      if (result === undefined) warnings.push(warning);
+      return result ?? null;
+    };
+    const item = {
+      row_number: index + 1, title: get("title"), author: get("author"), publisher: get("publisher"), genre: get("genre"), catalog_id: get("catalog_id"), isbn: get("isbn"),
+      year: read("year", value => /^\d{1,4}$/.test(value) ? value : undefined, "Year is invalid"),
+      type: read("type", value => mediaTypes.get(value.toLowerCase()), "Media type is unknown"),
+      language: get("language")?.trim() ? get("language") : null,
+      location: get("location"), call_number: get("call_number"),
+      min_age: read("min_age", value => /^\d{1,2}$/.test(value) ? value : undefined, "Age is invalid"),
+      series: get("series"), series_volume: get("series_volume"), description: get("description"),
+      retired: Boolean(get("retired_on")?.trim())
+    };
+    if (!exact && item.isbn?.toLowerCase() === "keine") item.isbn = null;
+    const hasTitle = Boolean(item.title?.trim()), hasNumber = Boolean(item.catalog_id?.trim());
+    if (!hasTitle) errors.push("Title is required"); else if (item.title!.length > 500) errors.push("Title is too long");
+    if (!hasNumber) errors.push("Inventory number is required"); else if (item.catalog_id!.length > 20) errors.push("Inventory number is too long");
+    if (Object.entries(limits).some(([field, limit]) => (item[field as keyof typeof limits]?.length ?? 0) > limit)) errors.push("Field is too long");
     if (item.isbn) { const digits = item.isbn.replace(/\D/g, "").length; if (digits && digits !== 10 && digits !== 13) warnings.push("ISBN may be invalid"); }
-    const duplicate = !!item.catalog_id && (seen.has(item.catalog_id) || exists(item.catalog_id));
-    if (item.catalog_id) seen.add(item.catalog_id);
+    const duplicate = hasNumber && (seen.has(item.catalog_id!) || exists(item.catalog_id!));
+    if (hasNumber) seen.add(item.catalog_id!);
     rows.push({ ...item, status: errors.length ? "error" : warnings.length ? "warning" : "valid", errors, warnings, duplicate });
   });
-  return { total_rows: rows.length, valid_rows: rows.filter(r => r.status === "valid").length, warning_rows: rows.filter(r => r.status === "warning").length, error_rows: rows.filter(r => r.status === "error").length, columns_detected: headers, has_author_column: author >= 0, has_publisher_column: publisher >= 0, rows };
+  return { total_rows: rows.length, valid_rows: rows.filter(r => r.status === "valid").length, warning_rows: rows.filter(r => r.status === "warning").length, error_rows: rows.filter(r => r.status === "error").length, columns_detected: headers, has_author_column: at.get("author")! >= 0, has_publisher_column: at.get("publisher")! >= 0, details, rows };
 }

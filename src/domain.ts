@@ -77,8 +77,13 @@ export type Catalog = { id?: string; catalog_id?: string; title: string; author:
 export type CatalogInput = Omit<Catalog, "cover"> & { cover?: CoverInput | null; coverFrom?: string };
 export type Patron = { id?: string; membership_id?: string; first_name: string; last_name: string; email: string; phone: string; address: string; birthdate: string; status: PatronStatus };
 export type DuplicateHandling = "skip" | "update";
-export type CsvPreviewRow = { row_number: number; title?: string | null; author?: string | null; publisher?: string | null; genre?: string | null; catalog_id?: string | null; isbn?: string | null; duplicate: boolean; status: "valid" | "warning" | "error"; errors: string[]; warnings: string[] };
-export type CsvPreview = { total_rows: number; valid_rows: number; warning_rows: number; error_rows: number; columns_detected: string[]; has_author_column?: boolean; has_publisher_column?: boolean; rows: CsvPreviewRow[] };
+/** The catalog details a CSV file can hold besides the inventory number. Each is also the message key of its name. */
+export type CsvDetail = "title" | "author" | "publisher" | "year" | "isbn" | "genre" | "type" | "language" | "location" | "call_number" | "min_age" | "series" | "series_volume" | "description";
+/** One row as the file means it; null where it gives nothing that can be read. `retired`: it has a retirement date. */
+export type CsvPreviewRow = { row_number: number; catalog_id?: string | null; retired: boolean; duplicate: boolean; status: "valid" | "warning" | "error"; errors: string[]; warnings: string[] } & { [detail in CsvDetail]?: detail extends "type" ? CatalogType | null : string | null };
+export type CsvPreview = { total_rows: number; valid_rows: number; warning_rows: number; error_rows: number; columns_detected: string[]; has_author_column?: boolean; has_publisher_column?: boolean;
+  /** The details this file has a column for. */
+  details: CsvDetail[]; rows: CsvPreviewRow[] };
 export type CsvResult = { success_count: number; skipped_count: number; updated_count: number; error_count: number; errors: { row_number: number; error: string }[] };
 export type Settings = LoanPeriods & { format: string; last_number: number; last_year: number };
 /** One loan of a patron, with the medium it is about. */

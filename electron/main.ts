@@ -247,9 +247,10 @@ else {
     register("parity:deletePatron", 1, value => { id(value); return library.deletePatron(value); });
     register("parity:previewCsv", 1, value => { bytes(value); return library.previewCsv(value); });
     register("parity:importCsv", 2, (value, options) => {
-      bytes(value); object(options, ["duplicate_handling", "default_language"]); stringFields(options, ["duplicate_handling", "default_language"]);
+      bytes(value); object(options, ["duplicate_handling", "default_language", "import_retired"]); stringFields(options, ["duplicate_handling", "default_language"]);
       if (options.duplicate_handling !== "skip" && options.duplicate_handling !== "update") throw new LibraryError("ERR_INPUT");
-      return library.importCsv(value, options.duplicate_handling, options.default_language as string);
+      if (options.import_retired !== undefined && typeof options.import_retired !== "boolean") throw new LibraryError("ERR_INPUT");
+      return library.importCsv(value, options.duplicate_handling, options.default_language as string, options.import_retired);
     });
     register("parity:getReport", 1, value => {
       object(value, ["type", "patronId", "year"]);

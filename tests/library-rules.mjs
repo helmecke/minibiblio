@@ -728,6 +728,134 @@ test("a CSV update keeps the shelving details, and CSV and legacy imports leave 
   } finally { close(); }
 });
 
+/** Every column an import reads, as the export names it, with the earlier headers of the first columns. */
+const csvHeaders = {
+  German: ["Inventarnr.", "Titel", "Autor", "Verlag", "Jahr", "ISBN", "Kategorie", "Medientyp", "Sprache", "Standort", "Signatur", "Empfohlen ab (Alter)", "Reihe", "Band", "Beschreibung"],
+  English: ["Inventory number", "Title", "Author", "Publisher", "Year", "ISBN", "Category", "Media type", "Language", "Location", "Call number", "Recommended from (age)", "Series", "Volume", "Description"]
+};
+const csvCells = ["N-1", "A title", "An author", "A publisher", "1999", "9781234567897", "Krimi", "Zeitschrift", "French", "Shelf 1", "Kri", "12", "A series", "3a", "A description"];
+const csvStored = ["N-1", "A title", "An author", "A publisher", "1999", "9781234567897", "Krimi", "magazine", "French", "Shelf 1", "Kri", "12", "A series", "3a", "A description"];
+const csvFields = ["catalog_id", "title", "author", "publisher", "year", "isbn", "genre", "type", "language", "location", "call_number", "min_age", "series", "series_volume", "description"];
+const fieldsOf = entry => csvFields.map(field => entry[field]);
+const entryOf = (rules, number) => rules.listCatalog().find(entry => entry.catalog_id === number);
+const csvLines = (...rows) => Buffer.from(rows.map(row => row.join(";")).join("\n"));
+
+test("CSV import reads every detail under its German, English and earlier headers", () => {
+  const files = [csvHeaders.German, csvHeaders.English,
+    ...["inventarnr", "catalog_id", "inventory_number"].map(name => [name, ...csvHeaders.English.slice(1)]),
+    csvHeaders.German.map(name => name === "Kategorie" ? "Genres" : name.toUpperCase()),
+    csvHeaders.English.map(name => name === "Category" ? "Genre" : name)];
+  for (const headers of files) {
+    const { library: rules, close } = library();
+    try {
+      const preview = rules.previewCsv(csvLines(headers, csvCells));
+      assert.deepEqual([preview.warning_rows, preview.error_rows, preview.details], [0, 0, csvFields.slice(1)], headers.join());
+      rules.importCsv(csvLines(headers, csvCells));
+      assert.deepEqual(fieldsOf(entryOf(rules, "N-1")), csvStored, headers.join());
+    } finally { close(); }
+  }
+});
+
+test("an older header keeps winning over a newly read one", () => {
+  const { library: rules, close } = library();
+  try {
+    rules.importCsv(csvLines(["Category", "Genre", "Inventory number", "Inventarnr.", "Title"], ["new", "old", "new number", "O-1", "T"]));
+    assert.equal(entryOf(rules, "O-1").genre, "old");
+  } finally { close(); }
+});
+
+test("a media type is read by its code or name in any case", () => {
+  const names = { book: ["book", "Buch", "BOOK"], dvd: ["dvd", "DVD"], cd: ["CD"], magazine: ["magazine", "Zeitschrift", "Magazine"], other: ["Sonstiges", "other"] };
+  const { library: rules, close } = library();
+  try {
+    for (const [type, spellings] of Object.entries(names)) {
+      for (const spelling of spellings) assert.equal(rules.previewCsv(csvLines(["title", "catalog_id", "media type"], ["T", "C", ` ${spelling} `])).rows[0].type, type, spelling);
+    }
+  } finally { close(); }
+});
+
+test("a file from elsewhere is still trimmed and drops the ISBN keine", () => {
+  const { library: rules, close } = library();
+  try {
+    rules.importCsv(csvLines(["Titel", "Inventarnr.", "ISBN", "Beschreibung"], ['"  Padded  "', "  P-1 ", "Keine", '"\t=x "']));
+    const entry = entryOf(rules, "P-1");
+    assert.deepEqual([entry.title, entry.isbn, entry.description, entry.language, entry.type], ["Padded", "", "=x", "German", "book"]);
+  } finally { close(); }
+});
+
+test("a file without the new columns imports as before", () => {
+  const { library: rules, close } = library();
+  try {
+    rules.importCsv(csvLines(["title", "catalog_id"], ["Bare", "B-1"]), "skip", "Danish");
+    assert.deepEqual(fieldsOf(entryOf(rules, "B-1")), ["B-1", "Bare", "", "", "", "", "", "book", "Danish", "", "", "", "", "", ""]);
+  } finally { close(); }
+});
+
+test("invalid year, media type and age warn, are not imported, and keep stored values including 0", () => {
+  const { library: rules, close } = library();
+  try {
+    const headers = ["title", "catalog_id", "year", "media type", "recommended from (age)"];
+    const invalid = csvLines(headers, ["Bad", "Z-1", "19999", "vinyl", "100"], ["Also bad", "Z-2", "-1", "Film", "1.5"]);
+    const preview = rules.previewCsv(invalid);
+    assert.deepEqual([preview.warning_rows, preview.rows[0].warnings], [2, ["Year is invalid", "Media type is unknown", "Age is invalid"]]);
+    assert.equal(rules.importCsv(invalid).success_count, 2);
+    assert.deepEqual(["year", "type", "min_age"].map(key => entryOf(rules, "Z-1")[key]), ["", "book", ""]);
+    rules.saveCatalog({ ...entryOf(rules, "Z-1"), year: "0", min_age: "0", type: "dvd" });
+    assert.equal(rules.importCsv(invalid, "update").updated_count, 2);
+    assert.deepEqual(["year", "type", "min_age"].map(key => entryOf(rules, "Z-1")[key]), ["0", "dvd", "0"]);
+  } finally { close(); }
+});
+
+test("too long text is an error that rolls back no other row", () => {
+  const limits = [["author", 255], ["publisher", 255], ["category", 100], ["isbn", 20], ["language", 50], ["location", 100], ["call number", 50], ["series", 255], ["volume", 20], ["description", 1000000]];
+  const { library: rules, close } = library();
+  try {
+    for (const [index, [header, limit]] of limits.entries()) {
+      const file = csvLines(["title", "catalog_id", header], ["Fits", `F-${index}`, "x".repeat(limit)], ["Long", `L-${index}`, "x".repeat(limit + 1)]);
+      const result = rules.importCsv(file);
+      assert.deepEqual([result.success_count, result.errors], [1, [{ row_number: 2, error: "Field is too long" }]], header);
+    }
+  } finally { close(); }
+});
+
+test("a CSV update with empty cells or missing columns keeps every detail", () => {
+  const { library: rules, close } = library();
+  try {
+    rules.importCsv(csvLines(csvHeaders.English, csvCells));
+    const empty = ["N-1", "A title", ...csvCells.slice(2).map((_, index) => index % 2 ? "   " : "")];
+    for (const file of [csvLines(csvHeaders.English, empty), csvLines(["Title", "Inventory number"], ["A title", "N-1"])]) {
+      assert.equal(rules.importCsv(file, "update").updated_count, 1);
+      assert.deepEqual(fieldsOf(entryOf(rules, "N-1")), csvStored);
+    }
+    rules.importCsv(csvLines(["Title", "Inventory number", "Location"], ["A title", "N-1", "Shelf 2"]), "update");
+    assert.deepEqual([entryOf(rules, "N-1").location, entryOf(rules, "N-1").type, entryOf(rules, "N-1").year], ["Shelf 2", "magazine", "1999"]);
+  } finally { close(); }
+});
+
+test("rows with a retirement date are skipped unless chosen, and a retired copy stays retired", () => {
+  const { library: rules, acquisitions, close, bookId } = library();
+  try {
+    const number = rules.listCatalog()[0].catalog_id;
+    acquisitions.retire({ itemIds: [bookId], date: localDate(new Date()), reason: "lost", note: "" });
+    for (const header of ["Retired on", "Ausgesondert am"]) {
+      const file = csvLines(["Title", "Inventory number", "Status", header], ["Changed", number, "Retired", "2020-01-31"], [`New ${header}`, `R-${header.length}`, "Retired", "2020-01-31"]);
+      assert.deepEqual(rules.previewCsv(file).rows.map(row => row.retired), [true, true]);
+      assert.deepEqual(rules.previewCsv(file).details, ["title"]);
+      for (const omittedOrFalse of [[], [false]]) {
+        assert.deepEqual(rules.importCsv(file, "update", "German", ...omittedOrFalse), { success_count: 0, skipped_count: 2, updated_count: 0, error_count: 0, errors: [] });
+      }
+      assert.equal(entryOf(rules, `R-${header.length}`), undefined);
+    }
+    assert.throws(() => rules.importCsv("title,catalog_id\n", "skip", "German", "yes"), code("ERR_INPUT"));
+    const file = csvLines(["Title", "Inventory number", "Status", "Retired on"], ["Changed", number, "On loan", "2020-01-31"], ["New", "R-9", "Retired", "2020-01-31"]);
+    const result = rules.importCsv(file, "update", "German", true);
+    assert.deepEqual([result.updated_count, result.success_count], [1, 1]);
+    const books = Object.fromEntries(rules.listBooks().map(book => [book.title, book]));
+    assert.deepEqual([books.Changed.status, Boolean(books.Changed.retirement)], ["available", true]);
+    assert.deepEqual([books.New.status, books.New.retirement], ["available", undefined]);
+  } finally { close(); }
+});
+
 test("a cover goes with its deleted medium and with a legacy import", () => {
   const { path, library: rules, close, bookId } = coveredLibrary();
   try {
