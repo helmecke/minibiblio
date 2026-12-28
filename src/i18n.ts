@@ -151,6 +151,7 @@ const messages = {
   selectedCount: ["{count} ausgewählt", "{count} selected"],
   hiddenCount: ["{count} davon nicht angezeigt", "{count} of them not displayed"],
   clearSelection: ["Auswahl aufheben", "Clear selection"],
+  selectedOnLoan: ["{count} ausgeliehen – zum Aussondern abwählen", "{count} on loan – unselect to retire"],
   retiredNotice: ["Die Aussonderung wurde erfasst.", "The retirement was recorded."],
   undoRetirement: ["Aussonderung zurücknehmen", "Undo retirement"],
   confirmUndoRetirement: ["Aussonderung wirklich zurücknehmen?", "Undo this retirement?"],

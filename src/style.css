@@ -128,8 +128,18 @@ td.due { font-variant-numeric: tabular-nums; }
 .row-actions .secondary { padding: 4px 10px; font-size: 12px; }
 .row-actions .secondary + .secondary { margin-left: 8px; }
 .empty { text-align: center; padding: 35px; color: var(--muted); }
-.selection-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 3px 24px; border-top: 1px solid var(--border); font-size: 12px; }
-.selection-bar span { margin-right: auto; }
+/* The count has room for two lines, so that a hint which appears moves neither a button nor a row. */
+.selection-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 3px 24px; border-top: 1px solid var(--border); font-size: 12px; }
+.selection-bar > span { min-height: 30px; display: flex; flex-wrap: wrap; align-content: center; column-gap: .3em; line-height: 15px; }
+.selection-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+/* Beside the buttons there is no longer room for it; narrower still the hints take a third line. */
+@media (max-width: 1200px) {
+  .selection-bar { grid-template-columns: minmax(0, 1fr); }
+  .selection-actions { justify-content: flex-start; }
+}
+@media (max-width: 900px) {
+  .selection-bar > span { min-height: 45px; }
+}
 .selection-bar button { padding: 3px 10px; font-size: 12px; }
 .selection-bar button:disabled, .primary:disabled, .secondary:disabled { opacity: .55; cursor: not-allowed; }
 
