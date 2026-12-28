@@ -1561,3 +1561,153 @@ test("a copy with a date that cannot be read is not listed", () => {
   ];
   assert.deepEqual(titles(unusedMedia(books, 3, reviewDay())), ["readable"]);
 });
+
+/** A library of copies with every detail an edit must leave alone or may change. */
+function shelf() {
+  const opened = library();
+  const save = details => opened.library.saveCatalog({ ...item, ...details });
+  const ids = [
+    save({ title: "One", genre: "Krimis", location: "Regal 1", min_age: "0", series: "Alt", series_volume: "1", type: "book", author: "A", isbn: "9783423282383" }),
+    save({ title: "Two", genre: "", location: "", min_age: "", series: "", type: "dvd" }),
+    save({ title: "Three", genre: "krimi", location: "Regal 2", min_age: "12", series: "Alt", series_volume: "3", type: "cd", status: "damaged" })
+  ];
+  opened.library.deleteCatalog(opened.bookId);
+  // Long ago, so that any write shows.
+  sql(opened.path, db => db.prepare("UPDATE parity_catalog_items SET updated_at='2020-01-01T00:00:00.000Z'").run());
+  return { ...opened, ids };
+}
+const columns = { category: "genre", location: "location", minAge: "min_age", series: "series", type: "type" };
+const comparable = value => value === null || value === "" ? null : String(value);
+const rows = path => sql(path, db => db.prepare("SELECT * FROM parity_catalog_items ORDER BY rowid").all());
+const everything = path => sql(path, db => Object.fromEntries(["parity_catalog_items", "parity_loans", "acq_retirements", "item_covers", "acq_donations", "parity_settings"].map(table => [table, db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()])));
+/** The reviewed values of `changes` as the library holds them now. */
+const reviewed = (path, ids, changes) => ids.map(id => {
+  const row = rows(path).find(entry => entry.id === id);
+  return { id, before: Object.fromEntries(Object.keys(changes).map(field => [field, row ? comparable(row[columns[field]]) : null])) };
+});
+const edit = (opened, changes, ids = opened.ids) => opened.library.editMany(reviewed(opened.path, ids, changes), changes);
+
+test("editing several media sets and clears each field and nothing else", () => {
+  for (const [field, value, expected] of [
+    ["category", " Krimi ", "Krimi"], ["location", "Keller", "Keller"], ["minAge", "07", 7], ["series", "Neu", "Neu"], ["type", "magazine", "magazine"],
+    ["category", null, null], ["location", null, null], ["minAge", null, null], ["series", null, null]
+  ]) {
+    const opened = shelf(), before = rows(opened.path);
+    const changed = edit(opened, { [field]: value });
+    const after = rows(opened.path), column = columns[field];
+    assert.equal(changed, before.filter(row => comparable(row[column]) !== comparable(expected)).length, `${field} ${value}`);
+    for (const [index, row] of after.entries()) {
+      assert.equal(comparable(row[column]), comparable(expected), `${field} ${value}`);
+      const wrote = comparable(before[index][column]) !== comparable(expected);
+      assert.equal(row.updated_at !== before[index].updated_at, wrote, `${field} ${value}: only changed copies are written`);
+      assert.deepEqual({ ...row, [column]: 0, updated_at: 0 }, { ...before[index], [column]: 0, updated_at: 0 }, `${field} ${value}: nothing else changes`);
+    }
+  }
+});
+
+test("several fields change together and the others stay", () => {
+  const opened = shelf(), before = rows(opened.path);
+  assert.equal(edit(opened, { location: "Regal 9", minAge: "6" }), 3);
+  assert.deepEqual(rows(opened.path).map(row => [row.location, row.min_age, row.genre, row.series, row.series_volume, row.type]),
+    before.map(row => ["Regal 9", 6, row.genre, row.series, row.series_volume, row.type]));
+});
+
+test("no value and empty text are one, age zero is a value and stored spaces count", () => {
+  const opened = shelf();
+  sql(opened.path, db => {
+    db.prepare("UPDATE parity_catalog_items SET genre='' WHERE title='One'").run();
+    db.prepare("UPDATE parity_catalog_items SET genre=NULL WHERE title='Two'").run();
+    db.prepare("UPDATE parity_catalog_items SET genre=' Krimi' WHERE title='Three'").run();
+  });
+  const unchanged = rows(opened.path);
+  assert.equal(edit(opened, { category: null }, opened.ids.slice(0, 2)), 0, "empty and null are no value already");
+  assert.deepEqual(rows(opened.path), unchanged);
+  assert.equal(edit(opened, { category: "Krimi" }, [opened.ids[2]]), 1, "a stored space counts");
+  assert.equal(rows(opened.path)[2].genre, "Krimi");
+  assert.equal(edit(opened, { category: "KRIMI" }, [opened.ids[2]]), 1, "capitals count");
+  // Age 0, none and "0".
+  const ages = () => rows(opened.path).map(row => row.min_age);
+  assert.deepEqual(ages(), [0, null, 12]);
+  const first = rows(opened.path)[0];
+  assert.equal(edit(opened, { minAge: "00" }, [opened.ids[0]]), 0);
+  assert.equal(edit(opened, { minAge: "0" }, [opened.ids[0]]), 0);
+  assert.equal(rows(opened.path)[0].updated_at, first.updated_at, "a copy that has the value is not written");
+  assert.equal(edit(opened, { minAge: "0" }), 2, "no age differs from age 0");
+  assert.deepEqual(ages(), [0, 0, 0]);
+  assert.equal(edit(opened, { minAge: null }), 3);
+  assert.deepEqual(ages(), [null, null, null]);
+});
+
+test("a copy on loan is edited and keeps loan, due date and status, and a return can still be undone", () => {
+  const opened = shelf(), { library: rules, ids, patronId } = opened;
+  rules.checkout(ids[0], patronId);
+  rules.checkout(ids[1], patronId);
+  const undo = rules.returnBook(ids[1]);
+  const before = loans(opened.path);
+  assert.equal(edit(opened, { location: "Regal 9", category: "Neu" }), 3);
+  assert.deepEqual(loans(opened.path), before);
+  assert.deepEqual(rows(opened.path).map(row => [row.status, row.location]), [["borrowed", "Regal 9"], ["available", "Regal 9"], ["damaged", "Regal 9"]]);
+  rules.undoReturn(undo);
+  assert.equal(rows(opened.path)[1].status, "borrowed");
+});
+
+test("editing leaves covers, origins and retirements alone", () => {
+  const opened = shelf(), { library: rules, acquisitions, ids } = opened;
+  rules.saveCatalog({ ...rules.listCatalog().find(entry => entry.id === ids[0]), cover: { source: "dnb", isbn: "9783423282383" } });
+  acquisitions.addDonations({ date: "2024-01-02", donor: "Fictional", items: [{ itemId: ids[0] }] });
+  const before = everything(opened.path);
+  edit(opened, { category: "Neu" });
+  const after = everything(opened.path);
+  for (const table of Object.keys(before).filter(name => name !== "parity_catalog_items")) assert.deepEqual(after[table], before[table], table);
+});
+
+test("more than 500 copies are edited in one step", () => {
+  const opened = library();
+  const ids = [opened.bookId, ...Array.from({ length: 600 }, () => opened.library.saveCatalog(item))];
+  assert.equal(edit(opened, { location: "Keller" }, ids), 601);
+  assert.ok(rows(opened.path).every(row => row.location === "Keller"));
+});
+
+test("an edit of several media changes all of them or none", () => {
+  const opened = shelf(), { library: rules, acquisitions, ids, path } = opened;
+  const retired = rules.saveCatalog({ ...item, title: "Gone", location: "Regal 1" });
+  acquisitions.retire({ itemIds: [retired], date: "2024-01-02", reason: "worn_out", note: "" });
+  const before = everything(path);
+  const refused = (expected, items, changes, message) => {
+    assert.throws(() => rules.editMany(items, changes), code(expected), message);
+    assert.deepEqual(everything(path), before, message);
+  };
+  const change = { location: "Keller" };
+  const good = reviewed(path, ids, change);
+  for (const position of [0, 1, 3]) {
+    const at = entry => good.toSpliced(position, 0, entry);
+    refused("ERR_NOT_FOUND", at({ id: "missing", before: { location: null } }), change, `missing at ${position}`);
+    refused("ERR_RETIRED", at({ id: retired, before: { location: "Regal 1" } }), change, `retired at ${position}`);
+  }
+  for (const position of [0, 1, 2]) {
+    refused("ERR_CHANGED", good.with(position, { id: ids[position], before: { location: "Old" } }), change, `stale at ${position}`);
+    // Also where the copy would not be written.
+    const same = { location: "Regal 2" };
+    refused("ERR_CHANGED", reviewed(path, ids, same).with(2, { id: ids[2], before: { location: "Old" } }), same, "stale copy that would not change");
+  }
+  refused("ERR_INPUT", [...good, good[0]], change, "duplicate id");
+  refused("ERR_INPUT", [], change, "empty list");
+  refused("ERR_INPUT", ids.map(id => ({ id, before: {} })), {}, "empty change set");
+  refused("ERR_INPUT", ids.map(id => ({ id, before: {} })), change, "before without the changed field");
+  refused("ERR_INPUT", good.map(entry => ({ ...entry, before: { ...entry.before, series: null } })), change, "before with another field");
+  refused("ERR_INPUT", good.map(entry => ({ id: entry.id, before: { series: null } })), change, "before for another field");
+  refused("ERR_INPUT", good.map(entry => ({ id: entry.id })), change, "no before");
+  refused("ERR_INPUT", good.with(2, { id: ids[2], before: { location: 2 } }), change, "before of a wrong type");
+  refused("ERR_INPUT", good.with(2, { id: 5, before: { location: null } }), change, "id of a wrong type");
+  for (const changes of [{ type: null }, { type: "film" }, { minAge: "100" }, { minAge: "-1" }, { minAge: "1.5" }, { minAge: "1e1" }, { minAge: 5 }, { category: "" }, { category: "   " }, { category: "x".repeat(101) },
+    { location: "x".repeat(101) }, { series: "x".repeat(256) }, { location: undefined }, { status: "lost" }, { title: "No" }, { location: "Keller", title: "No" }]) {
+    refused("ERR_INPUT", reviewed(path, ids, Object.fromEntries(Object.keys(changes).filter(field => field in columns).map(field => [field, null]))), changes, JSON.stringify(changes));
+  }
+  refused("ERR_INPUT", good, null, "no changes");
+  refused("ERR_INPUT", null, change, "no list");
+  // A record that is damaged elsewhere stops the whole edit.
+  sql(path, db => db.prepare("UPDATE parity_catalog_items SET year=123456 WHERE title='Three'").run());
+  const damaged = everything(path);
+  assert.throws(() => rules.editMany(good, change), code("ERR_INPUT"));
+  assert.deepEqual(everything(path), damaged);
+});

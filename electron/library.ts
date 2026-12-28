@@ -5,6 +5,7 @@ import { MAX_COPIES, type Origin, type Retirement } from "../src/acquisitions";
 import { addCalendarDays, defaultLoanPeriods, exceedsMaximum, extendedDueDate, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
 import type { Catalog, CatalogInput, CsvPreview, CsvPreviewRow, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, PatronLoan, Report, ReportRequest, Settings } from "../src/domain";
 import { compareInventoryNumbers } from "../src/cataloguing";
+import { clearable, editFields, enteredValue, storedValue, type EditChanges, type EditItem } from "../src/edit-several";
 import { translate, type Language } from "../src/i18n";
 import { reasonKeys } from "../src/validation";
 import { previewCsv, writeCsv } from "./csv";
@@ -20,6 +21,9 @@ type ReturnReceipt = {
   updatedAt: string;
   loanCount: number; patronStatus: PatronRecord["status"];
 };
+
+/** The record column of each field that several media can be edited in. */
+const editColumns = { category: "genre", location: "location", minAge: "min_age", series: "series", type: "type" } as const;
 
 /** The stored form of a year as typed. */
 export function yearValue(year: string): number | null {
@@ -212,6 +216,40 @@ export class Library {
       this.db.prepare("DELETE FROM acq_donations WHERE catalog_item_id=?").run(id);
       this.db.prepare("DELETE FROM acq_retirements WHERE catalog_item_id=?").run(id);
       this.records.removeCatalogItem(id);
+    });
+  }
+
+  /**
+   * Sets or clears the same fields of several copies, or changes nothing. Each copy comes with the values staff
+   * reviewed; if one differs now, the review was out of date. Returns how many copies differed and were written.
+   */
+  editMany(items: EditItem[], changes: EditChanges): number {
+    const invalid = () => new LibraryError("ERR_INPUT", "Invalid edit");
+    if (!changes || typeof changes !== "object" || !Array.isArray(items) || !items.length || new Set(items.map(item => item?.id)).size !== items.length) throw invalid();
+    const fields = editFields.filter(field => Object.hasOwn(changes, field));
+    if (!fields.length || fields.length !== Object.keys(changes).length) throw invalid();
+    const values: EditChanges = {};
+    for (const field of fields) {
+      const given: unknown = changes[field];
+      const value = given === null && clearable(field) ? null : typeof given === "string" ? enteredValue(field, given) : undefined;
+      if (value === undefined) throw invalid();
+      values[field] = value;
+    }
+    const written = Object.fromEntries(fields.map(field => [editColumns[field], field === "minAge" && values[field] !== null ? Number(values[field]) : values[field]]));
+    return this.records.transaction(() => {
+      let changed = 0;
+      for (const { id, before } of items) {
+        if (!before || typeof before !== "object" || Object.keys(before).length !== fields.length || !fields.every(field => before[field] === null || typeof before[field] === "string")) throw invalid();
+        const record = this.records.catalogItem(id);
+        if (!record) throw new LibraryError("ERR_NOT_FOUND", "Catalog item not found");
+        if (this.records.retiredOn(id)) throw new LibraryError("ERR_RETIRED", "Retired items cannot be edited together");
+        const stored = fields.map(field => storedValue(record[editColumns[field]]));
+        if (fields.some((field, index) => stored[index] !== before[field])) throw new LibraryError("ERR_CHANGED", "An item has changed since the review");
+        if (fields.every((field, index) => stored[index] === values[field])) continue;
+        this.records.updateCatalogItem(id, written as Partial<CatalogRecord>);
+        changed++;
+      }
+      return changed;
     });
   }
 
