@@ -12,7 +12,7 @@
 - `add-shelving-details` added `call_number` (50 characters), `min_age` (0 to 99), `series` (255) and `series_volume` (20) with their validation in `electron/records.ts`. This design only reads and writes them. The catalog form removes their surrounding spaces; an unedited export therefore holds none, and the format's exact reading leaves them as stored.
 - `cataloguing` requires that a CSV update supplying no shelving value keeps the stored one; `retirement` says a CSV update reaches retired copies, which the default skip below narrows (see its delta).
 - `catalog-list` rules (`electron/library.ts` `listBooks`) and backup validation (`validateSource` in `electron/backup.ts`) do not touch CSV or `writeOutside`.
-- Excel is not installed on the planning machine, so no Excel behaviour below is verified.
+- Excel is not installed on the development machine. The user checked by hand on 2026-12-28 (version not recorded) that German Excel shows the values of the check file unchanged when it is opened by double-click. No other Excel behaviour below is verified: not editing or saving, not other versions, not other spreadsheet programs.
 
 ## Goals / Non-Goals
 
@@ -116,7 +116,7 @@ Rows are in ascending order of `compareInventoryNumbers` (`src/cataloguing.ts`, 
 
 ## Risks / Trade-offs
 
-- [Excel may not treat a tab-prefixed cell as described] → Acceptance gate, task 4.2. If it fails, stop and ask the owner.
+- [Excel may not treat a tab-prefixed cell as described] → Acceptance gate, task 4.2, passed on 2026-12-28 for opening the check file by double-click.
 - [Excel may drop the protection or reformat values on editing or saving] → No promise beyond opening the original export.
 - [Excel may still rewrite a value the rule does not cover, such as a date spelled with another word first] → Accepted; protecting every cell would put tabs into all data.
 - [Other programs see the leading tab] → Accepted for protected cells only.

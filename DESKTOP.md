@@ -82,7 +82,7 @@ copies are included only if "Include retired copies" is ticked; they then carry
 their retirement date and reason. The suggested name is
 `minibiblio-catalog-YYYY-MM-DD.csv`, in German `minibiblio-katalog-…`. The file
 is UTF-8 with a byte order mark, separated by semicolons with every cell quoted,
-for German Excel (not yet verified there). Its columns are inventory number, title, author, publisher,
+for German Excel. Its columns are inventory number, title, author, publisher,
 year, ISBN, category, media type, language, location, call number, recommended
 age, series, volume, description and status, in the language of the application.
 No borrower, donor, supplier, price, loan, cover or note record is read for it;
@@ -99,8 +99,10 @@ Text with a digit before its first letter or beginning with `=`, `+`, `-` or `@`
 a month name followed by a number ("November 1918") and the words WAHR, FALSCH,
 TRUE and FALSE are written with a tab in front. This is meant to make a
 spreadsheet show them as text instead of computing them or turning them into
-dates, numbers or truth values; it has not been verified in Excel. Other programs
-see that tab. The last,
+dates, numbers or truth values. Checked by hand on 2026-12-28 (Excel version not
+recorded): German Excel shows the values of a check file unchanged when it is
+opened by double-click. Not checked: editing or saving in Excel, other versions of
+Excel and other spreadsheet programs. Other programs see that tab. The last,
 empty column `MiniBiblio-CSV 1` names the format.
 
 **Import** takes exactly what was previewed, even if the file has changed since.

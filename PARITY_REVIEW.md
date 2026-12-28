@@ -46,7 +46,10 @@ in Git history, not runnable files or current dependencies.
   need to read back: its format column makes an unedited export import exactly,
   while status, retirement, loans and covers are not restored
   (`tests/library-rules.mjs`, `tests/parity-ui.mjs`). Opening the file in Excel
-  is not covered by any automated test.
+  is not covered by any automated test. By hand on 2026-12-28 (version not
+  recorded), German Excel showed the values of a check file unchanged when opened
+  by double-click; editing or saving there, other versions and other spreadsheet
+  programs were not checked.
 - **Reports:** the historical legacy UI had patron history and yearly statistics; the
   desktop implements those views, including monthly and top-item counts. The
   renderer/bridge test opens each report with synthetic records.
