@@ -159,7 +159,9 @@ try {
   await tabTo(".detail-head button");
   await page.keyboard.press("Enter");
   await page.getByRole("dialog").waitFor();
-  await tabTo(".dialog input[role=combobox]");
+  // The dialog focuses its field a frame after it appears. A Tab before that lands on a focus guard, whose
+  // own queued focus move then takes the focus away while the name is typed.
+  await page.locator(".dialog input[role=combobox]:focus").waitFor();
   await page.keyboard.type("Max");
   await page.getByRole("option", { name: /Max Muster/ }).waitFor();
   await page.keyboard.press("Enter");
