@@ -18,7 +18,7 @@
 
 **Goals:** one writer and one reader that share their column table, format marker and protection rule.
 
-**Non-Goals:** XLSX, a choice of columns or separators, streaming, atomic replacement of an existing export, changes to the preview table's columns. See proposal.md for scope.
+**Non-Goals:** XLSX, a choice of columns or separators, streaming, changes to the preview table's columns. See proposal.md for scope.
 
 ## Decisions
 
@@ -75,7 +75,14 @@ German Excel uses `;` as list separator and needs the BOM to read UTF-8. Quoting
 
 ### A leading tab protects a cell
 
-The writer puts one tab in front of a text value, inside the quotes, when the value, after any leading whitespace or control characters, begins with a digit, `=`, `+`, `-`, `@` or their full-width forms. This is meant to stop formulas and to stop Excel turning "1/26" into a date, an ISBN into `9,78E+12` and "007" into 7. Year, age and retirement date stay unprotected. One function decides this for writer and reader.
+The writer puts one tab in front of a text value, inside the quotes, when a spreadsheet would run or rewrite it:
+
+- after any leading whitespace or control characters it begins with `=`, `+`, `-`, `@` or their full-width forms;
+- it has a digit before its first letter ("1/26", "007", "(1984)", ",5", "€ 5");
+- after any such characters it begins with a German or English month name or its usual abbreviation, in any case, then an optional separator of spaces or punctuation and a digit ("November 1918", "Dez. 24", "SEPT-1");
+- apart from such characters it is only WAHR, FALSCH, TRUE or FALSE, in any case.
+
+This is meant to stop formulas and to stop Excel turning titles and numbers into dates, amounts or truth values, which saving the file in Excel would then keep. Year, age and retirement date stay unprotected. One function decides this for writer and reader. A value it holds for still does with a tab before it, which is what makes the reader's removal of one tab reversible.
 
 Alternatives: an apostrophe is shown literally by Excel when it opens a CSV; `="…"` is a formula itself and unreadable for other programs.
 
@@ -93,18 +100,28 @@ An invalid year, media type or age gives a warning and no value; the row is impo
 
 The preview returns the recognised columns; in update mode the screen lists their details as ones that can be overwritten. It does not work out which cells will change something. Each row knows whether it has a retirement date. `importCsv` skips those unless the optional boolean `import_retired` is true (counted as skipped), and the screen shows their number before the import. It defaults to false, so a caller that omits it still works. `CsvImportOptions` (`src/api.ts`), the option check of `parity:importCsv` (`electron/main.ts`, which rejects unknown options today) and `Library.importCsv` take it. Choosing another file resets the screen's checkbox. With it on, an existing retired copy matched in update mode gets the details and stays retired; status is never set.
 
+### Import what was previewed
+
+The screen reads the chosen file once, at the preview, keeps those bytes with the preview and imports them. A file changed afterwards, even with the same size and time, cannot write anything the preview did not show. The bridge already takes bytes, so the renderer adapter that took a `File` is gone.
+
 ### Saving
 
-`parity:exportCsv(includeRetired, language)` checks both arguments, shows the save dialog with `minibiblio-katalog-YYYY-MM-DD.csv` (`minibiblio-catalog-…` in English) and writes with `backups.writeOutside`; it resolves to cancelled, saved, or saved but too large. The 16 MiB limit moves to `src/domain.ts` so that import check and export message share it. Rows are in ascending order of `compareInventoryNumbers` (`src/cataloguing.ts`, from `speed-up-cataloguing`). Browser mode needs nothing: management screens already show "Verwaltung ist nur im Desktop verfügbar." (`src/main.tsx`).
+`parity:exportCsv(includeRetired, language)` checks both arguments, shows the save dialog with `minibiblio-katalog-YYYY-MM-DD.csv` (`minibiblio-catalog-…` in English) and writes with `backups.writeOutside`; it resolves to cancelled, saved, or saved but too large. The 16 MiB limit moves to `src/domain.ts` so that import check and export message share it. `writeOutside`, which also saves invoice files and the yearly PDF, writes a temporary file in the destination's folder, flushes it and renames it over the destination, sharing that step with `saveTo`. A failure removes the temporary file and leaves what stood there whole; a destination that another program holds without allowing its replacement, or that is read-only, gives `ERR_FILE_WRITE`. A destination that is a link is replaced by a file, not written through. Both refuse the library and its `-journal`, `-wal` and `-shm` files, present or not, by where the path leads and by file identity (`ERR_SAVE_TARGET`, for backups `ERR_BACKUP_TARGET`).
+
+An empty string and NULL in an optional catalog field both mean "no value": `listBooks` and `listCatalog` turn NULL into the empty string, so list, filter, sorting and item page cannot tell them apart, and a round trip that turns one into the other changes nothing staff see.
+
+The legacy migration stores nothing the export writes and the import refuses or changes: it inserts through `Records.addCatalogItem`, whose limits are those of the import.
+
+Rows are in ascending order of `compareInventoryNumbers` (`src/cataloguing.ts`, from `speed-up-cataloguing`). Browser mode needs nothing: management screens already show "Verwaltung ist nur im Desktop verfügbar." (`src/main.tsx`).
 
 ## Risks / Trade-offs
 
 - [Excel may not treat a tab-prefixed cell as described] → Acceptance gate, task 4.2. If it fails, stop and ask the owner.
 - [Excel may drop the protection or reformat values on editing or saving] → No promise beyond opening the original export.
-- [A text starting with a month name, such as "Mai 2026", may still be read as a date] → Accepted; protecting every cell would put tabs into all data.
+- [Excel may still rewrite a value the rule does not cover, such as a date spelled with another word first] → Accepted; protecting every cell would put tabs into all data.
 - [Other programs see the leading tab] → Accepted for protected cells only.
 - [A third-party file with a year, location or similar column is now read] → The preview lists what update mode can overwrite.
-- [`writeOutside` writes in place, so an interrupted export leaves a partial file] → Export again; the library is not touched.
+- [Replacing by rename fails where a program holds the destination open, or the folder does not allow new files] → Reported as not writable; the previous file stays.
 
 ## Migration Plan
 

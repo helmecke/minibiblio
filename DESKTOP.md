@@ -82,20 +82,26 @@ copies are included only if "Include retired copies" is ticked; they then carry
 their retirement date and reason. The suggested name is
 `minibiblio-catalog-YYYY-MM-DD.csv`, in German `minibiblio-katalog-…`. The file
 is UTF-8 with a byte order mark, separated by semicolons with every cell quoted,
-for German Excel. Its columns are inventory number, title, author, publisher,
+for German Excel (not yet verified there). Its columns are inventory number, title, author, publisher,
 year, ISBN, category, media type, language, location, call number, recommended
 age, series, volume, description and status, in the language of the application.
 No borrower, donor, supplier, price, loan, cover or note record is read for it;
-text typed into a catalog field is exported as it is. The library file is refused
-as destination, and a file that cannot be written is reported. An export larger
+text typed into a catalog field is exported as it is. The library file and its
+journal files are refused as destination, and a file that cannot be written is
+reported. An export replaces an earlier file only once it is complete; the same
+holds for saved invoice files and the yearly PDF. An export larger
 than 16 MB is saved, with a warning that it cannot be imported again.
 
-Text that begins with a digit or with `=`, `+`, `-` or `@`, also after spaces,
-is written with a tab in front, so that a spreadsheet shows it as text instead of
-computing it or turning "1/26" into a date. Other programs see that tab. The last,
+Text with a digit before its first letter or beginning with `=`, `+`, `-` or `@`,
+a month name followed by a number ("November 1918") and the words WAHR, FALSCH,
+TRUE and FALSE are written with a tab in front. This is meant to make a
+spreadsheet show them as text instead of computing them or turning them into
+dates, numbers or truth values; it has not been verified in Excel. Other programs
+see that tab. The last,
 empty column `MiniBiblio-CSV 1` names the format.
 
-**Import** reads these columns under their German and English names, and the
+**Import** takes exactly what was previewed, even if the file has changed since.
+It reads these columns under their German and English names, and the
 earlier names `inventarnr`, `catalog_id`, `inventory_number` and `genres`. A file
 with the format column is read exactly: an unedited export brings back every
 value, also spaces at its start or end. The column does not prove that a file is

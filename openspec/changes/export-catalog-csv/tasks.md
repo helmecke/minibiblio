@@ -20,7 +20,13 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 ## 4. Documentation and acceptance
 
 - [x] 4.1 Describe export, round trip and its limits in `DESKTOP.md` and note the export in `PARITY_REVIEW.md`; check each statement against the running application (`npm run desktop:isolated`).
-- [ ] 4.2 Acceptance gate, before the pull request is marked ready: open the original German export in German Excel, the format column included. It contains "1/26", "  1/26", a 13-digit ISBN, "007", umlauts, a two-line description, legitimate apostrophes, quotes and semicolons, and titles starting with `=`, `+`, `-`, `@` and full-width forms, also after spaces, tabs and line breaks. Every value is shown as text in its own cell and none is evaluated. Record the Excel version and result in the pull request; if it fails or no Excel is available, report that and leave the task open.
+- [ ] 4.2 Acceptance gate, before the pull request is marked ready: open the original German export in German Excel, the format column included. It contains "1/26", "  1/26", a 13-digit ISBN, "007", umlauts, a two-line description, legitimate apostrophes, quotes and semicolons, titles starting with `=`, `+`, `-`, `@` and full-width forms, also after spaces, tabs and line breaks, and titles such as "November 1918", "(1984)", "€ 5" and "WAHR". Every value is shown as text in its own cell and none is evaluated. Record the Excel version and result in the pull request; if it fails or no Excel is available, report that and leave the task open.
+
+## 5. Corrections from the code review
+
+- [x] 5.1 Refuse the library's `-journal`, `-wal` and `-shm` files and save through a temporary file (`electron/backup.ts`). Verify in `tests/acquisition-rules.mjs` with a real journal, a failed save, a held and a read-only destination, and in `tests/acquisitions-ui.mjs`.
+- [x] 5.2 Import the previewed bytes (`src/screens/CsvImport.tsx`). Verify in `tests/parity-ui.mjs` with a file changed after the preview.
+- [x] 5.3 Protect dates, numbers and truth values (`electron/csv.ts`). Verify the exact round trip in `tests/library-rules.mjs`.
 
 ## Workflow follow-up
 

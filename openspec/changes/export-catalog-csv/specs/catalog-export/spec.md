@@ -46,13 +46,18 @@ Besides an empty column naming the file format and its version, the file SHALL h
 - **THEN** column headers, media types, statuses and retirement reasons are written in that language
 
 ### Requirement: The file opens in German Excel
-The file SHALL be UTF-8 with a byte order mark, separated by semicolons, so that German Excel opens it with one column per field and correct umlauts. Inventory numbers, ISBNs and other text values that begin with a digit SHALL appear as written, not as dates or numbers.
+The file SHALL be UTF-8 with a byte order mark, separated by semicolons, so that German Excel opens it with one column per field and correct umlauts. Text values with a digit before their first letter, such as inventory numbers and ISBNs, values beginning with a German or English month name followed by a number, and the words WAHR, FALSCH, TRUE and FALSE SHALL appear as written, not as dates, numbers or truth values.
 
 #### Scenario: Open the export
 - **GIVEN** a copy titled "Über Bäume; ein Jahr" with inventory number "1/26", an ISBN of 13 digits and a description of two lines
 - **WHEN** the exported file is opened in German Excel
 - **THEN** each value is in its own column and the umlauts are correct
 - **AND** the inventory number and ISBN are shown in full as written
+
+#### Scenario: Titles that look like dates, numbers or truth values
+- **GIVEN** titles such as "November 1918", "August 1914", "(1984)", "€ 5" and "Wahr"
+- **WHEN** the exported file is opened in German Excel
+- **THEN** each is shown as written
 
 ### Requirement: Excel shows the original export's text without running it
 When German Excel opens the file as exported, every text value that Excel would treat as a formula SHALL be shown as text. This promise SHALL NOT extend to other programs or to a file edited or saved again.
@@ -80,6 +85,12 @@ The file SHALL name its format and version. A file that does SHALL be read by th
 - **WHEN** they are exported and the unedited file is imported into an empty library
 - **THEN** ISBN and titles are exactly as before
 
+#### Scenario: Protected values come back
+- **GIVEN** titles such as "November 1918", "(1984)" and "WAHR", some already beginning with a tab, and ordinary titles
+- **WHEN** they are exported and the unedited file is imported
+- **THEN** every title is exactly as before
+- **AND** only the values that need it were written with a tab
+
 #### Scenario: Whitespace-only text creates and updates differently
 - **GIVEN** an export of a copy whose description is only spaces
 - **WHEN** it is imported into an empty library
@@ -103,11 +114,20 @@ When the saved file exceeds the size the import accepts, 16 MB, the application 
 - **AND** the message says that it cannot be imported again
 
 ### Requirement: An export never overwrites the library
-The application SHALL refuse to save the export over the library file, and SHALL report a destination it cannot write.
+The application SHALL refuse to save the export over the library file or the journal, write-ahead log and shared-memory files beside it, whether or not they exist at that moment. It SHALL report a destination it cannot write, and a failed export SHALL leave a file already at the destination as it was.
 
 #### Scenario: Choose the library file
 - **WHEN** a staff member chooses the library file as destination
 - **THEN** the export is refused and the library is unchanged
+
+#### Scenario: Choose a file beside the library
+- **WHEN** a staff member chooses the library's journal, write-ahead log or shared-memory file, also by another spelling or a link
+- **THEN** the export is refused and nothing is written
+
+#### Scenario: A save fails over an earlier export
+- **GIVEN** an earlier export at the chosen path
+- **WHEN** the new export cannot be completed
+- **THEN** the earlier file is unchanged and no other file is left behind
 
 #### Scenario: Destination is not writable
 - **WHEN** the chosen file cannot be written, for example because another program holds it open
@@ -146,6 +166,14 @@ When CSV import updates an existing copy, an empty or blank cell, a missing colu
 - **GIVEN** a copy with year 0 and recommended age 0
 - **WHEN** a row for it with an invalid year, age and media type is imported in update mode
 - **THEN** year, age and media type are unchanged
+
+### Requirement: An import takes what was previewed
+CSV import SHALL import exactly the content the preview was made from, whatever has happened to the file since.
+
+#### Scenario: The file changes after the preview
+- **GIVEN** staff have previewed a file
+- **WHEN** the file is changed, keeping its size and time, and staff confirm the import
+- **THEN** the previewed content is imported
 
 ### Requirement: The preview lists what an update can write
 Before staff confirm an import in update mode, the preview SHALL name the details this file can overwrite, and say that empty or invalid cells change nothing.
