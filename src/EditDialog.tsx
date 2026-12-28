@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Pencil, X } from "lucide-react";
 import type { Book, ParityBridge } from "./api";
 import { valuesInUse } from "./cataloguing";
 import { catalogTypes } from "./domain";
-import { clearable, editFields, editMaxLength, enteredValue, reviewEdit, storedValue, type EditChanges, type EditField, type EditValue } from "./edit-several";
+import { clearable, editFields, editMaxLength, enteredValue, reviewEdit, storedValue, type EditChanges, type EditField, type EditItem, type EditValue, type Replaced } from "./edit-several";
 import { translate, type Language, type MessageKey } from "./i18n";
 import { ignoreRepeat } from "./LoanRow";
 import { errorMessage } from "./validation";
@@ -13,6 +13,9 @@ const labels = { category: "genre", location: "location", minAge: "min_age", ser
 type Choice = "keep" | "set" | "clear";
 type Draft = Record<EditField, { choice: Choice; value: string }>;
 const untouched = () => Object.fromEntries(editFields.map(field => [field, { choice: "keep", value: "" }])) as Draft;
+
+/** The review as staff read it: taken on entering it and renewed only after a refusal, never by a later reload of the list. */
+type Review = { items: EditItem[]; changes: EditChanges; selected: number; changing: number; hidden: number; replaced: Map<EditField, Replaced[]> };
 
 type Props = {
   api: ParityBridge;
@@ -37,7 +40,12 @@ export default function EditDialog({ api, books, displayed, collection, language
   const t = (key: MessageKey) => translate(language, key);
   const count = (one: MessageKey, many: MessageKey, number: number, values: Record<string, string> = {}) => translate(language, number === 1 ? one : many, { count: String(number), ...values });
   const [draft, setDraft] = useState(untouched);
-  const [reviewing, setReviewing] = useState(false);
+  const [review, setReview] = useState<Review | null>(null);
+  const reviewing = review !== null;
+  /** Set once the media are loaded anew: the next review is taken from them, shown with these messages. */
+  const [renewal, setRenewal] = useState<MessageKey[] | null>(null);
+  /** The library refused an edit and the media could not be loaded anew, so those here are known to be out of date. */
+  const [stale, setStale] = useState(false);
   const [errors, setErrors] = useState<MessageKey[]>([]);
   const [busy, setBusy] = useState(false);
   /** Also between a click and the render that disables the button. */
@@ -56,28 +64,41 @@ export default function EditDialog({ api, books, displayed, collection, language
     else changes[field] = value;
   }
   const ready = chosen.length > 0 && !invalid;
-  const { changing, replaced } = reviewEdit(books, changes);
-  const hidden = changing.filter(book => !displayed.has(book)).length;
   const change = (field: EditField, values: Partial<Draft[EditField]>) => setDraft(current => ({ ...current, [field]: { ...current[field], ...values } }));
-  function review(event: FormEvent) {
+  function take(): Review {
+    const { changing, replaced } = reviewEdit(books, changes);
+    return {
+      // With the values shown, so that the library refuses a review that is out of date.
+      items: books.map(book => ({ id: book.id, before: Object.fromEntries(chosen.map(field => [field, storedValue(book[field])])) })),
+      changes, selected: books.length, changing: changing.length, hidden: changing.filter(book => !displayed.has(book)).length, replaced
+    };
+  }
+  const lock = (locked: boolean) => { saving.current = locked; setBusy(locked); };
+  const reload = () => onRefused().then(() => true, () => false);
+  useLayoutEffect(() => {
+    if (!renewal) return;
+    setReview(take()); setErrors(renewal); setRenewal(null); setStale(false); lock(false);
+  }, [renewal]);
+  async function proceed(event: FormEvent) {
     event.preventDefault();
-    if (ready) setReviewing(true);
+    if (!ready || saving.current) return;
+    setErrors([]);
+    if (!stale) return setReview(take());
+    lock(true);
+    if (await reload()) setRenewal([]);
+    else { setErrors(["loadFailed"]); lock(false); }
   }
   async function confirm() {
-    if (saving.current) return;
-    saving.current = true;
-    setBusy(true); setErrors([]);
+    if (!review || saving.current) return;
+    lock(true); setErrors([]);
     let number: number;
     try {
-      // With the values just shown, so that the library refuses a review that is out of date.
-      number = await api.editMany(books.map(book => ({ id: book.id, before: Object.fromEntries(chosen.map(field => [field, storedValue(book[field])])) })), changes);
+      number = await api.editMany(review.items, review.changes);
     } catch (error) {
       const key = errorMessage(error, "failed");
-      const refused = key === "editRefused" || key === "errorNotFound" || key === "errorRetired";
-      const reloaded = !refused || await onRefused().then(() => true, () => false);
-      setErrors([refused ? "editRefused" : key, ...(reloaded ? [] : ["loadFailed" as const])]);
-      saving.current = false;
-      setBusy(false);
+      if (key !== "editRefused" && key !== "errorNotFound" && key !== "errorRetired") { setErrors([key]); lock(false); }
+      else if (await reload()) setRenewal(["editRefused"]);
+      else { setStale(true); setErrors(["editRefused", "loadFailed"]); lock(false); }
       return;
     }
     await onSaved(number);
@@ -94,8 +115,8 @@ export default function EditDialog({ api, books, displayed, collection, language
       <Dialog.Viewport className="fixed inset-0 z-10 grid place-items-center overflow-y-auto p-5">
         <Dialog.Popup initialFocus={first} finalFocus={finalFocus} className="dialog edit-dialog">
           <div className="dialog-heading"><div className="dialog-icon"><Pencil size={20}/></div><Dialog.Close aria-label={t("closeDialog")} className="close" disabled={busy}><X size={18}/></Dialog.Close></div>
-          <Dialog.Title>{t("editTitle")}</Dialog.Title><Dialog.Description>{translate(language, "selectedCount", { count: String(books.length) })}</Dialog.Description>
-          {!reviewing ? <form noValidate onSubmit={review}>
+          <Dialog.Title>{t("editTitle")}</Dialog.Title><Dialog.Description>{translate(language, "selectedCount", { count: String(review?.selected ?? books.length) })}</Dialog.Description>
+          {!review ? <form noValidate onSubmit={proceed}>
             {editFields.map((field, index) => {
               const { choice, value } = draft[field], name = `${t(labels[field])}: ${t("editSet")}`;
               const suggestions = field === "category" || field === "location" || field === "series" ? valuesInUse(collection.map(book => book[field] ?? ""), language) : undefined;
@@ -114,22 +135,23 @@ export default function EditDialog({ api, books, displayed, collection, language
                 {choice === "set" && suggestions && <datalist id={`${id}${field}list`}>{suggestions.map(entry => <option key={entry} value={entry}/>)}</datalist>}
               </div>;
             })}
-            <div className="dialog-actions"><button type="button" className="secondary" onClick={onClose}>{t("cancel")}</button><button className="primary" disabled={!ready}>{t("editContinue")}</button></div>
+            {errors.map(error => <p key={error} role="alert">{t(error)}</p>)}
+            <div className="dialog-actions"><button type="button" className="secondary" disabled={busy} onClick={onClose}>{t("cancel")}</button><button className="primary" disabled={busy || !ready}>{t("editContinue")}</button></div>
           </form> : <>
             <div ref={summary} tabIndex={-1} className="edit-summary">
-              {changing.length ? <p>{count("editChangedOne", "editChangedMany", changing.length, { changed: String(changing.length), selected: String(books.length) })}</p> : <p>{t("editNothing")}</p>}
-              {hidden > 0 && <p><strong>{count("editHiddenOne", "editHiddenMany", hidden)}</strong></p>}
+              {review.changing ? <p>{count("editChangedOne", "editChangedMany", review.changing, { changed: String(review.changing), selected: String(review.selected) })}</p> : <p>{t("editNothing")}</p>}
+              {review.hidden > 0 && <p><strong>{count("editHiddenOne", "editHiddenMany", review.hidden)}</strong></p>}
               <p>{t("editFinal")}</p>
             </div>
             <dl className="edit-changes">
               {chosen.map(field => {
-                const values = replaced.get(field) ?? [];
+                const values = review.replaced.get(field) ?? [];
                 return <div key={field}>
                   <dt>{t(labels[field])}</dt>
-                  <dd>{changes[field] === null ? <strong>{t("editCleared")}</strong> : <>{t("editSet")} <strong>{shown(field, changes[field]!)}</strong></>}</dd>
+                  <dd>{review.changes[field] === null ? <strong>{t("editCleared")}</strong> : <>{t("editSet")} <strong>{shown(field, review.changes[field]!)}</strong></>}</dd>
                   {values.length > 0 && <dd>
                     <span id={`${id}${field}was`}>{t("editReplaces")}</span>
-                    <ul className="retire-list" tabIndex={0} aria-labelledby={`${id}${field}was`}>{values.map(entry => <li key={entry.value ?? ""}>{shown(field, entry.value)} <span className="muted">{entry.count}×</span></li>)}</ul>
+                    <ul className="retire-list" tabIndex={0} aria-labelledby={`${id}${field}was`}>{values.map(entry => <li key={entry.value ?? ""}><span className="muted">{entry.count} {t(entry.count === 1 ? "itemCountOne" : "itemCountMany")}</span> {shown(field, entry.value)}</li>)}</ul>
                   </dd>}
                 </div>;
               })}
@@ -137,9 +159,9 @@ export default function EditDialog({ api, books, displayed, collection, language
             {errors.map(error => <p key={error} role="alert">{t(error)}</p>)}
             <div className="dialog-actions">
               <button type="button" className="secondary" disabled={busy} onClick={onClose}>{t("cancel")}</button>
-              <button type="button" className="secondary" disabled={busy} onClick={() => { setErrors([]); setReviewing(false); }}>{t("editBack")}</button>
+              <button type="button" className="secondary" disabled={busy} onClick={() => { setErrors([]); setReview(null); }}>{t("editBack")}</button>
               {/* The second click of a double click on Continue may meet this button. */}
-              <button type="button" className="primary" disabled={busy || !changing.length} onKeyDown={ignoreRepeat} onClick={event => { if (event.detail <= 1) void confirm(); }}>{count("editConfirmOne", "editConfirmMany", changing.length)}</button>
+              <button type="button" className="primary" disabled={busy || stale || !review.changing} onKeyDown={ignoreRepeat} onClick={event => { if (event.detail <= 1) void confirm(); }}>{count("editConfirmOne", "editConfirmMany", review.changing)}</button>
             </div>
           </>}
         </Dialog.Popup>

@@ -269,7 +269,10 @@ td.due { font-variant-numeric: tabular-nums; }
 .edit-changes dt { font-weight: 600; }
 .edit-changes dd { margin: 4px 0 0; }
 .edit-changes dd span[id] { color: var(--muted); }
-.edit-changes .retire-list { margin: 2px 0 0; }
+.edit-changes .retire-list { margin: 2px 0 0; padding-left: 0; list-style: none; }
+/* How many media have a value stands apart from it, so that "Regal 3" never reads as part of a number. */
+.edit-changes li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 12px; }
+.edit-changes li > :first-child { text-align: right; white-space: nowrap; }
 /* Long values wrap, and spaces and line breaks in a stored value stay to be seen. */
 .edit-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 .edit-none { color: var(--muted); }

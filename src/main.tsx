@@ -352,8 +352,13 @@ function App() {
     // A dialog hands the focus to the first button inside what it returns to, and runs that in a microtask of its own.
     queueMicrotask(() => selectionBar.current?.focus());
   }
+  /** A reload after a change: what an earlier one could not load is here now. */
+  function showReloaded(items: Book[]) {
+    setBooks(items);
+    setError(current => current === "loadFailed" ? null : current);
+  }
   async function retired() {
-    setBooks(await api.listBooks());
+    showReloaded(await api.listBooks());
     // The trigger disappears with the retired copy, or is disabled with the empty selection.
     if (selected) { retireFocus.current = backButton.current; setRetiring(null); }
     else closeToBar(() => { retireFocus.current = selectionBar.current; setRetiring(null); });
@@ -362,7 +367,7 @@ function App() {
   /** The edit is stored, so a list that cannot be reloaded must not read as a failed edit. */
   async function edited(count: number) {
     const items = await api.listBooks().catch(() => undefined);
-    if (items) setBooks(items);
+    if (items) showReloaded(items);
     // The trigger is disabled with the empty selection.
     closeToBar(() => { editFocus.current = selectionBar.current; setSelection(new Set()); setEditing(false); });
     setNotice(translate(language, count === 1 ? "editedOne" : "editedMany", { count: String(count) }));
@@ -560,7 +565,7 @@ function App() {
                 <button className="secondary" disabled={allShownSelected} onClick={selectShown}>{t("selectShown")}</button>
                 <button className="secondary" disabled={!chosen.length} onClick={event => { editFocus.current = event.currentTarget; setEditing(true); }}>{t("edit")}</button>
                 <button className="secondary" disabled={!chosen.length || chosenOnLoan > 0 || tooManyToRetire} aria-describedby="selection-status" onClick={event => openRetire(chosen, event.currentTarget)}>{t("retire")}</button>
-                <button className="secondary" disabled={!chosen.length} onClick={() => setSelection(new Set())}>{t("clearSelection")}</button>
+                <button className="secondary" disabled={!chosen.length} onClick={() => { setSelection(new Set()); selectionBar.current?.focus(); }}>{t("clearSelection")}</button>
               </div>
             </div>}
             <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t("itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}{reviewing && <><th>{t("lastLoan")}</th><th>{t("addedOn")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => openRecord(item.id)}><Cover url={itemCover(item.id, item.cover)} color={spineColor(item.category)}/><span><strong>{wrapTitle(item.title)}</strong><small className={sortedBy(item, sort, language) ? "shelved" : undefined}>{[sortedBy(item, sort, language), item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}{reviewing && <><td>{lastLoanDate(item) ?? t("neverLent")}</td><td>{calendarDay(item.addedAt)}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => openRecord(item.id)}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t(reviewing ? "noUnusedItems" : filtering ? "noFilterMatch" : "noMatchingItems")}{filtering && window.library && <p><button className="secondary" onClick={clearFilters}>{t("clearFilters")}</button></p>}</div>}</div>
@@ -579,7 +584,7 @@ function App() {
       <footer>MiniBiblio <span>{t("footer")}</span></footer>
     </div>
     {discarding && <DiscardDialog language={language} container={appElement} finalFocus={discardFocus} onKeep={() => setDiscarding(false)} onDiscard={discardAndSearch}/>}
-    {editing && window.library && <EditDialog api={window.library.parity} books={chosen} displayed={displayed} collection={books.filter(item => !item.retirement)} language={language} container={appElement} finalFocus={editFocus} onClose={closeEdit} onSaved={edited} onRefused={async () => setBooks(await api.listBooks())}/>}
+    {editing && window.library && <EditDialog api={window.library.parity} books={chosen} displayed={displayed} collection={books.filter(item => !item.retirement)} language={language} container={appElement} finalFocus={editFocus} onClose={closeEdit} onSaved={edited} onRefused={async () => showReloaded(await api.listBooks())}/>}
     {retiring && window.library && <RetireDialog api={window.library.acquisitions} books={retiring} language={language} container={appElement} finalFocus={retireFocus} onClose={() => setRetiring(null)} onRetired={retired}/>}
     <Dialog.Root open={checkingOut} onOpenChange={(open) => { if (!open) closeDialog(); }}>
     <Dialog.Portal container={appElement}>
