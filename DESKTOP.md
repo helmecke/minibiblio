@@ -102,7 +102,8 @@ classification. "Add another copy" takes all four over. New copies on invoices
 and donations have no such fields; enter them on the record afterwards. CSV
 import neither reads them nor, when updating, changes them.
 
-The catalog search finds them too, and category, location and publisher. Exact
+The catalog search also finds a copy by its call number and series, not by age or
+volume, and by category, location and publisher. Exact
 inventory numbers and ISBNs come first; in the standard order, matches by title,
 author, number, ISBN or borrower then come before those that need one of the
 other details. This also holds where media are picked for a person or an
@@ -178,32 +179,37 @@ profile, manual).
 
 ### Upgrade and rollback
 
-This version uses schema version 6, which only adds four optional columns to the
-catalog of version 5, the version of application version 0.4.0: call number,
-recommended minimum age, series and volume. At first start it copies the version
-5 library to `MiniBiblio.sqlite.before-v6.bak` beside it and then upgrades. If
-that file already exists and no longer matches the library, a second copy named
+This version uses library format 6 (the schema version), which only adds four
+optional columns to the catalog of format 5: call number, recommended minimum
+age, series and volume. At first start it copies a format 5 library to
+`MiniBiblio.sqlite.before-v6.bak` beside it and then upgrades. If that file
+already exists and no longer matches the library, a second copy named
 `.before-v6-<id>.bak` is written; no copy is overwritten. A library of an earlier
-version is upgraded step by step and also gets a copy before each step:
-`.before-v5.bak` of version 4 and `.before-v4.bak` of version 3, named by the
-same rules.
+format is upgraded step by step and also gets a copy before each step, named by
+the same rules: `.before-v5.bak` holds format 4, `.before-v4.bak` format 3, and
+so on.
 
-Application version 0.4.0 and earlier builds cannot open a version 6 library or
-restore a version 6 backup. To go back:
+A build made for an earlier format cannot open a format 6 library or restore a
+format 6 backup. The application version alone does not tell the format: builds
+numbered 0.4.0 exist for format 4 and for format 5. Go by what the build knows:
+
+| The earlier build | Newest format it opens | Take the copy |
+| --- | --- | --- |
+| has covers, but no shelving details | 5 | `.before-v6` |
+| has Acquisitions, but no covers | 4 | `.before-v5` |
+| has no Acquisitions | 3 | `.before-v4` |
+
+To go back:
 
 1. Quit the application.
 2. Keep a copy of the current `MiniBiblio.sqlite` elsewhere.
-3. Find the copy written by the most recent upgrade. Among
-   `MiniBiblio.sqlite.before-v6.bak` and any
-   `MiniBiblio.sqlite.before-v6-<id>.bak`, it is the one with the newest
-   "Date modified". After an earlier rollback and a second upgrade it has
-   `<id>` in its name, and `.before-v6.bak` is the older state. The exception:
-   if you restored `.before-v6.bak` and upgraded again without entering
-   anything, that upgrade reused it and wrote no new copy. To go back to a build
-   that needs an older version, take the copy of that version instead:
-   `.before-v5` for 0.4.0, `.before-v4` for one from before covers or, such as
-   0.3.0, from before acquisitions.
-4. Install the earlier version and put a copy of that file in place of
+3. Take the copy that the table names. If there are several of that name, with
+   and without `<id>`, it is the one with the newest "Date modified": after an
+   earlier rollback and a second upgrade it has `<id>` in its name, and the one
+   without is the older state. The exception: if you restored the copy without
+   `<id>` and upgraded again without entering anything, that upgrade reused it
+   and wrote no new copy.
+4. Install the earlier build and put a copy of that file in place of
    `MiniBiblio.sqlite`.
 
 Everything entered after that upgrade is lost. This version restores version 3,
