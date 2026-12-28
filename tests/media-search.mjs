@@ -53,7 +53,8 @@ test("a comparator sorts the other matches together and everything without a que
   const byTitle = (a, b) => a.title.localeCompare(b.title);
   assert.deepEqual(searchMedia(books, "roman", byTitle).map(book => book.id), ["2", "1"]);
   assert.deepEqual(searchMedia(books, "", byTitle).map(book => book.id), ["3", "2", "1", "4"]);
-  assert.deepEqual(searchMedia(books, "97812345", byTitle).map(book => book.id), ["3"]);
+  // The other one holds the digits in its title and sorts first.
+  assert.deepEqual(searchMedia([...books, plain("5", "0 97812345")], "97812345", byTitle).map(book => book.id), ["3", "5"]);
   assert.deepEqual(searchMedia([plain("1", "A mb-1"), plain("2", "B", { catalogId: "MB-1" })], "mb-1", byTitle).map(book => book.id), ["2", "1"]);
   assert.deepEqual(books.map(book => book.id), ["1", "2", "3", "4"], "the input keeps its order");
 });

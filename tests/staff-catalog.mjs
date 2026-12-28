@@ -48,7 +48,7 @@ async function shelvingDetails() {
   // A retired copy no longer offers its values.
   await page.evaluate(async () => {
     const item = (await window.library.parity.listCatalog()).find(entry => entry.title === "Fictional Sequel");
-    await window.library.acquisitions.retire({ itemIds: [item.id], date: "2026-01-02", reason: "worn_out", note: "" });
+    await window.library.acquisitions.retire({ itemIds: [item.id], date: "1900-01-01", reason: "worn_out", note: "" });
   });
   await add("Fictional Refused");
   assert.deepEqual(await offered("Call number"), ["Kri Lin"]);
