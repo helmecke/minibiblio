@@ -50,7 +50,7 @@ const day = monthDay => [`${thisYear}-${monthDay}`, seedLimit].sort()[0];
 /** Budget: opening balance and money entries, the warning, both languages. */
 async function budget() {
   await acquisitions();
-  assert.deepEqual((await sidebar().locator("button").allTextContents()).map(text => text.trim()), ["Katalog", "Ausleihe", "Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"]);
+  assert.deepEqual((await sidebar().locator("button").allTextContents()).map(text => text.trim()), ["Katalog", "Ausleihe", "Personen", "Erwerbung", "Berichte", "CSV-Dateien", "Einstellungen", "Migration"]);
   assert.equal(await sidebar().getByRole("button", { name: "Erwerbung" }).getAttribute("aria-current"), "page");
   await addMoney("Anfangsbestand", `${day("01-01")}`, "-5,00");
   await ui.locator(".budget-warning", { hasText: "Der Kontostand ist negativ" }).waitFor();
@@ -622,11 +622,14 @@ async function files() {
   await ui.getByRole("alert").getByText("konnte die Datei nicht öffnen", { exact: false }).waitFor();
 
   await stubOpener("");
+  // An existing file is replaced as a whole, and nothing is left beside it.
   const saved = join(dir, "saved.bin");
+  await writeFile(saved, "previous file");
   await chooseTarget(saved);
   await button(ui, "werkzeug.exe speichern").click();
   await ui.getByText("Gespeichert.").waitFor();
   assert.deepEqual(await readFile(saved), tool);
+  assert.deepEqual((await readdir(dir)).filter(name => name.endsWith(".tmp")), []);
   assert.equal(await app.evaluate(() => globalThis.suggested), "werkzeug.exe");
   assert.deepEqual(await app.evaluate(() => globalThis.opened), []);
   await chooseTarget(join(dir, "MiniBiblio.sqlite"));
@@ -723,10 +726,12 @@ async function summaries() {
 
   await button(page, "English").click();
   const english = join(dir, "summary-en.pdf");
+  await writeFile(english, "previous file");
   await chooseTarget(english);
   await button(panel("Yearly summary"), "Save as PDF").click();
   await ui.getByText("Saved.").waitFor();
   const text = await pdfText(english);
+  assert.deepEqual((await readdir(dir)).filter(name => name.endsWith(".tmp")), []);
   for (const expected of [`Acquisitions summary ${thisYear}`, "Opening balance", "Closing balance", "€25.49", "€12.34", "Money donation", "Gespendeter Atlas", "Given away", "Outdated", day("02-06")]) assert.ok(text.includes(expected), `English PDF: ${expected}\n${text}`);
   for (const secret of ["GEHEIM", "Spenderin", "Fiktiver Spender", "Rechnung März"]) assert.ok(!text.includes(secret), secret);
   await chooseTarget(join(dir, "MiniBiblio.sqlite"));

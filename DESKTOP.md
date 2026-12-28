@@ -72,6 +72,61 @@ nobody is preselected.
 Browser mode has Loans and returns, but no person page and no lending of several
 media. `node tests/loans-ui.mjs` checks all of this in the desktop application.
 
+## Catalog as CSV
+
+"CSV files" under Management holds export and import.
+
+**Export** writes the whole catalog, one row per copy in the order of the
+inventory numbers, whatever the media list is searching or filtering. Retired
+copies are included only if "Include retired copies" is ticked; they then carry
+their retirement date and reason. The suggested name is
+`minibiblio-catalog-YYYY-MM-DD.csv`, in German `minibiblio-katalog-…`. The file
+is UTF-8 with a byte order mark, separated by semicolons with every cell quoted,
+for German Excel. Its columns are inventory number, title, author, publisher,
+year, ISBN, category, media type, language, location, call number, recommended
+age, series, volume, description and status, in the language of the application.
+No borrower, donor, supplier, price, loan, cover or note record is read for it;
+text typed into a catalog field is exported as it is. The library file and its
+journal files are refused as destination, and a file that cannot be written is
+reported. An export replaces an earlier file only once it is complete; the same
+holds for saved invoice files and the yearly PDF. The new file takes the
+permissions of its folder, not those set on the replaced file alone, as backups
+always have. If the application is killed while saving, a `.minibiblio-*.tmp`
+file can stay in that folder; delete it. An export larger
+than 16 MB is saved, with a warning that it cannot be imported again.
+
+Text with a digit before its first letter or beginning with `=`, `+`, `-` or `@`,
+a month name followed by a number ("November 1918") and the words WAHR, FALSCH,
+TRUE and FALSE are written with a tab in front. This is meant to make a
+spreadsheet show them as text instead of computing them or turning them into
+dates, numbers or truth values. Checked by hand on 2026-12-28 (Excel version not
+recorded): German Excel shows the values of a check file unchanged when it is
+opened by double-click. Not checked: editing or saving in Excel, other versions of
+Excel and other spreadsheet programs. Other programs see that tab. The last,
+empty column `MiniBiblio-CSV 1` names the format.
+
+**Import** takes exactly what was previewed, even if the file has changed since.
+It reads these columns under their German and English names, and the
+earlier names `inventarnr`, `catalog_id`, `inventory_number` and `genres`. A file
+with the format column is read exactly: an unedited export brings back every
+value, also spaces at its start or end. The column does not prove that a file is
+unedited, and saving it again in a spreadsheet may drop the tabs or rewrite
+values. Any other file is trimmed, and the ISBN "keine" means none.
+
+- A year, media type or age that cannot be read gives a warning, and the row is
+  imported without it. Text longer than the catalog allows is an error for that
+  row only.
+- "Update" for duplicates lists the details the file can overwrite. Empty or
+  blank cells, missing columns and unreadable values change nothing.
+- Rows with a retirement date are skipped; their number is shown before the
+  import. "Import retired copies as available" includes them, anew for every
+  file: new copies are available, and a copy that is retired stays retired.
+- Status, retirement, loans and covers do not come back. Use backup and restore
+  to keep a whole library.
+
+`npm run test:rules` checks the format and the round trip,
+`node tests/parity-ui.mjs` the screen. No automated test opens Excel.
+
 ## Media not borrowed for a while
 
 For the yearly review of the collection, "Not borrowed for" in the list of all
@@ -102,7 +157,8 @@ on the item page only where filled. The form suggests the call numbers and serie
 that media in the current collection already have; nothing is generated from a
 classification. "Add another copy" takes all four over. New copies on invoices
 and donations have no such fields; enter them on the record afterwards. CSV
-import neither reads them nor, when updating, changes them.
+files carry all four, and an import leaves them as they are where a file gives no
+value.
 
 The catalog search also finds a copy by its call number and series, not by age or
 volume, and by category, location and publisher. Exact

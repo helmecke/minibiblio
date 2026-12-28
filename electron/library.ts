@@ -3,8 +3,11 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Book, LendingRefusal, Loan, Patron as Borrower } from "../src/api";
 import { MAX_COPIES, type Origin, type Retirement } from "../src/acquisitions";
 import { addCalendarDays, defaultLoanPeriods, exceedsMaximum, extendedDueDate, formatCatalogId, isCatalogIdFormat, isLoanDays, isLoanPeriods, isOpenLoan, LibraryError, loanStatusAt, MAX_LOAN_DAYS } from "../src/domain";
-import type { Catalog, CatalogInput, CsvPreview, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, PatronLoan, Report, ReportRequest, Settings } from "../src/domain";
-import { previewCsv } from "./csv";
+import type { Catalog, CatalogInput, CsvPreview, CsvPreviewRow, CsvResult, DuplicateHandling, LoanPeriods, LoanStatus, Patron, PatronLoan, Report, ReportRequest, Settings } from "../src/domain";
+import { compareInventoryNumbers } from "../src/cataloguing";
+import { translate, type Language } from "../src/i18n";
+import { reasonKeys } from "../src/validation";
+import { previewCsv, writeCsv } from "./csv";
 import type { LegacyDocument } from "./legacy";
 import { now, oneOf, Records, text } from "./records";
 import type { CatalogRecord, LoanRecord, PatronRecord } from "./records";
@@ -22,6 +25,14 @@ type ReturnReceipt = {
 export function yearValue(year: string): number | null {
   if (typeof year !== "string" || (year !== "" && !/^\d{1,4}$/.test(year))) throw new LibraryError("ERR_INPUT", "Invalid year");
   return year ? Number(year) : null;
+}
+
+/** The record fields a CSV row gives a value for; `counts` says which text is one. */
+function csvValues(row: CsvPreviewRow, counts: (value: string) => boolean = () => true): Partial<CatalogRecord> {
+  const { title, author, publisher, year, isbn, genre, type, language, location, call_number, min_age, series, series_volume, description } = row;
+  const values = { title, author, publisher, isbn, genre, type, language, location, call_number, series, series_volume, description,
+    year: year == null ? null : Number(year), min_age: min_age == null ? null : Number(min_age) };
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value != null && (typeof value !== "string" || counts(value))));
 }
 
 /** The stored form of the shelving details as typed: without surrounding spaces. A detail not given is left out, so that it stays. */
@@ -273,22 +284,43 @@ export class Library {
     return preview.next_id;
   }
 
+  /** The whole catalog as a CSV file, one row per copy, by inventory number. */
+  exportCsv(includeRetired: boolean, language: Language): Uint8Array {
+    const retired = this.db.prepare("SELECT catalog_item_id AS itemId, retired_on, reason FROM acq_retirements").all() as unknown as { itemId: string; retired_on: string; reason: Retirement["reason"] }[];
+    const retirements = new Map(retired.map(entry => [entry.itemId, entry]));
+    const today = new Date();
+    const rows = this.records.catalogItems().filter(item => includeRetired || !retirements.has(item.id))
+      .sort((a, b) => compareInventoryNumbers(a.catalog_id, b.catalog_id, today))
+      .map(item => {
+        const retirement = retirements.get(item.id);
+        return {
+          catalog_id: item.catalog_id, title: item.title, author: item.author ?? "", publisher: item.publisher ?? "", year: item.year?.toString(), isbn: item.isbn ?? "",
+          genre: item.genre ?? "", type: translate(language, item.type), language: item.language, location: item.location ?? "", call_number: item.call_number ?? "",
+          min_age: item.min_age?.toString(), series: item.series ?? "", series_volume: item.series_volume ?? "", description: item.description ?? "",
+          status: translate(language, retirement ? "retired" : item.status), retired_on: retirement?.retired_on, reason: retirement && translate(language, reasonKeys[retirement.reason])
+        };
+      });
+    return Buffer.from(writeCsv(rows, language, includeRetired));
+  }
   previewCsv(input: string | Uint8Array): CsvPreview {
     return previewCsv(input, catalogId => this.records.catalogItemByNumber(catalogId) !== null);
   }
-  importCsv(input: string | Uint8Array, duplicateHandling: DuplicateHandling = "skip", defaultLanguage = "German"): CsvResult {
+  importCsv(input: string | Uint8Array, duplicateHandling: DuplicateHandling = "skip", defaultLanguage = "German", importRetired = false): CsvResult {
     oneOf(duplicateHandling, ["skip", "update"], "duplicate handling"); text(defaultLanguage, "language", 50);
+    if (typeof importRetired !== "boolean") throw new LibraryError("ERR_INPUT", "Invalid choice for retired rows");
     const preview = this.previewCsv(input);
     return this.records.transaction(() => {
       const result: CsvResult = { success_count: 0, skipped_count: 0, updated_count: 0, error_count: 0, errors: [] };
       for (const row of preview.rows) {
         if (row.status === "error" || !row.catalog_id || !row.title) { result.error_count++; result.errors.push({ row_number: row.row_number, error: row.errors.join("; ") }); continue; }
+        if (row.retired && !importRetired) { result.skipped_count++; continue; }
         const existing = this.records.catalogItemByNumber(row.catalog_id);
         if (existing) {
           if (duplicateHandling === "skip") { result.skipped_count++; continue; }
-          this.records.updateCatalogItem(existing.id, { title: row.title, author: row.author || existing.author, publisher: row.publisher || existing.publisher, genre: row.genre || existing.genre, isbn: row.isbn || existing.isbn }); result.updated_count++;
+          // A blank value never replaces a stored one.
+          this.records.updateCatalogItem(existing.id, csvValues(row, value => value.trim() !== "")); result.updated_count++;
         } else {
-          this.records.addCatalogItem({ catalog_id: row.catalog_id, title: row.title, author: row.author, publisher: row.publisher, genre: row.genre, isbn: row.isbn, language: defaultLanguage }); result.success_count++;
+          this.records.addCatalogItem({ language: defaultLanguage, ...csvValues(row), catalog_id: row.catalog_id, title: row.title }); result.success_count++;
         }
       }
       return result;

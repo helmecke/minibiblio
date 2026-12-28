@@ -22,9 +22,9 @@ in Git history, not runnable files or current dependencies.
   number, recommended age, series and volume, which the search finds along with
   category, location and publisher. The media list filters by category,
   location, language, media type and suitable age, and sorts
-  (`tests/catalog-list-ui.mjs`, `tests/catalog-list.mjs`). Legacy export and CSV
-  carry none of the four details: a legacy import leaves them empty, and a CSV
-  update keeps what is there.
+  (`tests/catalog-list-ui.mjs`, `tests/catalog-list.mjs`). The legacy export
+  carries none of the four details, so a legacy import leaves them empty; CSV
+  files carry them.
 - **Circulation:** historical `api/routers/loans.py` provided checkout, return, extension,
   dates and notes. Desktop checkout, return and extension use transactions and
   retain notes and history. `tests/migrated.mjs` covers the real bridge with an
@@ -41,7 +41,15 @@ in Git history, not runnable files or current dependencies.
   insert therefore cannot commit; the outer handler rolls back. Desktop offers
   skip/update for duplicate IDs and permits separate copies with the same title
   and ISBN when catalog IDs differ. The renderer test imports two such copies
-  and checks both IDs. Preview also identifies duplicate IDs.
+  and checks both IDs. Preview also identifies duplicate IDs. Desktop also
+  exports the whole catalog as CSV, which the historical legacy import did not
+  need to read back: its format column makes an unedited export import exactly,
+  while status, retirement, loans and covers are not restored
+  (`tests/library-rules.mjs`, `tests/parity-ui.mjs`). Opening the file in Excel
+  is not covered by any automated test. By hand on 2026-12-28 (version not
+  recorded), German Excel showed the values of a check file unchanged when opened
+  by double-click; editing or saving there, other versions and other spreadsheet
+  programs were not checked.
 - **Reports:** the historical legacy UI had patron history and yearly statistics; the
   desktop implements those views, including monthly and top-item counts. The
   renderer/bridge test opens each report with synthetic records.

@@ -194,7 +194,7 @@ try {
     await page.getByRole("heading", { name: "Monatliche Ausleihen" }).waitFor();
     await pages("20-report-yearly");
 
-    await nav("CSV-Import");
+    await nav("CSV-Dateien");
     await shot("21-csv-import");
     await page.getByLabel("CSV-Datei").setInputFiles({ name: "fiktion.csv", mimeType: "text/csv", buffer: Buffer.from("Titel;Inventarnr.;Autor\nFiktives Buch;W-1;Test\n;W-2;Ohne Titel\n") });
     await button("Vorschau");

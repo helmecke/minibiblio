@@ -21,6 +21,7 @@
 .parity .parity-actions.plain button:last-child { background: var(--surface); color: var(--text); border-color: var(--button-border); }
 .parity .parity-actions.plain button:last-child:hover:not(:disabled) { background: var(--hover); }
 .parity-toolbar h2 { margin: 0; }
+.parity h2.section-heading { margin-bottom: 14px; }
 /* The ISBN and its lookup share a row; what came of it and offered values stand below their field. */
 .isbn-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 /* Thirteen digits stay visible; where the button does not fit beside them, it wraps. */

@@ -7,7 +7,7 @@ Give library staff direct access to everyday workspaces and a coherent location 
 ## Requirements
 
 ### Requirement: Staff have one persistent primary navigation
-The application SHALL provide one persistent primary sidebar with Catalog, Loans, and Patrons, followed by a Management group with Acquisitions, Reports, CSV import, Settings, and Migration, in that order. The Catalog entry SHALL open the shared media workspace with views for all media in the collection and, on desktop, retired media. The sidebar SHALL indicate the active workspace or tool, and there SHALL be no second persistent sidebar.
+The application SHALL provide one persistent primary sidebar with Catalog, Loans, and Patrons, followed by a Management group with Acquisitions, Reports, CSV files, Settings, and Migration, in that order. The Catalog entry SHALL open the shared media workspace with views for all media in the collection and, on desktop, retired media. The sidebar SHALL indicate the active workspace or tool, and there SHALL be no second persistent sidebar.
 
 #### Scenario: Navigate between workspaces
 - **WHEN** a staff member selects one of the sidebar entries
@@ -27,12 +27,12 @@ The application SHALL provide one persistent primary sidebar with Catalog, Loans
 
 #### Scenario: Display German translations
 - **WHEN** a staff member selects German
-- **THEN** the sidebar shows "Katalog", "Ausleihe", and "Personen", then the group "Verwaltung" with "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", and "Migration"
+- **THEN** the sidebar shows "Katalog", "Ausleihe", and "Personen", then the group "Verwaltung" with "Erwerbung", "Berichte", "CSV-Dateien", "Einstellungen", and "Migration"
 - **AND** the active entry is indicated
 
 #### Scenario: Display English translations
 - **WHEN** a staff member selects English
-- **THEN** the sidebar shows "Catalog", "Loans", and "Patrons", then the group "Management" with "Acquisitions", "Reports", "CSV import", "Settings", and "Migration"
+- **THEN** the sidebar shows "Catalog", "Loans", and "Patrons", then the group "Management" with "Acquisitions", "Reports", "CSV files", "Settings", and "Migration"
 - **AND** the active entry is indicated
 
 ### Requirement: Catalog work is available in Catalog
@@ -105,7 +105,7 @@ The application SHALL preserve existing migration notices and behavior, backup a
 - **AND** existing fictional-data identification and circulation behavior remain intact
 
 ### Requirement: Administrative tools open directly from the sidebar
-The application SHALL open each administrative tool from its sidebar entry without an intermediate overview page. Migration SHALL remain distinct from CSV import, and backup and restore SHALL remain in Settings.
+The application SHALL open each administrative tool from its sidebar entry without an intermediate overview page. Migration SHALL remain distinct from CSV files, and backup and restore SHALL remain in Settings.
 
 #### Scenario: Move between tools
 - **GIVEN** a staff member has a tool open
@@ -114,7 +114,7 @@ The application SHALL open each administrative tool from its sidebar entry witho
 
 #### Scenario: Find backup and legacy migration
 - **WHEN** a staff member looks at the Management group
-- **THEN** Migration is a separate entry from CSV import
+- **THEN** Migration is a separate entry from CSV files
 - **AND** backup and restore are available within Settings
 
 ### Requirement: The application starts ready to search the catalog
@@ -149,7 +149,7 @@ The application SHALL move to the catalog search field and select its text when 
 - **AND** the media view and filters are unchanged
 
 #### Scenario: Decline to discard changed input
-- **GIVEN** the catalog editor, patron form, settings, CSV import, or an acquisitions form holds changed input and a field has focus
+- **GIVEN** the catalog editor, patron form, settings, CSV files, or an acquisitions form holds changed input and a field has focus
 - **WHEN** a staff member presses Ctrl+F and declines to discard
 - **THEN** the same screen is shown with the input unchanged
 - **AND** the same field has focus

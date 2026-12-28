@@ -30,7 +30,10 @@ const csvKeys: Record<string, MessageKey> = {
   "Title is too long": "csvTitleTooLong",
   "Inventory number is too long": "csvNumberTooLong",
   "Field is too long": "csvFieldTooLong",
-  "ISBN may be invalid": "csvIsbnInvalid"
+  "ISBN may be invalid": "csvIsbnInvalid",
+  "Year is invalid": "csvYearInvalid",
+  "Media type is unknown": "csvTypeUnknown",
+  "Age is invalid": "csvAgeInvalid"
 };
 export function csvMessage(message: string, language: Language): string {
   return translate(language, csvKeys[message] ?? "csvInvalidRow");

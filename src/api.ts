@@ -1,4 +1,4 @@
-import type { Catalog, CatalogInput, CatalogStatus, CatalogType, CoverInfo, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
+import type { Catalog, CatalogInput, CatalogStatus, CatalogType, CoverInfo, CsvExportResult, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
 import type { LookupResult } from "./isbn-lookup";
 import type { Language } from "./i18n";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
@@ -95,6 +95,8 @@ export interface ParityBridge {
   deletePatron(id: string): Promise<void>;
   previewCsv(bytes: Uint8Array): Promise<CsvPreview>;
   importCsv(bytes: Uint8Array, options: CsvImportOptions): Promise<CsvResult>;
+  /** Asks where to save the catalog as CSV. A file too large to be imported again is saved and reported. */
+  exportCsv(includeRetired: boolean, language: Language): Promise<CsvExportResult>;
   getReport(request: ReportRequest): Promise<Report>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
@@ -102,10 +104,8 @@ export interface ParityBridge {
   backup(language?: Language): Promise<boolean>;
   restore(language?: Language): Promise<boolean>;
 }
-export type CsvImportOptions = { duplicate_handling: DuplicateHandling; default_language: string };
-/** Renderer adapter: the bridge takes CSV bytes, the views hand over the selected File. */
-export interface ParityApi extends Omit<ParityBridge, "previewCsv" | "importCsv"> {
-  previewCsv(file: File): Promise<CsvPreview>;
-  importCsv(file: File, options: CsvImportOptions): Promise<CsvResult>;
-}
+/** Rows of retired copies are skipped unless `import_retired` is true. */
+export type CsvImportOptions = { duplicate_handling: DuplicateHandling; default_language: string; import_retired?: boolean };
+/** What the management screens use. */
+export type ParityApi = ParityBridge;
 declare global { interface Window { library?: DesktopLibraryApi } }
