@@ -601,6 +601,45 @@ async function headerControls(label) {
     await controls.nth(index).click({ trial: true, timeout: 3000 });
   }
 }
+/** Where the header controls and the table are. */
+const headerPlaces = () => page.locator("#main").evaluate(main => [".media-filters", ".availability-filter", ".list-filters .check-filter:not(.availability-filter)", ".sort-filter", ".list-filters button[aria-expanded]", ".catalog-top .search", ".table-wrap"].map(selector => {
+  const box = main.querySelector(selector).getBoundingClientRect();
+  return `${selector} ${[box.x, box.y, ...(selector === ".table-wrap" ? [] : [box.width, box.height])].map(Math.round).join(" ")}`;
+}));
+/** Setting filters moves and resizes nothing. Narrower than the usual window the summary may take another line. */
+async function steady(words, width, label) {
+  const places = async () => (await headerPlaces()).map(place => width === 1366 ? place : place.replace(/ (\d+) (\d+)/, " $1"));
+  const same = async (step, before) => assert.deepEqual(await places(), before, `${label}: ${step}`);
+  const toggle = name => page.getByRole("checkbox", { name, exact: true }).click();
+  // A shorter list loses its scrollbar and gives the header that width, as with a search. Only the header's own layout counts here.
+  await page.locator("#main").evaluate(main => { main.style.scrollbarGutter = "stable"; });
+  const before = await places();
+  await toggle(words.available);
+  await same("only available media", before);
+  await toggle(words.available);
+  await toggle(words.unused);
+  await same("\"Not borrowed for\"", before);
+  await page.getByRole("button", { name: words.filters, exact: true }).click();
+  const open = await places();
+  await page.locator(".filter-row select").first().selectOption({ index: 1 });
+  await page.locator(".filter-row input").fill("99");
+  await same("\"Not borrowed for\", category and age", open);
+  await page.locator(".list-summary").getByRole("button", { name: words.clear }).click();
+  await same("cleared", open);
+  await page.getByRole("button", { name: words.filters, exact: true }).click();
+  await page.locator("#main").evaluate(main => { main.style.scrollbarGutter = ""; });
+}
+/** A series and call number as long as they may be, without a space to break at. */
+async function longDetails() {
+  await page.setViewportSize({ width: 1366, height: 688 });
+  await page.evaluate(() => window.library.parity.saveCatalog({ title: "Langes Werk", author: "Test", isbn: "", publisher: "", year: "2024", description: "", genre: "Roman", language: "German", location: "", type: "book", status: "available", call_number: "y".repeat(50), series: "x".repeat(250), series_volume: "1" }));
+  await nav("Katalog");
+  for (const key of ["series", "callNumber"]) {
+    await page.getByRole("combobox", { name: "Sortierung", exact: true }).selectOption(key);
+    const [content, frame] = await page.locator(".table-wrap").evaluate(wrap => [wrap.scrollWidth, wrap.clientWidth]);
+    assert.ok(content <= frame, `sorted by ${key}: the table is ${content} px wide in ${frame} px`);
+  }
+}
 /** The list with the filter row, on the pages a copy is entered and read on, at each width. */
 async function filterLayout() {
   await nav("Katalog");
@@ -629,11 +668,13 @@ async function filterLayout() {
   for (const [english, theme] of [[false, "light"], [true, "dark"], [false, "dark"], [true, "light"]]) {
     await setTheme(theme);
     if (await page.locator("html").getAttribute("lang") !== (english ? "en" : "de")) await page.getByRole("button", { name: english ? "English" : "Deutsch", exact: true }).click();
-    const words = english ? { catalog: "Catalog", filters: "Filters", unused: "Not borrowed for", sort: "Sort by", view: "view", edit: "Edit", cancel: "Cancel", clear: "Clear filters" }
-      : { catalog: "Katalog", filters: "Filter", unused: "Nicht ausgeliehen seit", sort: "Sortierung", view: "ansehen", edit: "Bearbeiten", cancel: "Abbrechen", clear: "Filter zurücksetzen" };
+    const words = english ? { catalog: "Catalog", filters: "Filters", available: "Only available media", unused: "Not borrowed for", sort: "Sort by", view: "view", edit: "Edit", cancel: "Cancel", clear: "Clear filters" }
+      : { catalog: "Katalog", filters: "Filter", available: "Nur verfügbare Medien", unused: "Nicht ausgeliehen seit", sort: "Sortierung", view: "ansehen", edit: "Bearbeiten", cancel: "Abbrechen", clear: "Filter zurücksetzen" };
     for (const width of [1366, 1050, 900, 701, 620]) {
       const label = `${english ? "en" : "de"} ${theme} ${width}px`;
       await page.setViewportSize({ width, height: width === 1366 ? 688 : 700 });
+      await nav(words.catalog);
+      await steady(words, width, label);
       await nav(words.catalog);
       await headerControls(`${label}, row closed`);
       await page.getByRole("button", { name: words.filters, exact: true }).click();
@@ -645,7 +686,7 @@ async function filterLayout() {
       await page.locator(".filter-row input").fill("99");
       await page.getByRole("combobox", { name: words.sort, exact: true }).selectOption("series");
       await headerControls(`${label}, everything set`);
-      await page.locator(".list-filters").getByRole("button", { name: words.clear }).click();
+      await page.locator(".list-summary").getByRole("button", { name: words.clear }).click();
       await page.getByRole("combobox", { name: words.sort, exact: true }).selectOption("series");
 
       await page.getByRole("button", { name: `Regal 1 ${words.view}`, exact: true }).click();
@@ -661,7 +702,7 @@ async function filterLayout() {
   }
   await setTheme("light");
   if (await page.locator("html").getAttribute("lang") !== "de") await page.getByRole("button", { name: "Deutsch", exact: true }).click();
-  await page.setViewportSize({ width: 1366, height: 688 });
+  await longDetails();
   await nav("Katalog");
 }
 

@@ -51,7 +51,7 @@ With "suitable for age" set, the list SHALL contain only media whose recommended
 - **THEN** media with and without an age are listed
 
 ### Requirement: Active filters are visible and cleared together
-While any filter of the list is active, the list SHALL show the chosen filters and one action that clears all of them, including availability, and keeps the search and the sort order.
+While any filter of the list is active, the list SHALL show the chosen filters and one action that clears all of them, including availability, and keeps the search and the sort order. Setting or clearing a filter SHALL NOT move or narrow the filter controls or the search in a window at least 1366 pixels wide. After a filter changes, the list's summary SHALL be announced to assistive technology; typing a search SHALL NOT announce it.
 
 #### Scenario: Clear all
 - **GIVEN** a category, an age and only available media are chosen together with a search

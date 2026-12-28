@@ -96,6 +96,8 @@ try {
     await parity.savePatron({ first_name: "Fiktiv", last_name: "Person", email: "", phone: "", address: "", birthdate: "", status: "active" });
     const all = await parity.listCatalog(), id = title => all.find(entry => entry.title === title).id;
     await window.library.checkout(id("Verliehen"), (await window.library.listPatrons())[0].id);
+    // Borrowed and without an age, so that availability also has something to drop from the hidden count.
+    await window.library.checkout(id("Füller 9"), (await window.library.listPatrons())[0].id);
     await window.library.acquisitions.retire({ itemIds: [id("Alt ausgesondert")], date: "2020-01-02", reason: "worn_out", note: "" });
   }, media);
   await close();
@@ -149,6 +151,9 @@ try {
   await select(w.category).selectOption("");
   await age().fill("12");
   assert.ok((await header()).includes(w.hidden(12)), await header());
+  await available().check();
+  assert.ok((await header()).includes(w.hidden(11)), "a borrowed medium without an age is not hidden by the age alone");
+  await available().uncheck();
   await search().fill("Ohne");
   assert.ok((await header()).includes(w.hidden(2)));
   await listed([]);
@@ -160,8 +165,24 @@ try {
   await listed(["Zehn", "Zwölf"]);
   await unused().uncheck();
 
-  // Location and media type.
+  // A change of a filter is announced; typing a search is not.
+  const announced = page.locator(".catalog-top [role=status]");
+  const region = await announced.elementHandle();
+  await age().fill("10");
+  assert.equal(await announced.textContent(), await header());
+  await search().fill("Fü");
+  assert.equal(await announced.textContent(), "", "typing announces nothing");
+  await select(w.category).selectOption("Roman");
+  assert.equal(await announced.textContent(), await header());
+  await search().fill("");
   await clear();
+  assert.equal(await announced.textContent(), await header(), "clearing is announced");
+  assert.ok(await region.evaluate(element => element.isConnected), "the same region throughout");
+  await nav();
+  assert.equal(await announced.textContent(), "");
+  await openRow();
+
+  // Location and media type.
   assert.deepEqual(await state(), neutral);
   await select(w.location).selectOption("Jugendregal");
   await select(w.type).selectOption("dvd");

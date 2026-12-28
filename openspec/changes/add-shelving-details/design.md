@@ -51,6 +51,8 @@ See `proposal.md` for the motivation. What shapes the approach, on `main` at ver
 
 `Catalog` gets `call_number`, `min_age`, `series`, `series_volume` as strings, empty when unset. `saveCatalog` trims them and converts the age like `yearValue` does (one or two digits, else `ERR_INPUT`). `Book` gets `callNumber`, `minAge`, `series`, `seriesVolume` (strings) and `type`, all optional and absent in browser fixtures. As input to `saveCatalog` the four are optional: a detail left out stays as stored, so a caller that does not know them clears nothing. `addCatalogItem` leaves empty ones out of its `INSERT`, because the upgrade from version 1 adds records before the version 6 columns exist.
 
+What set filters add to the header, the "Not borrowed for" period and "Clear filters", stands in the summary line under the heading, which in a wide window spans the first header row: the controls row has no room for either. A series or call number shown under a title wraps within 24rem. A separate status region repeats the summary after a filter changes and stays empty while the search is typed. The step to format 2 reuses a matching safety copy like the later steps, so that an interrupted upgrade from format 1 completes on the next start.
+
 The form places the four inputs after location; the age is a number input with `min=0 max=99`, the others have `maxLength`. The item page adds one facts row per filled value, unlike the older rows, which show "—" when empty.
 
 ### Suggestions and further copies come from `speed-up-cataloguing`
