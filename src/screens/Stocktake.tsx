@@ -5,7 +5,7 @@ import { localDate } from "../domain";
 import { translate, type Language, type MessageKey } from "../i18n";
 import { ignoreRepeat } from "../LoanRow";
 import { errorMessage } from "../validation";
-import { scopeKinds, type Outcome, type Reason, type RunningStocktake, type ScanResult, type Scope, type StocktakeOverview, type Warning } from "../stocktake";
+import { compareDue, compareShelf, scopeKinds, shelfOrders, type LentCopy, type Outcome, type Reason, type RunningStocktake, type ScanResult, type Scope, type ShelfOrder, type StocktakeCopy, type StocktakeOverview, type Warning } from "../stocktake";
 import { Screen, useScreenStatus, type ScreenStatus } from "./Screen";
 
 const scopeLabels: Record<Scope["kind"], MessageKey> = { all: "scopeAll", location: "location", category: "category" };
@@ -26,6 +26,9 @@ const outcomes: Record<Entry["outcome"], { label: MessageKey; icon: typeof Circl
   ambiguous: { label: "outcomeAmbiguous", icon: Files, tone: "bad" },
   failed: { label: "outcomeFailed", icon: TriangleAlert, tone: "bad" }
 };
+const views = [["scan", "stocktakeScan"], ["notSeen", "stocktakeNotSeen"], ["onLoan", "onLoan"]] as const;
+type View = (typeof views)[number][0];
+const orderLabels: Record<ShelfOrder, MessageKey> = { location: "location", callNumber: "call_number" };
 const reasonLabels: Record<Reason, MessageKey> = { retired: "retired", lost: "reasonMarkedLost", onLoan: "outcomeOnLoan", outside: "outcomeOutside" };
 
 /** A scope as staff chose it, such as "Location: Cellar". */
@@ -57,7 +60,7 @@ export default function Stocktake({ api, language, revision }: { api: StocktakeB
   });
   return <Screen language={language} status={status}>
     {overview && (overview.running
-      ? <Running key={overview.running.id} run={overview.running} status={status} language={language} onScan={scan} onCancel={id => act(() => api.cancel(id))}/>
+      ? <Running key={overview.running.id} run={overview.running} status={status} language={language} onScan={scan} onRefresh={() => load().catch(error => { status.setError("loadFailed"); throw error; })} onCancel={id => act(() => api.cancel(id))}/>
       : <StartForm overview={overview} status={status} language={language} onStart={scope => act(() => api.start(scope))}/>)}
   </Screen>;
 }
@@ -87,12 +90,22 @@ function StartForm({ overview, status, language, onStart }: { overview: Stocktak
   </form></section>;
 }
 
-function Running({ run, status, language, onScan, onCancel }: {
+function Running({ run, status, language, onScan, onRefresh, onCancel }: {
   run: RunningStocktake; status: ScreenStatus; language: Language;
-  onScan: (runId: string, entry: string) => Promise<ScanResult | null>; onCancel: (runId: string) => void;
+  onScan: (runId: string, entry: string) => Promise<ScanResult | null>; onRefresh: () => Promise<void>; onCancel: (runId: string) => void;
 }) {
   const t = (key: MessageKey) => translate(language, key);
   const { counts } = run;
+  const [view, setView] = useState<View>("scan");
+  const [order, setOrder] = useState<ShelfOrder>("location");
+  /** The view asked for last, which a reply that comes late must not override. */
+  const wanted = useRef<View>("scan");
+  /** A list is read before it is shown, as entries change only the counts and warnings: it is never out of date. */
+  function open(next: View) {
+    wanted.current = next;
+    if (next === "scan") return setView(next);
+    onRefresh().then(() => { if (wanted.current === next) setView(next); }, () => {});
+  }
   /** The latest first, kept while the stocktake is on screen. */
   const [entries, setEntries] = useState<Entry[]>([]);
   const sequence = useRef(0);
@@ -115,7 +128,12 @@ function Running({ run, status, language, onScan, onCancel }: {
         <button type="button" disabled={status.busy} onKeyDown={ignoreRepeat} onClick={event => { if (event.detail <= 1 && window.confirm(t("stocktakeCancelConfirm"))) onCancel(run.id); }}>{t("stocktakeCancel")}</button>
       </div>
     </section>
-    <ScanView entries={entries} warnings={run.warnings} language={language} onEnter={enter}/>
+    <div className="parity-tabs" role="group" aria-label={t("stocktakeViews")}>
+      {views.map(([key, label]) => <button key={key} type="button" aria-pressed={view === key} onClick={() => open(key)}>{t(label)}</button>)}
+    </div>
+    {view === "scan" ? <ScanView entries={entries} warnings={run.warnings} language={language} onEnter={enter}/>
+      : view === "notSeen" ? <NotSeen copies={run.notSeen} order={order} onOrder={setOrder} language={language}/>
+        : <OnLoan copies={run.onLoan} language={language}/>}
   </div>;
 }
 
@@ -181,6 +199,31 @@ function ScanView({ entries, warnings, language, onEnter }: { entries: Entry[]; 
       </table></div> : <p>{t("stocktakeNoWarnings")}</p>}
     </section>
   </>;
+}
+
+/** The copies to look for at the shelves. */
+function NotSeen({ copies, order, onOrder, language }: { copies: StocktakeCopy[]; order: ShelfOrder; onOrder: (order: ShelfOrder) => void; language: Language }) {
+  const t = (key: MessageKey) => translate(language, key);
+  const sorted = [...copies].sort(compareShelf(order));
+  return <section className="parity-panel">
+    <label className="stocktake-sort">{t("sortBy")}<select value={order} onChange={event => onOrder(event.target.value as ShelfOrder)}>
+      {shelfOrders.map(option => <option key={option} value={option}>{t(orderLabels[option])}</option>)}
+    </select></label>
+    {sorted.length ? <div className="parity-table stocktake-table"><table>
+      <thead><tr><th>{t("title")}</th><th>{t("author")}</th><th>{t("itemNumberColumn")}</th><th>{t("location")}</th><th>{t("call_number")}</th><th>{t("status")}</th></tr></thead>
+      <tbody>{sorted.map(copy => <tr key={copy.id}><td>{copy.title}</td><td>{copy.author}</td><td className="number">{copy.number}</td><td>{copy.location}</td><td>{copy.callNumber}</td><td>{t(copy.status)}</td></tr>)}</tbody>
+    </table></div> : <p>{t("stocktakeAllSeen")}</p>}
+  </section>;
+}
+
+function OnLoan({ copies, language }: { copies: LentCopy[]; language: Language }) {
+  const t = (key: MessageKey) => translate(language, key);
+  return <section className="parity-panel">
+    {copies.length ? <div className="parity-table stocktake-table"><table>
+      <thead><tr><th>{t("title")}</th><th>{t("itemNumberColumn")}</th><th>{t("borrower")}</th><th>{t("due")}</th></tr></thead>
+      <tbody>{[...copies].sort(compareDue).map(copy => <tr key={copy.id}><td>{copy.title}</td><td className="number">{copy.number}</td><td>{copy.borrower}</td><td>{copy.dueDate && localDate(copy.dueDate)}</td></tr>)}</tbody>
+    </table></div> : <p>{t("stocktakeNoLoans")}</p>}
+  </section>;
 }
 
 /** What one entry meant: the outcome, and the copy or, where none was found, what was entered. */

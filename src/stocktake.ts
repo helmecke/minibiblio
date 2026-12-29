@@ -1,5 +1,7 @@
 /** Shapes of a stocktake, shared by the main process and the renderer. */
-import type { CatalogStatus } from "./domain";
+import { order } from "./catalog-list";
+import { compareInventoryNumbers } from "./cataloguing";
+import { localDate, type CatalogStatus } from "./domain";
 
 export const scopeKinds = ["all", "location", "category"] as const;
 export type Scope = { kind: (typeof scopeKinds)[number]; value: string };
@@ -35,3 +37,16 @@ export type StocktakeOverview = {
   locations: string[];
   categories: string[];
 };
+
+export const shelfOrders = ["location", "callNumber"] as const;
+export type ShelfOrder = (typeof shelfOrders)[number];
+type Shelved = Pick<StocktakeCopy, "number" | "location" | "callNumber">;
+/** The order for a walk along the shelves: by location and call number, or by call number alone; missing values last. */
+export function compareShelf(by: ShelfOrder, today = new Date()): (a: Shelved, b: Shelved) => number {
+  return (a, b) => (by === "location" ? order(a.location.trim(), b.location.trim()) : 0) || order(a.callNumber, b.callNumber) || compareInventoryNumbers(a.number, b.number, today);
+}
+/** As in Loans: the earliest local due date first, then by title; a copy without a loan has none and comes last. */
+export function compareDue(a: LentCopy, b: LentCopy): number {
+  const day = (copy: LentCopy) => copy.dueDate && localDate(copy.dueDate);
+  return order(day(a), day(b)) || a.title.localeCompare(b.title, "de");
+}

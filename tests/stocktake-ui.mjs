@@ -327,6 +327,66 @@ async function rapid() {
   assert.equal(await field().inputValue(), "");
 }
 
+const tab = name => ui().locator(".parity-tabs").getByRole("button", { name, exact: true });
+/** Opens a view and waits until it is shown: a list is read first. */
+async function show(name) {
+  await tab(name).click();
+  await ui().locator(`.parity-tabs button[aria-pressed="true"]`).getByText(name, { exact: true }).waitFor();
+}
+const column = async index => ui().locator(".stocktake-table tbody tr td:nth-child(" + index + ")").allInnerTexts();
+
+/** The two lists: their order, borrower and due date, and how they follow lending. */
+async function lists() {
+  await open();
+  const shelf = (title, location = "", call_number = "") => ({ title, location, call_number });
+  const ids = await add([
+    shelf("Ohne alles"), shelf("Nur Signatur", "", "Aa 1"), shelf("Keller ohne", "Keller"), shelf("Keller B", "Keller", "Bb 1"), shelf("Keller A", "keller ", "Aa 2"),
+    shelf("Dach Z", "Dach", "Zz 1"), shelf("Dach gleich zwei", "Dach", "Cc 1"), shelf("Dach gleich eins", "Dach", "Cc 1"), shelf("Spät", "Keller"), shelf("Früh", "Keller")
+  ]);
+  // Numbers of the form number/year go by year first, whatever their text says.
+  renumber(ids["Dach gleich zwei"], "902/29");
+  renumber(ids["Dach gleich eins"], "9010/28");
+  await lend([ids["Spät"], ids["Früh"]]);
+  {
+    const db = new DatabaseSync(path);
+    try {
+      db.prepare("UPDATE parity_loans SET due_date=? WHERE catalog_item_id=?").run("2030-09-02T10:00:00.000Z", ids["Spät"]);
+      db.prepare("UPDATE parity_loans SET due_date=? WHERE catalog_item_id=?").run("2030-07-01T10:00:00.000Z", ids["Früh"]);
+    } finally { db.close(); }
+  }
+  await nav("Inventur");
+  await button("Inventur starten").click();
+  await field().waitFor();
+  const n = await numbers();
+  for (const title of ["Ohne alles", "Nur Signatur"]) await scan(n[title], title);
+  assert.equal(await progress(), "2 von 10 gesehen");
+  assert.match(await ui().locator(".stocktake-progress").innerText(), /2 von 10 gesehen\s*2 ausgeliehen\s*6 noch nicht gesehen/);
+
+  await show("Noch nicht gesehen");
+  assert.deepEqual(await column(1), ["Dach gleich eins", "Dach gleich zwei", "Dach Z", "Keller A", "Keller B", "Keller ohne"]);
+  assert.deepEqual(await ui().locator(".stocktake-table th").allInnerTexts(), ["TITEL", "AUTOR/IN", "INVENTARNUMMER", "STANDORT", "SIGNATUR", "STATUS"]);
+  assert.equal((await column(6))[0], "Verfügbar");
+  await ui().getByRole("combobox").selectOption("callNumber");
+  assert.deepEqual(await column(1), ["Keller A", "Keller B", "Dach gleich eins", "Dach gleich zwei", "Dach Z", "Keller ohne"]);
+
+  await show("Ausgeliehen");
+  assert.deepEqual(await column(1), ["Früh", "Spät"]);
+  assert.deepEqual(await column(3), ["Fiktiv Person", "Fiktiv Person"]);
+  assert.deepEqual(await column(4), ["2030-07-01", "2030-09-02"]);
+
+  // Returned in Loans: gone from the list on coming back.
+  await nav("Ausleihe");
+  await page.getByRole("button", { name: "Rückgabe: Früh" }).click();
+  await nav("Inventur");
+  await show("Ausgeliehen");
+  assert.deepEqual(await column(1), ["Spät"]);
+  assert.equal(await progress(), "3 von 10 gesehen");
+  // Undone from the notice, with the list on screen.
+  await page.getByRole("button", { name: "Rückgängig" }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".stocktake-table tbody tr").length === 2);
+  assert.equal(await progress(), "2 von 10 gesehen");
+}
+
 try {
   await bridge();
   console.log("Stocktake bridge: malformed, repeated and stale arguments refused without a change");
@@ -338,6 +398,8 @@ try {
   console.log("Scan field: typed and pasted input reaches it after clicks and focus moves, without pressing buttons");
   await rapid();
   console.log("Rapid entry: 200 entries, key by key and in bursts, each recorded once with its outcome");
+  await lists();
+  console.log("Lists: shelf order with empty values last and by inventory number, borrower and due date, updated after a return and its undo");
   assert.deepEqual(errors, []);
 } finally {
   await close();

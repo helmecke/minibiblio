@@ -40,7 +40,7 @@ export type SortKey = (typeof sortKeys)[number];
 
 const text = new Intl.Collator("de", { numeric: true, sensitivity: "base" });
 /** Missing values come last. */
-const order = (a = "", b = "", compare: (a: string, b: string) => number = text.compare): number => !a || !b ? Number(!a) - Number(!b) : compare(a, b);
+export const order = (a = "", b = "", compare: (a: string, b: string) => number = text.compare): number => !a || !b ? Number(!a) - Number(!b) : compare(a, b);
 /** Records hold "First Last", so the last word leads; a name with a comma is written surname first already. */
 function surname({ author }: Book): string {
   if (author.includes(",")) return author.trim();

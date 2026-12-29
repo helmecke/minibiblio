@@ -104,6 +104,7 @@
 .stocktake-progress { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .stocktake progress { display: block; width: 100%; max-width: 46rem; height: 8px; margin-top: 8px; accent-color: var(--accent); }
 
+.parity .stocktake-sort { max-width: 14rem; }
 .parity .scan-form { margin: 0; }
 .scan-form label { max-width: 22rem; }
 .parity .scan-form input { font-size: 20px; }
