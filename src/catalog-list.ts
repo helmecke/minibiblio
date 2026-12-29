@@ -8,7 +8,7 @@ export type ListFilters = { category: string; location: string; type: "" | Catal
 export const noFilters: ListFilters = { category: "", location: "", type: "", language: "", age: "" };
 
 /** Spelling differences a filter overlooks. */
-const folded = (value = "") => value.trim().toLocaleLowerCase("de");
+export const folded = (value = "") => value.trim().toLocaleLowerCase("de");
 
 /**
  * The media that pass the filters, and apart from them those that pass every filter but the age and have no
@@ -26,7 +26,7 @@ export function filterMedia(books: Book[], filters: ListFilters): { matching: Bo
 }
 
 /** The values a filter offers: each once without regard to case, and the chosen one even if no medium has it any more. */
-export function filterValues(books: Book[], key: "category" | "location" | "language", chosen: string): string[] {
+export function filterValues(books: Partial<Pick<Book, "category" | "location" | "language">>[], key: "category" | "location" | "language", chosen: string): string[] {
   const values = new Map<string, string>();
   // The chosen spelling comes first, so that it stays the one offered.
   for (const value of [chosen, ...books.map(book => book[key] ?? "")]) {

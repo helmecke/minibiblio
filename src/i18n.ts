@@ -515,6 +515,7 @@ const messages = {
   errorAcquired: ["Dieses Medium kann nicht gelöscht werden, weil es auf einer Rechnung steht oder in einem abgeschlossenen Jahr erfasst ist. Um es aus dem Bestand zu nehmen, wird es ausgesondert; ist es bereits ausgesondert, ist nichts weiter zu tun.", "This copy cannot be deleted because it is on an invoice or counted in a closed year. To take it out of the collection, retire it; if it is already retired, there is nothing more to do."],
   errorDate: ["Das Datum muss zwischen dem 01.01.1900 und heute liegen.", "The date must be from 1900-01-01 up to today."],
   errorOpening: ["Es gibt bereits einen Anfangsbestand. Bitte ändere den vorhandenen Eintrag.", "There is already an opening balance. Change the existing entry."],
+  errorStocktake: ["Nichts wurde geändert: Die Inventur hat sich inzwischen geändert. Die Ansicht zeigt den aktuellen Stand.", "Nothing was changed: the stocktake has changed meanwhile. The view shows how it is now."],
   editRefused: ["Nichts wurde geändert: Ein ausgewähltes Medium wurde inzwischen geändert, gelöscht oder ausgesondert.", "Nothing was changed: a selected item has since been changed, deleted, or retired."]
 } as const satisfies Record<string, readonly [string, string]>;
 

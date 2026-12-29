@@ -1,0 +1,107 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { filterValues, folded } from "../src/catalog-list";
+import { isOpenLoan, LibraryError } from "../src/domain";
+import type { LoanStatus } from "../src/domain";
+import { scopeKinds, type Counts, type LentCopy, type Scope, type StocktakeCopy, type StocktakeOverview } from "../src/stocktake";
+import { now, oneOf, Records, text } from "./records";
+import type { CatalogRecord } from "./records";
+
+type Run = { id: string; started_at: string; scope_kind: Scope["kind"]; scope_value: string };
+/** A copy a stocktake expects or has seen, with its record as it is now. */
+type Row = CatalogRecord & { expected: number; seen_at: string | null; retired: number };
+type OpenLoan = { borrower: string; dueDate: string };
+
+const copy = (row: CatalogRecord): StocktakeCopy => ({ id: row.id, number: row.catalog_id, title: row.title, author: row.author ?? "", location: row.location ?? "", category: row.genre ?? "", callNumber: row.call_number ?? "", status: row.status });
+
+/**
+ * The stocktakes of one open library. Only which copies are expected and which were entered is stored; what that means
+ * is read from the records as they are, so that lending, returning and editing need to know nothing of stocktakes.
+ */
+export class Stocktakes {
+  private readonly db: DatabaseSync;
+  private readonly records: Records;
+  constructor(db: DatabaseSync) {
+    this.db = db;
+    this.records = new Records(db);
+  }
+
+  overview(): StocktakeOverview {
+    const offered = this.unretired().map(record => ({ location: record.location ?? "", category: record.genre ?? "" }));
+    const run = this.runningRun();
+    let running: StocktakeOverview["running"] = null;
+    if (run) {
+      const state = this.state(run);
+      const lent: LentCopy[] = state.onLoan.map(row => ({ ...copy(row), borrower: state.open.get(row.id)?.borrower ?? "", dueDate: state.open.get(row.id)?.dueDate ?? "" }));
+      running = { id: run.id, startedAt: run.started_at, scope: { kind: run.scope_kind, value: run.scope_value }, counts: state.counts, notSeen: state.missing.map(copy), onLoan: lent };
+    }
+    return { running, locations: filterValues(offered, "location", ""), categories: filterValues(offered, "category", "") };
+  }
+
+  /** Expects the copies now in the chosen part that are neither retired nor marked as lost. */
+  start(scope: Scope): void {
+    oneOf(scope?.kind, scopeKinds, "scope");
+    const { kind } = scope;
+    if (kind !== "all") text(scope.value, "scope value", 100);
+    const value = kind === "all" ? "" : scope.value.trim();
+    this.records.transaction(() => {
+      if (this.runningRun()) throw new LibraryError("ERR_STOCKTAKE", "A stocktake is already running");
+      const id = randomUUID();
+      this.db.prepare("INSERT INTO stocktakes(id, started_at, scope_kind, scope_value) VALUES (?, ?, ?, ?)").run(id, now(), kind, value);
+      const expect = this.db.prepare("INSERT INTO stocktake_items VALUES (?, ?, 1, NULL)");
+      for (const record of this.unretired()) {
+        if (record.status === "lost") continue;
+        if (kind !== "all" && folded((kind === "location" ? record.location : record.genre) ?? "") !== folded(value)) continue;
+        expect.run(id, record.id);
+      }
+    });
+  }
+
+  /** Drops the running stocktake without a trace. */
+  cancel(runId: string): void {
+    this.records.transaction(() => {
+      this.requireRunning(runId);
+      this.db.prepare("DELETE FROM stocktake_items WHERE stocktake_id=?").run(runId);
+      this.db.prepare("DELETE FROM stocktakes WHERE id=?").run(runId);
+    });
+  }
+
+  private unretired(): CatalogRecord[] {
+    const retired = new Set((this.db.prepare("SELECT catalog_item_id AS id FROM acq_retirements").all() as { id: string }[]).map(row => row.id));
+    return this.records.catalogItems().filter(record => !retired.has(record.id));
+  }
+  private runningRun(): Run | undefined {
+    return this.db.prepare("SELECT id, started_at, scope_kind, scope_value FROM stocktakes WHERE finished_at IS NULL").get() as Run | undefined;
+  }
+  /** Every action names the stocktake it was made in, so that a screen left behind cannot change another one. */
+  private requireRunning(runId: string): Run {
+    const run = this.runningRun();
+    if (!run || run.id !== runId) throw new LibraryError("ERR_STOCKTAKE", "This stocktake is no longer running");
+    return run;
+  }
+
+  /**
+   * Puts every expected copy that is not retired into one group: seen (entered, or lent or returned since the start),
+   * else on loan, else not yet seen.
+   */
+  private state(run: Run) {
+    const rows = this.db.prepare(`SELECT c.*, i.expected, i.seen_at, r.catalog_item_id IS NOT NULL AS retired FROM stocktake_items i
+      JOIN parity_catalog_items c ON c.id=i.catalog_item_id LEFT JOIN acq_retirements r ON r.catalog_item_id=c.id WHERE i.stocktake_id=?`).all(run.id) as unknown as Row[];
+    const loans = this.db.prepare(`SELECT l.catalog_item_id AS itemId, l.checkout_date AS lent, l.return_date AS returned, l.due_date AS dueDate, l.status,
+      p.first_name || ' ' || p.last_name AS borrower FROM parity_loans l JOIN parity_patrons p ON p.id=l.patron_id`).all() as unknown as (OpenLoan & { itemId: string; lent: string; returned: string | null; status: LoanStatus })[];
+    // Compared as moments: imported timestamps carry offsets, so their text does not sort by time.
+    const start = Date.parse(run.started_at), since = (moment: string | null) => moment !== null && Date.parse(moment) >= start;
+    const moved = new Set<string>(), open = new Map<string, OpenLoan>();
+    for (const loan of loans) {
+      if (since(loan.lent) || since(loan.returned)) moved.add(loan.itemId);
+      if (isOpenLoan(loan.status)) open.set(loan.itemId, loan);
+    }
+    const isSeen = (row: Row) => row.seen_at !== null || moved.has(row.id);
+    const isLent = (row: CatalogRecord) => row.status === "borrowed" || open.has(row.id);
+    const expected = rows.filter(row => row.expected && !row.retired);
+    const unseen = expected.filter(row => !isSeen(row));
+    const onLoan = unseen.filter(isLent), missing = unseen.filter(row => !isLent(row));
+    const counts: Counts = { expected: expected.length, seen: expected.length - unseen.length, onLoan: onLoan.length, missing: missing.length };
+    return { rows, open, moved, isSeen, isLent, counts, onLoan, missing };
+  }
+}
