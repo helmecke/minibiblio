@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { filterValues, folded } from "../src/catalog-list";
 import { isOpenLoan, LibraryError } from "../src/domain";
+import { matchInventoryNumber } from "../src/inventory-match";
 import type { LoanStatus } from "../src/domain";
-import { scopeKinds, type Counts, type LentCopy, type Scope, type StocktakeCopy, type StocktakeOverview } from "../src/stocktake";
+import { scopeKinds, type Counts, type LentCopy, type Outcome, type Reason, type ScanResult, type Scope, type StocktakeCopy, type StocktakeOverview, type Warning } from "../src/stocktake";
 import { now, oneOf, Records, text } from "./records";
 import type { CatalogRecord } from "./records";
 
@@ -33,7 +34,7 @@ export class Stocktakes {
     if (run) {
       const state = this.state(run);
       const lent: LentCopy[] = state.onLoan.map(row => ({ ...copy(row), borrower: state.open.get(row.id)?.borrower ?? "", dueDate: state.open.get(row.id)?.dueDate ?? "" }));
-      running = { id: run.id, startedAt: run.started_at, scope: { kind: run.scope_kind, value: run.scope_value }, counts: state.counts, notSeen: state.missing.map(copy), onLoan: lent };
+      running = { id: run.id, startedAt: run.started_at, scope: { kind: run.scope_kind, value: run.scope_value }, counts: state.counts, notSeen: state.missing.map(copy), onLoan: lent, warnings: state.warnings };
     }
     return { running, locations: filterValues(offered, "location", ""), categories: filterValues(offered, "category", "") };
   }
@@ -54,6 +55,36 @@ export class Stocktakes {
         if (kind !== "all" && folded((kind === "location" ? record.location : record.genre) ?? "") !== folded(value)) continue;
         expect.run(id, record.id);
       }
+    });
+  }
+
+  /**
+   * Records the copy an entered number means as found on the shelf, and says what that means. Nothing but the
+   * stocktake is written. A blank entry is none.
+   */
+  scan(runId: string, entry: string): ScanResult | null {
+    if (typeof entry !== "string") throw new LibraryError("ERR_INPUT", "Invalid entry");
+    return this.records.transaction(() => {
+      const run = this.requireRunning(runId);
+      if (!entry.trim()) return null;
+      const numbers = this.db.prepare("SELECT id, catalog_id AS catalogId FROM parity_catalog_items ORDER BY catalog_id").all() as { id: string; catalogId: string }[];
+      const match = matchInventoryNumber(entry, numbers);
+      if (match.kind !== "one") {
+        const copies = match.kind === "several" ? match.copies.map(found => copy(this.records.catalogItem(found.id)!)) : [];
+        const { counts, warnings } = this.state(run);
+        return { outcome: match.kind === "several" ? "ambiguous" : "unknown", entry, copies, counts, warnings };
+      }
+      const record = this.records.catalogItem(match.copy.id)!;
+      const before = this.state(run), row = before.rows.find(found => found.id === record.id);
+      const outcome: Outcome = this.records.retiredOn(record.id) ? "retired"
+        : record.status === "lost" ? "lost"
+        : before.isLent(record) ? "onLoan"
+        : !row?.expected ? "outside"
+        : before.isSeen(row) ? "alreadySeen" : "seen";
+      this.db.prepare(`INSERT INTO stocktake_items VALUES (?, ?, 0, ?)
+        ON CONFLICT(stocktake_id, catalog_item_id) DO UPDATE SET seen_at=excluded.seen_at`).run(run.id, record.id, now());
+      const { counts, warnings } = this.state(run);
+      return { outcome, entry, copies: [copy(record)], counts, warnings };
     });
   }
 
@@ -102,6 +133,16 @@ export class Stocktakes {
     const unseen = expected.filter(row => !isSeen(row));
     const onLoan = unseen.filter(isLent), missing = unseen.filter(row => !isLent(row));
     const counts: Counts = { expected: expected.length, seen: expected.length - unseen.length, onLoan: onLoan.length, missing: missing.length };
-    return { rows, open, moved, isSeen, isLent, counts, onLoan, missing };
+    // Entered copies that are worth a look, the latest entry first. A reason disappears as soon as it no longer applies.
+    const warnings: Warning[] = [];
+    for (const row of rows.filter(found => found.seen_at !== null).sort((a, b) => b.seen_at!.localeCompare(a.seen_at!))) {
+      const reasons: Reason[] = [];
+      if (row.retired) reasons.push("retired");
+      if (row.status === "lost") reasons.push("lost");
+      if (isLent(row)) reasons.push("onLoan");
+      if (!row.expected) reasons.push("outside");
+      if (reasons.length) warnings.push({ ...copy(row), reasons });
+    }
+    return { rows, open, isSeen, isLent, counts, onLoan, missing, warnings };
   }
 }

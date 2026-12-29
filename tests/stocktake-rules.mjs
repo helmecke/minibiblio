@@ -209,3 +209,132 @@ test("loan moments are compared as moments, whatever offset they are written wit
     if (original === undefined) delete process.env.TZ; else process.env.TZ = original;
   }
 });
+
+/** Enters numbers into the running stocktake. */
+const scanner = test => {
+  const id = test.running().id;
+  return entry => test.stocktakes.scan(id, entry);
+};
+const number = (test, title) => test.record(title).catalog_id;
+const titles = result => result.copies.map(copy => copy.title);
+/** Gives copies inventory numbers of their own, as an import can. */
+const renumber = (test, title, value) => sql(test.path, db => db.prepare("UPDATE parity_catalog_items SET catalog_id=? WHERE id=?").run(value, test.ids[title]));
+/** Everything a stocktake must not change. */
+const records = test => sql(test.path, db => ["parity_catalog_items", "parity_loans", "acq_retirements"].map(table => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()));
+const reasons = test => test.running().warnings.map(copy => `${copy.title}: ${copy.reasons.join(",")}`).sort();
+
+test("an entry has the first outcome that applies, is recorded, and changes no copy, loan or retirement", () => {
+  const test = library(["Expected", { location: "Cellar" }], ["Lent", { location: "Cellar" }], ["Lost", { location: "Cellar", status: "lost" }], ["Retired", { location: "Cellar" }],
+    ["Outside", { location: "Attic", genre: "Crime" }], ["LentOutside", { location: "Attic" }], ["LostRetired", { location: "Attic", status: "lost" }]);
+  try {
+    test.lend("Lent");
+    test.lend("LentOutside");
+    test.retire("Retired");
+    test.retire("LostRetired");
+    test.start("location", "Cellar");
+    test.add("Added", { location: "Cellar" });
+    const before = records(test), scan = scanner(test);
+    const outcome = title => {
+      const result = scan(number(test, title));
+      assert.deepEqual(titles(result), [title]);
+      return result.outcome;
+    };
+    assert.equal(outcome("Expected"), "seen");
+    assert.equal(outcome("Expected"), "alreadySeen");
+    assert.equal(outcome("Lent"), "onLoan");
+    assert.equal(outcome("Lent"), "onLoan", "a second scan repeats the warning");
+    assert.equal(outcome("Lost"), "lost");
+    assert.equal(outcome("Retired"), "retired");
+    assert.equal(outcome("LostRetired"), "retired", "retired ranks above lost");
+    assert.equal(outcome("LentOutside"), "onLoan", "on loan ranks above outside");
+    assert.equal(outcome("Added"), "outside");
+    const outside = scan(number(test, "Outside"));
+    assert.deepEqual([outside.outcome, outside.copies[0].location, outside.copies[0].category], ["outside", "Attic", "Crime"]);
+    assert.deepEqual(records(test), before);
+    assert.deepEqual(test.groups().counts, counts(2, 2, 0, 0), "seen once, however often entered");
+    assert.deepEqual(reasons(test), ["Added: outside", "LentOutside: onLoan,outside", "Lent: onLoan", "Lost: lost,outside", "LostRetired: retired,lost,outside", "Outside: outside", "Retired: retired,outside"].sort());
+    assert.deepEqual(scan(number(test, "Outside")).warnings, test.running().warnings);
+    assert.equal(test.running().warnings[0].title, "Outside", "the latest entry first");
+  } finally { test.close(); }
+});
+
+test("a copy returned during the stocktake and then entered reads already seen", () => {
+  const test = library(["One"]);
+  try {
+    test.lend("One");
+    test.start();
+    test.giveBack("One");
+    assert.equal(scanner(test)(number(test, "One")).outcome, "alreadySeen");
+  } finally { test.close(); }
+});
+
+test("an exact stored number wins, otherwise case and surrounding spaces do not count, and several matches record nothing", () => {
+  const test = library(["Upper"], ["Lower"], ["Spaced"], ["Bare"], ["Ab"], ["aB"], ["Only"]);
+  try {
+    for (const [title, value] of [["Upper", "A1"], ["Lower", "a1"], ["Spaced", " B7"], ["Bare", "B7"], ["Ab", "Ab1"], ["aB", "aB1"], ["Only", "Xy-2"]]) renumber(test, title, value);
+    test.start();
+    const scan = scanner(test), seen = () => sql(test.path, db => db.prepare("SELECT catalog_item_id AS id FROM stocktake_items WHERE seen_at IS NOT NULL").all().map(row => row.id));
+    for (const [entry, title] of [["a1", "Lower"], ["A1", "Upper"], [" B7", "Spaced"], ["  xy-2 ", "Only"]]) {
+      const result = scan(entry);
+      assert.deepEqual([result.outcome, titles(result), result.entry], ["seen", [title], entry], entry);
+    }
+    assert.equal(seen().length, 4, "the barcode of \" B7\" records only that copy");
+    for (const entry of ["ab1", "b7 "]) {
+      const result = scan(entry);
+      assert.equal(result.outcome, "ambiguous", entry);
+      assert.equal(result.copies.length, 2);
+    }
+    assert.deepEqual(titles(scan("AB1")).sort(), ["Ab", "aB"]);
+    const unknown = scan("9/99");
+    assert.deepEqual([unknown.outcome, unknown.entry, unknown.copies], ["unknown", "9/99", []]);
+    assert.equal(scan("x".repeat(5000)).outcome, "unknown");
+    for (const blank of ["", "   "]) assert.equal(scan(blank), null);
+    assert.equal(seen().length, 4, "nothing recorded");
+    assert.deepEqual(test.groups().counts, counts(7, 4, 0, 3));
+  } finally { test.close(); }
+});
+
+test("an entry for an earlier stocktake is refused and records nothing", () => {
+  const test = library(["One"]);
+  try {
+    test.start();
+    const first = test.running().id;
+    test.stocktakes.cancel(first);
+    assert.throws(() => test.stocktakes.scan(first, number(test, "One")), code("ERR_STOCKTAKE"));
+    test.start();
+    const second = test.running();
+    assert.throws(() => test.stocktakes.scan(first, number(test, "One")), code("ERR_STOCKTAKE"));
+    assert.throws(() => test.stocktakes.scan(first, ""), code("ERR_STOCKTAKE"));
+    assert.throws(() => test.stocktakes.scan(second.id, 12), code("ERR_INPUT"));
+    assert.deepEqual(test.running(), second);
+  } finally { test.close(); }
+});
+
+test("warnings appear and disappear with their reasons, and one outside the stocktake stays", () => {
+  const test = library(["Lent"], ["LostBefore", { status: "lost" }], ["LaterLost"]);
+  try {
+    test.lend("Lent");
+    test.start();
+    const scan = scanner(test);
+    assert.equal(test.running().warnings.length, 0);
+    for (const title of ["Lent", "LostBefore", "LaterLost"]) scan(number(test, title));
+    assert.deepEqual(reasons(test), ["Lent: onLoan", "LostBefore: lost,outside"]);
+    test.giveBack("Lent");
+    assert.deepEqual(reasons(test), ["LostBefore: lost,outside"]);
+    test.change("LostBefore", { status: "available" });
+    assert.deepEqual(reasons(test), ["LostBefore: outside"]);
+    // Changes after the entry are reported too.
+    test.change("LaterLost", { status: "lost" });
+    assert.deepEqual(reasons(test), ["LaterLost: lost", "LostBefore: outside"]);
+    test.change("LaterLost", { status: "available" });
+    test.lend("LaterLost");
+    assert.deepEqual(reasons(test), ["LaterLost: onLoan", "LostBefore: outside"]);
+    test.giveBack("LaterLost");
+    test.retire("LaterLost");
+    assert.deepEqual(reasons(test), ["LaterLost: retired", "LostBefore: outside"]);
+    assert.deepEqual(test.groups().counts, counts(1, 1, 0, 0), "a retired copy leaves the counts");
+    test.acquisitions.undoRetirement(test.ids.LaterLost);
+    assert.deepEqual(reasons(test), ["LostBefore: outside"]);
+    assert.deepEqual(test.groups().counts, counts(2, 2, 0, 0), "and comes back seen");
+  } finally { test.close(); }
+});
