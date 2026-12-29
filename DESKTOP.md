@@ -592,7 +592,7 @@ not offered. Known validation categories are localized; unexpected errors show
 a generic localized message rather than raw backend details. The bounded
 workflow and accessibility comparison is in `PARITY_REVIEW.md`.
 
-For an **unsigned build**, for local tests and the one library PC (see below):
+For an **unsigned build**, for local tests and releases (see below):
 `package:win` is an explicit alias for `package:win:unsigned`; it overrides
 `signAndEditExecutable` and `forceCodeSigning` to false. It does not inspect
 signing variables and never claims the resulting installer is signed.
@@ -608,12 +608,28 @@ replace or uninstall an existing Preview. MiniBiblio has a distinct installer
 identity and uses a separate data profile. Artifacts are in `release/`,
 ignored by Git.
 
+### Publishing a release
+
+1. Under Actions, run the **Release** workflow from `main` and choose patch,
+   minor or major. It opens a pull request from `release/v<version>`.
+2. On that pull request, press **Approve workflows to run** to start CI. GitHub
+   holds it because a workflow opened the pull request.
+3. Merge the pull request. The workflow builds the installer from the merge
+   commit, then creates the tag `v<version>` and a release with
+   `MiniBiblio-Setup-<version>.exe` and its `.sha256` file.
+
+The workflow needs the repository setting "Allow GitHub Actions to create and
+approve pull requests". If the build or publishing fails, use "Re-run failed
+jobs". To abandon a version pull request, close it and delete its branch;
+otherwise the next run for that version fails.
+
+A release does not show that installer acceptance was done.
+
 ### Unsigned installer on the library PC
 
-The operator accepts an unsigned installer for the single library PC, provided
-they install it themselves. It must not be passed on or published; any other
-distribution needs the signed build below. Before copying the installer, note
-its hash, and compare it on the library PC before starting it:
+The installer is unsigned. Take its hash from the release's `.sha256` file, or
+note it before copying a local build, and compare it on the library PC before
+starting it (use the file's actual name):
 
 ```powershell
 Get-FileHash '.\MiniBiblio Setup 0.4.0.exe' -Algorithm SHA256
@@ -643,8 +659,8 @@ npm run package:win:signed
 `test:signing-mode` runs the signed command in a sanitized environment with no
 signing variables. It verifies the command stops at preflight, before build or
 electron-builder. It does not access a certificate, signing store, password,
-or real credential. `package:win` remains the reproducible unsigned local
-preview command.
+or real credential. `package:win` remains the reproducible unsigned build
+command.
 
 For clean Windows 11 x64 offline verification, first stage the already-built
 signed installer and its certificate-chain trust on a clean test VM. Disconnect
@@ -684,8 +700,8 @@ so no signed artifact or signature claim is included here.
 - Run install, launch, version/schema upgrade, uninstall and offline operation
   with the unsigned installer on a clean Windows 11 x64 VM before using it on the
   library PC.
-- Before any wider distribution, repeat this with a signed build and check its
-  signatures, using an authorized signing identity.
+- Releases are unsigned. Before releasing a signed build, repeat this with it and
+  check its signatures, using an authorized signing identity.
 - Recheck backup/restore and schema-upgrade behavior on a clean Windows 11 x64
   VM, including ACLs and abrupt power/process interruption. The process-kill
   checkpoints tested locally do not prove hardware power-loss recovery.

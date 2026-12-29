@@ -11,7 +11,7 @@
 
 ## 3. Documentation
 
-- [ ] 3.1 Describe the release steps in `DESKTOP.md`, and update its statements and those in `README.md` about publishing the unsigned installer; verify by reading both against the delta specs
+- [x] 3.1 Describe the release steps in `DESKTOP.md`, and update its statements and those in `README.md` about publishing the unsigned installer; verify by reading both against the delta specs
 
 ## Workflow follow-up
 

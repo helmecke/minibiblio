@@ -76,17 +76,16 @@ the DNB cover address are not established. Details are in
   needs staff reconciliation at cutover. The selective exporter accepts only
   merged Alembic revision `a55cdc127c38`.
 - Clean Windows 11 x64 VM acceptance is still required: install and launch,
-  version/schema upgrade, uninstall, and offline operation. The operator accepts
-  an unsigned installer for the one library PC only; wider distribution also
-  needs an authorized signing identity and signature checks. This repository
-  supplies no trusted signer or signed artifact.
+  version/schema upgrade, uninstall, and offline operation. Installers are
+  unsigned: this repository supplies no trusted signer or signed artifact.
 - Backup/restore, ACLs, schema upgrades, and abrupt interruption need clean-VM
   checks. Local process-kill tests do not establish hardware power-loss recovery.
 - Dependency changes require a rebuilt and retested Windows installer.
   `npm audit --omit=dev` does not assess Electron, which is a build dependency.
 
-`npm run package:win` produces an **unsigned installer** for local tests and the
-one library PC, not for wider distribution. Follow the
+`npm run package:win` produces an **unsigned installer**. To publish one with a
+tag and a download, see [Publishing a release](DESKTOP.md#publishing-a-release).
+Follow the
 [desktop release and acceptance guidance](DESKTOP.md#outstanding-release-and-acceptance-work)
 before making release claims.
 
