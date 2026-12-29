@@ -7,25 +7,41 @@ State what happens to stored library data on application upgrade, backup, restor
 ## Requirements
 
 ### Requirement: Existing libraries upgrade without changing records
-The desktop application SHALL upgrade an existing library to support acquisitions and covers after making a safety copy, without changing existing records. If the safety copy or the upgrade fails, the library SHALL remain as it was.
+The desktop application SHALL upgrade an existing library to support acquisitions, covers and shelving details after making a safety copy, without changing existing records. If the safety copy or the upgrade fails, every record SHALL remain as it was, in the last library format that was completed.
 
 #### Scenario: Open an existing library
-- **GIVEN** a library from the previous application version, with acquisitions data
+- **GIVEN** a library from before shelving details, with acquisitions data and covers
 - **WHEN** the new version opens it
-- **THEN** a safety copy of the previous state exists, all records including acquisitions data are unchanged and no medium has a cover
+- **THEN** a safety copy of the previous state exists, all records including acquisitions data and covers are unchanged and no copy has a call number, recommended age, series or volume
 
 #### Scenario: Open a library from before acquisitions
 - **GIVEN** a library from an application version without acquisitions
 - **WHEN** the new version opens it
-- **THEN** a safety copy of the previous state exists, all records are unchanged, every copy's origin is not recorded, no copy is retired and no medium has a cover
+- **THEN** a safety copy of the previous state exists, all records are unchanged, every copy's origin is not recorded, no copy is retired, no medium has a cover and no copy has shelving details
 
 #### Scenario: Interrupted upgrade
 - **WHEN** the upgrade is interrupted and the application is started again
 - **THEN** the upgrade completes without overwriting the safety copy
 
 #### Scenario: Failed upgrade
+- **GIVEN** a library from the last format before shelving details
 - **WHEN** the upgrade fails before it is finished
-- **THEN** the library is still in the previous version with unchanged records
+- **THEN** the library is still in that format with unchanged records
+
+#### Scenario: Safety copy cannot be written
+- **WHEN** the safety copy before the step that adds shelving details cannot be written
+- **THEN** the library is unchanged and, once it can be written, the next start finishes the upgrade
+
+#### Scenario: Unusable safety copy from an earlier attempt
+- **GIVEN** a safety copy of a step that cannot be read or does not match the library
+- **WHEN** the new version opens the library
+- **THEN** that copy is kept unchanged, a second one is written and the upgrade completes
+
+#### Scenario: Failure late in a long upgrade
+- **GIVEN** a library from before acquisitions or covers
+- **WHEN** the step that adds shelving details fails
+- **THEN** all records are unchanged, the library is in the format completed before that step
+- **AND** once the cause of the failure is gone, the next start finishes the upgrade
 
 ### Requirement: An upgrade never replaces an earlier safety copy
 If a safety copy from an earlier upgrade exists and does not match the library being upgraded, the application SHALL write an additional safety copy under a new name, keep the earlier one unchanged and complete the upgrade.
@@ -67,3 +83,32 @@ Legacy import SHALL warn that acquisitions data, invoice files, retirements, clo
 #### Scenario: Export with a retired status
 - **WHEN** a legacy export contains a copy with the status "retired"
 - **THEN** the import is refused as an unknown status
+
+### Requirement: Shelving details follow backup, restore and import
+A backup SHALL contain every copy's call number, recommended age, series and volume, and restoring it SHALL bring them back. Restoring a backup from before shelving details and importing a legacy export SHALL leave them empty.
+
+#### Scenario: Back up and restore
+- **GIVEN** copies with shelving details
+- **WHEN** a backup is made, the details are changed and the backup is restored
+- **THEN** every copy has the details it had at backup time
+
+#### Scenario: Restore a backup from before shelving details
+- **GIVEN** a library with shelving details
+- **WHEN** a staff member restores a backup from before shelving details
+- **THEN** a safety copy is made, the backup's records and covers are restored and no copy has shelving details
+
+#### Scenario: Legacy import
+- **WHEN** a staff member imports a legacy export
+- **THEN** no imported copy has shelving details
+
+### Requirement: A backup that cannot be restored is refused before anything changes
+The application SHALL refuse, as an invalid backup and before it makes a safety copy or replaces anything, a file that is no database, a truncated or damaged database, and a backup whose call number, series or volume is neither empty nor text, or whose recommended age is neither empty nor a whole number from 0 to 99.
+
+#### Scenario: Invalid shelving details
+- **GIVEN** a backup holding the age 1.5 or a call number that is not text
+- **WHEN** a staff member restores it
+- **THEN** it is refused as invalid, no safety copy is made and the library is unchanged
+
+#### Scenario: Truncated or foreign file
+- **WHEN** a staff member restores a truncated backup or a file that is no database
+- **THEN** it is refused as invalid and the library is unchanged

@@ -11,7 +11,7 @@ const errorKeys: Record<Exclude<ErrorCode, "ERR_REQUEST">, MessageKey> = {
   ERR_DATE: "errorDate", ERR_OPENING: "errorOpening", ERR_ORIGIN: "errorOrigin", ERR_RETIRED: "errorRetired", ERR_ACQUIRED: "errorAcquired", ERR_RETIRE_ON_LOAN: "errorRetireOnLoan",
   ERR_YEAR_CLOSED: "errorYearClosed", ERR_YEAR_ORDER: "errorYearOrder", ERR_OPENING_LOCKED: "errorOpeningLocked",
   ERR_FILE_SIZE: "errorFileSize", ERR_FILE_TYPE: "errorFileType", ERR_FILE_OPEN: "errorFileOpen", ERR_SAVE_TARGET: "errorSaveTarget",
-  ERR_FILE_READ: "errorFileRead", ERR_FILE_WRITE: "errorFileWrite"
+  ERR_FILE_READ: "errorFileRead", ERR_FILE_WRITE: "errorFileWrite", ERR_CHANGED: "editRefused"
 };
 /** IPC keeps only the message text, so the code is read back out of it. Unknown errors use the fallback. */
 export function errorMessage(error: unknown, fallback: MessageKey): MessageKey {
@@ -30,7 +30,10 @@ const csvKeys: Record<string, MessageKey> = {
   "Title is too long": "csvTitleTooLong",
   "Inventory number is too long": "csvNumberTooLong",
   "Field is too long": "csvFieldTooLong",
-  "ISBN may be invalid": "csvIsbnInvalid"
+  "ISBN may be invalid": "csvIsbnInvalid",
+  "Year is invalid": "csvYearInvalid",
+  "Media type is unknown": "csvTypeUnknown",
+  "Age is invalid": "csvAgeInvalid"
 };
 export function csvMessage(message: string, language: Language): string {
   return translate(language, csvKeys[message] ?? "csvInvalidRow");

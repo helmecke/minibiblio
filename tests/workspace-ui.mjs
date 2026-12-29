@@ -2,6 +2,7 @@ import { _electron as electron } from "playwright";
 import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 
 // Look and layout of the workspace in a disposable profile with fictional data. Requires a current build.
@@ -198,12 +199,13 @@ async function readingWidth() {
     await nav("Einstellungen");
     await check(page.locator(".parity form"), form, "settings");
 
-    await nav("CSV-Import");
-    await check(page.locator(".parity .reading"), form, "CSV file");
+    await nav("CSV-Dateien");
+    await check(page.locator(".parity .reading"), form, "CSV export");
+    await check(page.locator(".parity .reading").nth(1), form, "CSV file");
     await page.getByLabel("CSV-Datei").setInputFiles({ name: "fiction.csv", mimeType: "text/csv", buffer: Buffer.from("Titel;Inventarnr.;Autor\nFiktives Buch;W-1;Test\n") });
     await page.getByRole("button", { name: "Vorschau", exact: true }).click();
     await span(page.locator(".parity-table table"), "CSV preview");
-    await check(page.locator(".parity .reading").nth(1), form, "CSV options");
+    await check(page.locator(".parity .reading").nth(2), form, "CSV options");
 
     await nav("Berichte");
     await check(page.locator(".parity .reading"), form, "report options");
@@ -286,7 +288,7 @@ async function itemPage() {
   const listSize = parseFloat(await computed("tbody .status", "font-size"));
   await openItem("Wildes Grün");
   assert.ok(parseFloat(await computed(".detail-head .status", "font-size")) >= listSize + 4, "the status is larger on the item page");
-  assert.deepEqual(await actions(), ["Medium ausleihen", "Bearbeiten", "Aussondern", "Löschen"]);
+  assert.deepEqual(await actions(), ["Medium ausleihen", "Bearbeiten", "Weiteres Exemplar", "Aussondern", "Löschen"]);
   assert.match(await head.locator("h1").evaluate(element => getComputedStyle(element).fontFamily), /^"Source Serif 4 Variable"/);
   const layout = await page.evaluate(() => {
     const head = document.querySelector(".detail-head");
@@ -301,14 +303,14 @@ async function itemPage() {
   });
   assert.deepEqual(layout, { inside: true, before: true, scrolled: 0, covers: 0 });
   await openItem("Zwischen den Zeilen");
-  assert.deepEqual(await actions(), ["Rückgabe erfassen", "Ausleihe verlängern", "Bearbeiten", "Aussondern", "Löschen"]);
+  assert.deepEqual(await actions(), ["Rückgabe erfassen", "Ausleihe verlängern", "Bearbeiten", "Weiteres Exemplar", "Aussondern", "Löschen"]);
   assert.ok(await head.getByRole("button", { name: "Aussondern" }).isDisabled());
   await openItem("Fiktion Berge");
   await head.getByRole("button", { name: "Aussondern" }).click();
   await page.getByLabel("Grund").selectOption({ index: 1 });
   await page.getByRole("button", { name: "Aussonderung bestätigen" }).click();
   await page.getByRole("dialog").waitFor({ state: "hidden" });
-  assert.deepEqual(await actions(), ["Bearbeiten", "Löschen"]);
+  assert.deepEqual(await actions(), ["Bearbeiten", "Weiteres Exemplar", "Löschen"]);
   assert.ok(await page.getByRole("button", { name: "Aussonderung zurücknehmen" }).isVisible());
 }
 
@@ -570,6 +572,141 @@ async function covers() {
   await fits("item page with a cover");
 }
 
+const completeRows = () => page.locator("#main").evaluate(main => {
+  const frame = main.getBoundingClientRect();
+  return [...main.querySelectorAll("tbody tr")].filter(row => { const box = row.getBoundingClientRect(); return box.top >= frame.top && box.bottom <= frame.bottom; }).length;
+});
+/** No control of the list header covers another, is cut off or lies outside the workspace, and each takes a pointer click. */
+async function headerControls(label) {
+  await page.locator("#main").evaluate(main => { main.scrollTop = 0; });
+  await fits(label);
+  const found = await page.locator(".catalog-top").evaluate(top => {
+    const controls = [...top.querySelectorAll("button, input, select")];
+    const boxes = controls.map(control => (control.closest(".search, label") ?? control).getBoundingClientRect());
+    const name = control => control.closest("label")?.textContent.slice(0, 30) || control.textContent || control.outerHTML.slice(0, 60);
+    const problems = [];
+    controls.forEach((control, index) => {
+      const box = boxes[index];
+      if (control.scrollWidth > control.clientWidth + 1 && control.tagName === "BUTTON") problems.push(`cut off: ${name(control)}`);
+      controls.slice(index + 1).forEach((other, offset) => {
+        const next = boxes[index + 1 + offset];
+        if (box.left < next.right - 1 && next.left < box.right - 1 && box.top < next.bottom - 1 && next.top < box.bottom - 1) problems.push(`overlap: ${name(control)} and ${name(other)}`);
+      });
+    });
+    return problems;
+  });
+  assert.deepEqual(found, [], label);
+  const controls = page.locator(".catalog-top").locator("button, input, select");
+  for (let index = 0; index < await controls.count(); index++) {
+    // A trial click waits until the control is visible, stable and the one the pointer would hit.
+    await controls.nth(index).click({ trial: true, timeout: 3000 });
+  }
+}
+/** Where the header controls and the table are. */
+const headerPlaces = () => page.locator("#main").evaluate(main => [".media-filters", ".availability-filter", ".list-filters .check-filter:not(.availability-filter)", ".sort-filter", ".list-filters button[aria-expanded]", ".catalog-top .search", ".table-wrap"].map(selector => {
+  const box = main.querySelector(selector).getBoundingClientRect();
+  return `${selector} ${[box.x, box.y, ...(selector === ".table-wrap" ? [] : [box.width, box.height])].map(Math.round).join(" ")}`;
+}));
+/** Setting filters moves and resizes nothing. Narrower than the usual window the summary may take another line. */
+async function steady(words, width, label) {
+  const places = async () => (await headerPlaces()).map(place => width === 1366 ? place : place.replace(/ (\d+) (\d+)/, " $1"));
+  const same = async (step, before) => assert.deepEqual(await places(), before, `${label}: ${step}`);
+  const toggle = name => page.getByRole("checkbox", { name, exact: true }).click();
+  // A shorter list loses its scrollbar and gives the header that width, as with a search. Only the header's own layout counts here.
+  await page.locator("#main").evaluate(main => { main.style.scrollbarGutter = "stable"; });
+  const before = await places();
+  await toggle(words.available);
+  await same("only available media", before);
+  await toggle(words.available);
+  await toggle(words.unused);
+  await same("\"Not borrowed for\"", before);
+  await page.getByRole("button", { name: words.filters, exact: true }).click();
+  const open = await places();
+  await page.locator(".filter-row select").first().selectOption({ index: 1 });
+  await page.locator(".filter-row input").fill("99");
+  await same("\"Not borrowed for\", category and age", open);
+  await page.locator(".list-summary").getByRole("button", { name: words.clear }).click();
+  await same("cleared", open);
+  await page.getByRole("button", { name: words.filters, exact: true }).click();
+  await page.locator("#main").evaluate(main => { main.style.scrollbarGutter = ""; });
+}
+/** A series and call number as long as they may be, without a space to break at. */
+async function longDetails() {
+  await page.setViewportSize({ width: 1366, height: 688 });
+  await page.evaluate(() => window.library.parity.saveCatalog({ title: "Langes Werk", author: "Test", isbn: "", publisher: "", year: "2024", description: "", genre: "Roman", language: "German", location: "", type: "book", status: "available", call_number: "y".repeat(50), series: "x".repeat(250), series_volume: "1" }));
+  await nav("Katalog");
+  for (const key of ["series", "callNumber"]) {
+    await page.getByRole("combobox", { name: "Sortierung", exact: true }).selectOption(key);
+    const [content, frame] = await page.locator(".table-wrap").evaluate(wrap => [wrap.scrollWidth, wrap.clientWidth]);
+    assert.ok(content <= frame, `sorted by ${key}: the table is ${content} px wide in ${frame} px`);
+  }
+}
+/** The list with the filter row, on the pages a copy is entered and read on, at each width. */
+async function filterLayout() {
+  await nav("Katalog");
+  await page.evaluate(async () => {
+    for (let number = 1; number <= 12; number++) {
+      await window.library.parity.saveCatalog({ title: `Regal ${number}`, author: "Test", isbn: "", publisher: "", year: "2024", description: "", genre: "Fiktive Naturkunde und Gartenbücher", language: "German", location: "Jugendregal im Obergeschoss links", type: "book", status: "available", call_number: "Sig Na", min_age: "10", series: "Eine ziemlich lange fiktive Reihe", series_volume: String(number) });
+    }
+  });
+  await app.close();
+  const db = new DatabaseSync(join(directory, "MiniBiblio.sqlite"));
+  // Long ago, so that "Not borrowed for" lists them on any day this runs.
+  db.exec("UPDATE parity_catalog_items SET created_at='2010-01-05T12:00:00.000Z'");
+  db.close();
+  await open();
+
+  // Eight media: without filters on the smaller height, with the filter row also with "Not borrowed for".
+  await page.setViewportSize({ width: 1366, height: 688 });
+  await nav("Katalog");
+  assert.ok(await completeRows() >= 8, `${await completeRows()} rows without filters`);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  assert.ok(await completeRows() >= 8, `${await completeRows()} rows with the filter row`);
+  await page.getByRole("checkbox", { name: "Nicht ausgeliehen seit" }).click();
+  assert.ok(await completeRows() >= 8, `${await completeRows()} rows with the filter row and "Not borrowed for"`);
+
+  for (const [english, theme] of [[false, "light"], [true, "dark"], [false, "dark"], [true, "light"]]) {
+    await setTheme(theme);
+    if (await page.locator("html").getAttribute("lang") !== (english ? "en" : "de")) await page.getByRole("button", { name: english ? "English" : "Deutsch", exact: true }).click();
+    const words = english ? { catalog: "Catalog", filters: "Filters", available: "Only available media", unused: "Not borrowed for", sort: "Sort by", view: "view", edit: "Edit", cancel: "Cancel", clear: "Clear filters" }
+      : { catalog: "Katalog", filters: "Filter", available: "Nur verfügbare Medien", unused: "Nicht ausgeliehen seit", sort: "Sortierung", view: "ansehen", edit: "Bearbeiten", cancel: "Abbrechen", clear: "Filter zurücksetzen" };
+    for (const width of [1366, 1050, 900, 701, 620]) {
+      const label = `${english ? "en" : "de"} ${theme} ${width}px`;
+      await page.setViewportSize({ width, height: width === 1366 ? 688 : 700 });
+      await nav(words.catalog);
+      await steady(words, width, label);
+      await nav(words.catalog);
+      await headerControls(`${label}, row closed`);
+      await page.getByRole("button", { name: words.filters, exact: true }).click();
+      await headerControls(`${label}, row open`);
+      // Every filter and the order set, with the longest values in use.
+      await page.getByRole("checkbox", { name: words.unused }).click();
+      const selects = page.locator(".filter-row select");
+      for (let index = 0; index < 4; index++) await selects.nth(index).selectOption({ index: 1 });
+      await page.locator(".filter-row input").fill("99");
+      await page.getByRole("combobox", { name: words.sort, exact: true }).selectOption("series");
+      await headerControls(`${label}, everything set`);
+      await page.locator(".list-summary").getByRole("button", { name: words.clear }).click();
+      await page.getByRole("combobox", { name: words.sort, exact: true }).selectOption("series");
+
+      await page.getByRole("button", { name: `Regal 1 ${words.view}`, exact: true }).click();
+      await page.locator(".details .facts").waitFor();
+      await fits(`${label}, item page`);
+      await page.getByRole("button", { name: words.edit, exact: true }).click();
+      await page.locator(".parity-form input").first().waitFor();
+      await page.waitForFunction(() => document.querySelector(".parity-form input").value);
+      await fits(`${label}, catalog form`);
+      for (const name of english ? ["Call number", "Recommended from (age)", "Series", "Volume"] : ["Signatur", "Empfohlen ab (Alter)", "Reihe", "Band"]) await page.locator(".parity-form").getByLabel(name, { exact: true }).click({ timeout: 3000 });
+      await page.getByRole("button", { name: words.cancel, exact: true }).click();
+    }
+  }
+  await setTheme("light");
+  if (await page.locator("html").getAttribute("lang") !== "de") await page.getByRole("button", { name: "Deutsch", exact: true }).click();
+  await longDetails();
+  await nav("Katalog");
+}
+
 const searchField = () => page.getByLabel("Medien suchen");
 const isFocused = locator => locator.evaluate(element => element === document.activeElement);
 const shortcut = () => page.keyboard.press("Control+f");
@@ -609,7 +746,7 @@ async function searchShortcut() {
   await page.setViewportSize({ width: 1366, height: 688 });
   const main = page.locator("#main");
   const selection = () => searchField().evaluate(element => element.value.slice(element.selectionStart, element.selectionEnd));
-  for (const name of ["Personen", "Erwerbung", "Berichte", "CSV-Import", "Einstellungen", "Migration"]) {
+  for (const name of ["Personen", "Erwerbung", "Berichte", "CSV-Dateien", "Einstellungen", "Migration"]) {
     await nav(name);
     await jumps(name);
     assert.equal(await searchField().inputValue(), "");
@@ -693,7 +830,7 @@ async function unsavedInput() {
 
   const csv = { name: "fiktion.csv", mimeType: "text/csv", buffer: Buffer.from("Titel;Inventarnr.;Autor\nFiktiver Import;W-9;Test\n") };
   await check("CSV import", {
-    open: async () => { await nav("CSV-Import"); await field("CSV-Datei").waitFor(); },
+    open: async () => { await nav("CSV-Dateien"); await field("CSV-Datei").waitFor(); },
     change: async () => { await field("CSV-Datei").setInputFiles(csv); return field("CSV-Datei"); },
     save: async () => { await press(page, "Vorschau"); await press(page, "Importieren"); await page.getByRole("heading", { name: "Importergebnis" }).waitFor(); }
   });
@@ -801,7 +938,8 @@ try {
   await sidebarStartsAtTop();
   await searchShortcut();
   await covers();
+  await filterLayout();
   // Last, because it ends with a legacy import that replaces the library.
   await unsavedInput();
-  console.log(`Workspace UI: start in the search, remembered language and theme, bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed, as did tabs and borders, category spines, the patron form, the language icon, covers, returning to the list and the search shortcut with its protection of changed input. Disposable profile: ${directory}`);
+  console.log(`Workspace UI: start in the search, remembered language and theme, bundled typefaces, readable actions, paper look, focus outline, reading width, compact list and item page passed, the list with filters at every width, as did tabs and borders, category spines, the patron form, the language icon, covers, returning to the list and the search shortcut with its protection of changed input. Disposable profile: ${directory}`);
 } finally { if (app) await app.close().catch(() => {}); }
