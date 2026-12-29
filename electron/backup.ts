@@ -53,12 +53,18 @@ const coverColumns: Record<string, string[]> = {
 const shelvingColumns: Record<string, string[]> = {
   parity_catalog_items: [...requiredColumns.parity_catalog_items, "call_number", "min_age", "series", "series_volume"]
 };
+/** Added by version 7, listed children first. */
+const stocktakeColumns: Record<string, string[]> = {
+  stocktake_items: ["stocktake_id", "catalog_item_id", "expected", "seen_at"],
+  stocktakes: ["id", "started_at", "finished_at", "scope_kind", "scope_value", "result"]
+};
 /** What each restorable version holds. Listed children first. */
 const versionColumns: Record<number, Record<string, string[]>> = {
   3: requiredColumns,
   4: { ...acquisitionColumns, ...requiredColumns },
   5: { ...coverColumns, ...acquisitionColumns, ...requiredColumns },
-  6: { ...coverColumns, ...acquisitionColumns, ...requiredColumns, ...shelvingColumns }
+  6: { ...coverColumns, ...acquisitionColumns, ...requiredColumns, ...shelvingColumns },
+  7: { ...stocktakeColumns, ...coverColumns, ...acquisitionColumns, ...requiredColumns, ...shelvingColumns }
 };
 /**
  * Version 6 details that the application cannot have written: they could not be saved again, or the column of the live
@@ -149,7 +155,7 @@ export class Backups {
     const restored = validateSource(sourcePath);
     snapshot(this.db, `${this.path}.before-restore-${randomUUID()}.bak`);
     this.db.exec(`ATTACH DATABASE '${sourcePath.replaceAll("'", "''")}' AS restore_source`);
-    const tables = [...Object.keys(coverColumns), ...Object.keys(acquisitionColumns), "loans", "books", "patrons", "parity_loans", "parity_display", "parity_catalog_items", "parity_patrons", "parity_settings"];
+    const tables = [...Object.keys(stocktakeColumns), ...Object.keys(coverColumns), ...Object.keys(acquisitionColumns), "loans", "books", "patrons", "parity_loans", "parity_display", "parity_catalog_items", "parity_patrons", "parity_settings"];
     try {
       this.db.exec("BEGIN IMMEDIATE");
       try {

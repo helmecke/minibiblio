@@ -29,8 +29,10 @@ const sql = (path, work) => {
   try { return work(db); } finally { db.close(); }
 };
 const shelvingColumns = ["call_number", "min_age", "series", "series_volume"];
-/** Removes what version 6 added, to simulate an earlier library. */
-const dropShelving = shelvingColumns.map(column => `ALTER TABLE parity_catalog_items DROP COLUMN ${column}`).join("; ");
+/** Removes what version 7 added, to simulate an earlier library. */
+const dropStocktakes = "DROP TABLE stocktake_items; DROP TABLE stocktakes";
+/** Removes what versions 6 and later added. */
+const dropShelving = [dropStocktakes, ...shelvingColumns.map(column => `ALTER TABLE parity_catalog_items DROP COLUMN ${column}`)].join("; ");
 /** Removes what versions 4 and later added. */
 const dropAcquisitions = [dropShelving, ...["item_covers", "acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`)].join("; ");
 const loans = path => sql(path, db => db.prepare("SELECT * FROM parity_loans ORDER BY rowid").all());
@@ -293,19 +295,19 @@ test("duplicate identifiers and missing records have their own codes", () => {
   } finally { close(); }
 });
 
-test("a v0 database migrates to version 6 and keeps a safety copy per step", () => {
+test("a v0 database migrates to version 7 and keeps a safety copy per step", () => {
   const path = nextPath();
   sql(path, db => db.exec("CREATE TABLE sentinel (value TEXT); INSERT INTO sentinel VALUES ('fictional v0')"));
   openLibrary(path).close();
-  assert.equal(sql(path, db => db.prepare("PRAGMA user_version").get().user_version), 6);
-  for (const step of [1, 2, 3, 4, 5, 6]) {
+  assert.equal(sql(path, db => db.prepare("PRAGMA user_version").get().user_version), 7);
+  for (const step of [1, 2, 3, 4, 5, 6, 7]) {
     assert.equal(sql(`${path}.before-v${step}.bak`, db => db.prepare("SELECT value FROM sentinel").get().value), "fictional v0");
   }
-  sql(path, db => db.exec("PRAGMA user_version=7"));
+  sql(path, db => db.exec("PRAGMA user_version=8"));
   assert.throws(() => openLibrary(path), /newer version/);
 });
 
-test("a v1 library with books and loans upgrades to version 6, and so does a new seeded one", () => {
+test("a v1 library with books and loans upgrades to version 7, and so does a new seeded one", () => {
   const path = nextPath();
   sql(path, db => db.exec(`CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, category TEXT NOT NULL, year TEXT NOT NULL, isbn TEXT NOT NULL, color TEXT NOT NULL, description TEXT NOT NULL);
     CREATE TABLE patrons (id TEXT PRIMARY KEY, name TEXT NOT NULL);
@@ -316,7 +318,7 @@ test("a v1 library with books and loans upgrades to version 6, and so does a new
     PRAGMA user_version=1`));
   const opened = openLibrary(path);
   try {
-    assert.equal(userVersion(path), 6);
+    assert.equal(userVersion(path), 7);
     const [book] = opened.library.listBooks();
     assert.deepEqual([book.title, book.category, book.patron, book.callNumber, book.minAge, book.series, book.seriesVolume], ["Fictional old book", "Roman", "Fictional Patron", "", "", "", ""]);
   } finally { opened.close(); }
@@ -324,7 +326,7 @@ test("a v1 library with books and loans upgrades to version 6, and so does a new
   const fresh = openLibrary(seeded, undefined, true);
   try { assert.equal(fresh.library.listBooks().length, 6); }
   finally { fresh.close(); }
-  assert.equal(userVersion(seeded), 6);
+  assert.equal(userVersion(seeded), 7);
 });
 
 test("an upgrade from format 1 interrupted after its safety copy completes on the next start", async () => {
@@ -340,7 +342,7 @@ test("an upgrade from format 1 interrupted after its safety copy completes on th
   const opened = openLibrary(path);
   try { assert.deepEqual(opened.library.listBooks().map(book => book.title), ["Fictional old book"]); }
   finally { opened.close(); }
-  assert.equal(userVersion(path), 6);
+  assert.equal(userVersion(path), 7);
   assert.deepEqual(await copiesOf(path, 2), [`${basename(path)}.before-v2.bak`]);
   assert.deepEqual(await readFile(`${path}.before-v2.bak`), copy);
 });
@@ -359,7 +361,7 @@ test("an unreadable or differing version 3 safety copy is kept and a second one 
     const upgraded = openLibrary(path);
     try { assert.equal(upgraded.library.listCatalog()[0].title, "Changed since the copy", kind); }
     finally { upgraded.close(); }
-    assert.equal(userVersion(path), 6, kind);
+    assert.equal(userVersion(path), 7, kind);
     assert.deepEqual(await readFile(copy), earlier, `${kind}: the earlier copy is unchanged`);
     const [second, ...more] = (await copiesOf(path, 3)).filter(name => name !== basename(copy));
     assert.deepEqual(more, [], kind);
@@ -397,7 +399,7 @@ async function earlierLibrary(version) {
   if (version >= 4) seedAcquisitions(path, bookId, second);
   if (version >= 5) sql(path, db => db.prepare("INSERT INTO item_covers VALUES (?, 'file', NULL, ?, '2026-01-01T00:00:00.000Z')").run(bookId, Uint8Array.of(0xff, 0xd8, 0xff, 7)));
   sql(path, db => db.exec(`${{ 3: dropAcquisitions, 4: `${dropShelving}; DROP TABLE item_covers`, 5: dropShelving }[version]}; PRAGMA user_version=${version}`));
-  for (const step of [4, 5, 6]) await rm(`${path}.before-v${step}.bak`);
+  for (const step of [4, 5, 6, 7]) await rm(`${path}.before-v${step}.bak`);
   return path;
 }
 const version5Tables = [...version4Tables, "item_covers"];
@@ -408,11 +410,11 @@ const recordRows = (path, version) => Object.fromEntries(Object.entries(tableRow
 const shelving = path => sql(path, db => db.prepare("SELECT call_number, min_age, series, series_volume FROM parity_catalog_items").all().map(row => Object.values(row)));
 const failAt = step => checkpoint => { if (checkpoint === step) throw new Error("Injected upgrade failure."); };
 
-test("libraries of versions 3 to 5 upgrade to version 6 with unchanged records and covers", async () => {
+test("libraries of versions 3 to 5 upgrade to version 7 with unchanged records and covers", async () => {
   for (const version of [3, 4, 5]) {
     const path = await earlierLibrary(version), before = recordRows(path, version);
     openLibrary(path).close();
-    assert.equal(userVersion(path), 6);
+    assert.equal(userVersion(path), 7);
     assert.deepEqual(recordRows(path, version), before, `version ${version}`);
     assert.deepEqual(shelving(path), [[null, null, null, null], [null, null, null, null]]);
     assert.equal(tableRows(path, ["item_covers"]).item_covers.length, version === 5 ? 1 : 0);
@@ -432,7 +434,7 @@ test("a failure at the version 6 step leaves version 5 with unchanged records, a
     assert.ok(!sql(path, db => db.prepare("PRAGMA table_info(parity_catalog_items)").all()).some(column => shelvingColumns.includes(column.name)));
     const copy = await readFile(`${path}.before-v6.bak`);
     openLibrary(path).close();
-    assert.equal(userVersion(path), 6);
+    assert.equal(userVersion(path), 7);
     assert.deepEqual(recordRows(path, version), before);
     assert.deepEqual(await copiesOf(path, 6), [`${basename(path)}.before-v6.bak`]);
     assert.deepEqual(await readFile(`${path}.before-v6.bak`), copy);
@@ -448,7 +450,7 @@ test("a version 6 safety copy that cannot be written leaves the library unchange
   assert.deepEqual(recordRows(path, 5), before);
   await unlink(`${path}.before-v6.bak`);
   openLibrary(path).close();
-  assert.equal(userVersion(path), 6);
+  assert.equal(userVersion(path), 7);
   assert.deepEqual(recordRows(path, 5), before);
   assert.equal(userVersion(`${path}.before-v6.bak`), 5);
 });
@@ -461,7 +463,7 @@ test("an interrupted or failed version 5 upgrade leaves version 4 and the retry 
   assert.deepEqual(sql(path, db => db.prepare("SELECT name FROM sqlite_master WHERE name='item_covers'").all()), []);
   const copy = await readFile(`${path}.before-v5.bak`);
   openLibrary(path).close();
-  assert.equal(userVersion(path), 6);
+  assert.equal(userVersion(path), 7);
   assert.deepEqual(recordRows(path, 4), before);
   assert.deepEqual(await copiesOf(path, 5), [`${basename(path)}.before-v5.bak`]);
   assert.deepEqual(await readFile(`${path}.before-v5.bak`), copy);
@@ -475,12 +477,95 @@ test("an unlike version 5 or 6 safety copy is kept and a second one written, als
     await writeFile(path, first);
     sql(path, db => db.exec(change));
     openLibrary(path).close();
-    assert.equal(userVersion(path), 6);
+    assert.equal(userVersion(path), 7);
     assert.deepEqual(await readFile(`${path}.before-v${step}.bak`), first, change);
     const copies = await copiesOf(path, step);
     assert.equal(copies.length, 2, change);
     assert.match(copies.find(name => name !== `${basename(path)}.before-v${step}.bak`), new RegExp(`\\.before-v${step}-[0-9a-f-]{36}\\.bak$`));
   }
+});
+
+const version6Tables = version5Tables;
+/** Every record of a library of version 6 or later, column by column, and the contents of files and covers with them. */
+const allRows = path => tableRows(path, version6Tables);
+const stocktakeTables = path => sql(path, db => db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'stocktake%' ORDER BY name").all().map(row => row.name));
+const stocktakeRows = path => tableRows(path, ["stocktakes", "stocktake_items"]);
+
+/** A library from before stocktaking: a loan, acquisitions data, a cover and shelving details. */
+async function version6Library() {
+  const path = await earlierLibrary(5);
+  openLibrary(path).close();
+  sql(path, db => db.exec(`UPDATE parity_catalog_items SET call_number='Kri Lin', min_age=12, series='Kalle Blomquist', series_volume='3a'; ${dropStocktakes}; PRAGMA user_version=6`));
+  for (const step of [6, 7]) await rm(`${path}.before-v${step}.bak`);
+  return path;
+}
+
+test("a library from before stocktaking upgrades with every record unchanged, behind a safety copy, and holds no stocktake", async () => {
+  const path = await version6Library(), before = allRows(path);
+  assert.deepEqual([before.item_covers.length, before.parity_loans.length, before.acq_files.length], [1, 1, 1]);
+  openLibrary(path).close();
+  assert.equal(userVersion(path), 7);
+  assert.deepEqual(allRows(path), before);
+  assert.deepEqual(stocktakeRows(path), { stocktakes: [], stocktake_items: [] });
+  assert.deepEqual(await copiesOf(path, 7), [`${basename(path)}.before-v7.bak`]);
+  assert.equal(userVersion(`${path}.before-v7.bak`), 6);
+  assert.deepEqual(allRows(`${path}.before-v7.bak`), before);
+  assert.deepEqual(stocktakeTables(`${path}.before-v7.bak`), []);
+});
+
+test("an interrupted or failed stocktaking step leaves version 6, and the retry reuses the safety copy", async () => {
+  const path = await version6Library(), before = allRows(path);
+  assert.throws(() => openLibrary(path, failAt("schema-v7-before-commit")), /Injected/);
+  assert.equal(userVersion(path), 6);
+  assert.deepEqual(allRows(path), before);
+  assert.deepEqual(stocktakeTables(path), []);
+  const copy = await readFile(`${path}.before-v7.bak`);
+  openLibrary(path).close();
+  assert.equal(userVersion(path), 7);
+  assert.deepEqual(allRows(path), before);
+  assert.deepEqual(await copiesOf(path, 7), [`${basename(path)}.before-v7.bak`]);
+  assert.deepEqual(await readFile(`${path}.before-v7.bak`), copy);
+});
+
+test("a format 5 library whose stocktaking step fails stays at version 6 with unchanged records, and a retry completes it", async () => {
+  for (const version of [3, 4, 5]) {
+    const path = await earlierLibrary(version), before = recordRows(path, version);
+    assert.throws(() => openLibrary(path, failAt("schema-v7-before-commit")), /Injected/);
+    assert.equal(userVersion(path), 6, `version ${version}`);
+    assert.deepEqual(recordRows(path, version), before);
+    assert.deepEqual(stocktakeTables(path), []);
+    openLibrary(path).close();
+    assert.equal(userVersion(path), 7);
+    assert.deepEqual(recordRows(path, version), before);
+  }
+});
+
+test("a safety copy that differs from the library, or cannot be read, is kept and a second one written", async () => {
+  for (const kind of ["differing", "partly written"]) {
+    const path = await version6Library();
+    if (kind === "differing") sql(path, db => db.exec(`VACUUM INTO '${path.replaceAll("'", "''")}.before-v7.bak'`));
+    else await writeFile(`${path}.before-v7.bak`, "partly written");
+    sql(path, db => db.exec("UPDATE parity_catalog_items SET series_volume='changed since'"));
+    const first = await readFile(`${path}.before-v7.bak`), before = allRows(path);
+    openLibrary(path).close();
+    assert.equal(userVersion(path), 7, kind);
+    assert.deepEqual(await readFile(`${path}.before-v7.bak`), first, kind);
+    const copies = await copiesOf(path, 7);
+    assert.equal(copies.length, 2, kind);
+    assert.deepEqual(allRows(join(directory, copies.find(name => name !== `${basename(path)}.before-v7.bak`))), before, kind);
+  }
+});
+
+test("a safety copy of the stocktaking step that cannot be written leaves the library unchanged, and the next start completes it", async () => {
+  const path = await version6Library(), before = allRows(path);
+  await symlink(join(directory, "no-such-folder", "copy"), `${path}.before-v7.bak`, "junction");
+  assert.throws(() => openLibrary(path), /unable to open|cannot open/i);
+  assert.equal(userVersion(path), 6);
+  assert.deepEqual(allRows(path), before);
+  await unlink(`${path}.before-v7.bak`);
+  openLibrary(path).close();
+  assert.equal(userVersion(path), 7);
+  assert.deepEqual(allRows(path), before);
 });
 
 test("the age column refuses anything but a whole number from 0 to 99", () => {
@@ -560,7 +645,7 @@ test("backup and restore bring back identical covers, and earlier backups restor
       sql(earlier, db => db.exec(`${drop}; PRAGMA user_version=${version}`));
       backups.restoreFrom(earlier);
       assert.deepEqual(covers(path), version === 5 ? before : [], `version ${version}`);
-      assert.equal(userVersion(path), 6);
+      assert.equal(userVersion(path), 7);
       backups.restoreFrom(backup);
     }
   } finally { close(); }
@@ -571,7 +656,7 @@ test("a damaged or unknown cover backup is refused before anything changes", () 
   try {
     const before = covers(path);
     const damages = {
-      unknown: "PRAGMA user_version=7",
+      unknown: "PRAGMA user_version=8",
       table: "DROP TABLE item_covers",
       column: "ALTER TABLE item_covers ADD COLUMN extra TEXT",
       reference: "PRAGMA foreign_keys=OFF; UPDATE item_covers SET catalog_item_id='missing' WHERE source='dnb'"
@@ -637,7 +722,7 @@ test("a version 6 backup that is damaged, lacks a column or holds shelving detai
     const shelvingValue = (column, value) => `PRAGMA ignore_check_constraints=ON; UPDATE parity_catalog_items SET ${column}=${value}`;
     const copies = async () => (await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-restore-`)).length;
     for (const [name, damage] of Object.entries({
-      unknown: "PRAGMA user_version=7",
+      unknown: "PRAGMA user_version=8",
       column: "ALTER TABLE parity_catalog_items DROP COLUMN series",
       older: "PRAGMA user_version=5",
       "age-fraction": shelvingValue("min_age", "1.5"),

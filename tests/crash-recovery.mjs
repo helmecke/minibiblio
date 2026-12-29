@@ -165,7 +165,7 @@ try {
     const page = await retry.firstWindow();
     await page.getByLabel("Medien suchen").waitFor();
     const upgraded = new DatabaseSync(migrationDbPath, { readOnly: true });
-    assert.equal(upgraded.prepare("PRAGMA user_version").get().user_version, 6);
+    assert.equal(upgraded.prepare("PRAGMA user_version").get().user_version, 7);
     assert.ok(upgraded.prepare("PRAGMA table_info(parity_catalog_items)").all().some(column => column.name === "condition_notes"));
     upgraded.close();
     const afterMigration = snapshot(migrationDbPath).parity_catalog_items.map(({ condition_notes, call_number, min_age, series, series_volume, ...row }) => {
@@ -174,8 +174,47 @@ try {
     });
     assert.deepEqual(afterMigration, beforeMigration.parity_catalog_items, "successful migration retry must preserve exact catalog rows and loan links");
     checkHealthy(migrationDbPath);
-    console.log("Schema retry: v2 → v6 completed; exact old catalog, patron, loan and settings data preserved with valid references.");
+    console.log("Schema retry: v2 → v7 completed; exact old catalog, patron, loan and settings data preserved with valid references.");
   } finally { await retry.close(); }
 } finally {
   if (migrationWorker) await killTree(migrationWorker).catch(() => {});
+}
+
+// The stocktaking step: take the upgraded library back to format 6, then kill Electron before its COMMIT.
+const stocktakeDir = await mkdtemp(join(tmpdir(), "minibiblio-test-"));
+const stocktakeDbPath = databasePath(stocktakeDir);
+const earlier = new DatabaseSync(migrationDbPath);
+earlier.exec(`VACUUM INTO '${stocktakeDbPath.replaceAll("'", "''")}'`);
+earlier.close();
+const downgrade = new DatabaseSync(stocktakeDbPath);
+downgrade.exec("DROP TABLE stocktake_items; DROP TABLE stocktakes; PRAGMA user_version=6");
+downgrade.close();
+const beforeStocktakes = snapshot(stocktakeDbPath);
+let stocktakeWorker;
+try {
+  stocktakeWorker = await launchWorker(stocktakeDir, "schema-v7-before-commit");
+  await waitForFile(join(stocktakeDir, "schema-v7-before-commit.reached"), stocktakeWorker);
+  await killTree(stocktakeWorker);
+  stocktakeWorker = undefined;
+
+  const rolledBack = new DatabaseSync(stocktakeDbPath, { readOnly: true });
+  assert.equal(rolledBack.prepare("PRAGMA user_version").get().user_version, 6);
+  assert.deepEqual(rolledBack.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'stocktake%'").all(), []);
+  rolledBack.close();
+  assert.deepEqual(snapshot(stocktakeDbPath), beforeStocktakes, "killed stocktaking step must preserve the format 6 records");
+  checkHealthy(stocktakeDbPath);
+  assert.deepEqual(snapshot(join(stocktakeDir, "MiniBiblio.sqlite.before-v7.bak")), beforeStocktakes);
+
+  const retry = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: stocktakeDir } });
+  try {
+    await (await retry.firstWindow()).getByLabel("Medien suchen").waitFor();
+    const upgraded = new DatabaseSync(stocktakeDbPath, { readOnly: true });
+    assert.equal(upgraded.prepare("PRAGMA user_version").get().user_version, 7);
+    upgraded.close();
+    assert.deepEqual(snapshot(stocktakeDbPath), beforeStocktakes);
+    checkHealthy(stocktakeDbPath);
+    console.log("Stocktaking step: taskkill before COMMIT left format 6 unchanged; the retry completed v7 with the same records.");
+  } finally { await retry.close(); }
+} finally {
+  if (stocktakeWorker) await killTree(stocktakeWorker).catch(() => {});
 }
