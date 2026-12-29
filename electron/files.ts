@@ -26,7 +26,8 @@ export function writeForOpening(folder: string, name: string, content: Uint8Arra
   catch {
     // Not left half written.
     rmSync(directory, { recursive: true, force: true });
-    throw new LibraryError("ERR_FILE_WRITE");
+    // Staff chose no place to write to, so for them the file could not be opened.
+    throw new LibraryError("ERR_FILE_OPEN");
   }
   return path;
 }

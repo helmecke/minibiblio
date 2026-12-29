@@ -143,16 +143,23 @@ else {
     printing = result;
     return result;
   }
+  /** Nothing is made or written for a window that staff have closed. */
+  function refuseWhenClosed(): void {
+    if (window?.isDestroyed()) throw new LibraryError("ERR_REQUEST");
+  }
   /** Prints in a window of its own that runs no script and has no bridge. */
   async function print(html: string, margins?: Electron.Margins): Promise<Buffer> {
+    refuseWhenClosed();
     printPage = html;
     const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
     try {
       await printer.loadURL("minibiblio://app/summary.html");
-      return await printer.webContents.printToPDF({ pageSize: "A4", preferCSSPageSize: true, ...(margins && { margins }) });
+      const pdf = await printer.webContents.printToPDF({ pageSize: "A4", preferCSSPageSize: true, ...(margins && { margins }) });
+      refuseWhenClosed();
+      return pdf;
     } finally { printPage = undefined; printer.destroy(); }
   }
-  app.on("second-instance", () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
+  app.on("second-instance", () => { if (window && !window.isDestroyed()) { if (window.isMinimized()) window.restore(); window.focus(); } });
   app.whenReady().then(async () => {
     const root = resolve(app.getAppPath(), "dist");
     const fetch = lookupFetch();
@@ -193,6 +200,8 @@ else {
       webPreferences: { preload: join(__dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false }
     });
     window.setMenu(null);
+    // A hidden print window must not keep the application running.
+    window.on("closed", () => app.quit());
     window.webContents.on("before-input-event", (event, input) => {
       const level = zoomLevel(input, window!.webContents.getZoomLevel());
       if (level === undefined) return;
@@ -424,5 +433,6 @@ else {
     app.quit();
   });
   app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", () => { database?.close(); clearFolder(openedFiles()); });
+  // Once: closing the last window and the line above can both ask to quit.
+  app.once("before-quit", () => { database?.close(); clearFolder(openedFiles()); });
 }

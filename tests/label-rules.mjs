@@ -157,6 +157,6 @@ test("the PDF is written as labels.pdf, anew each time, and a failed write leave
   assert.deepEqual([basename(first), basename(second)], ["labels.pdf", "labels.pdf"]);
   assert.notEqual(first, second);
   assert.equal(await readFile(first, "utf8"), "one", "a viewer keeps its file");
-  assert.throws(() => writeForOpening(folder, "labels.pdf", {}, "labels"), { code: "ERR_FILE_WRITE" });
+  assert.throws(() => writeForOpening(folder, "labels.pdf", {}, "labels"), { code: "ERR_FILE_OPEN" }, "staff chose no place, so none can be chosen anew");
   assert.equal((await readdir(folder)).length, 2);
 });

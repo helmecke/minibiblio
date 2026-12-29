@@ -382,6 +382,46 @@ async function selectProbes(selectShown = "Angezeigte auswählen", name = "Auswa
   await button(bar(name), selectShown).click();
 }
 
+/** Closing the window while a PDF is made ends the application, without writing or opening anything. */
+async function closing() {
+  const profile = await mkdtemp(join(tmpdir(), "minibiblio-test-"));
+  const events = join(profile, "events.log"), target = join(profile, "summary.pdf");
+  let ids;
+  for (const job of ["labels", "summary"]) {
+    await launch(profile);
+    ids ??= await add([{ catalog_id: "1/2001", title: "Schluss", call_number: "Sch" }]);
+    // A PDF opened before, whose folder the normal shutdown clears.
+    const folder = dirname(dirname(await make(request(ids, "spine", "4270"))));
+    await writeFile(events, "");
+    await writeFile(target, "old");
+    await app.evaluate(({ app, BrowserWindow, dialog, shell }, { events, target }) => {
+      const log = line => process.getBuiltinModule("node:fs").appendFileSync(events, `${line}\n`);
+      shell.openPath = async () => { log("opened"); return ""; };
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: target });
+      const load = BrowserWindow.prototype.loadURL;
+      BrowserWindow.prototype.loadURL = async function (url) { await load.call(this, url); log("printing"); await new Promise(resolve => setTimeout(resolve, 2000)); };
+      app.on("before-quit", () => log("before-quit"));
+      app.on("will-quit", () => log("will-quit"));
+      // Started once more just as the window has gone.
+      BrowserWindow.getAllWindows()[0].once("closed", () => { try { app.emit("second-instance"); } catch (error) { log(`crash ${error.message}`); } });
+    }, { events, target });
+    await page.evaluate(({ job, labels }) => { void (job === "labels" ? window.library.openLabels(labels) : window.library.acquisitions.exportSummary(2001, "de")).catch(() => {}); }, { job, labels: request(ids, "spine", "4270") });
+    while (!(await readFile(events, "utf8")).includes("printing")) await page.waitForTimeout(50);
+    const ended = app.waitForEvent("close");
+    await app.evaluate(({ BrowserWindow }) => { setTimeout(() => BrowserWindow.getAllWindows().find(window => window.isVisible()).close(), 0); });
+    await ended;
+    app = undefined;
+    assert.deepEqual((await readFile(events, "utf8")).trim().split("\n"), ["printing", "before-quit", "will-quit"], `${job}: nothing opened, one shutdown`);
+    assert.equal(await readFile(target, "utf8"), "old", `${job}: the old file is whole`);
+    assert.deepEqual(await readdir(folder), [], `${job}: no PDF is written`);
+  }
+  // The library closed properly and opens again.
+  await launch(profile);
+  assert.equal(await page.evaluate(async () => (await window.library.listBooks()).some(book => book.title === "Schluss")), true);
+  await app.close();
+  app = undefined;
+}
+
 /** Both languages and themes, at the window sizes staff use: nothing covered, clipped or out of reach of the pointer. */
 async function layout() {
   const words = {
@@ -518,9 +558,14 @@ async function screens() {
   await sheetSelect().selectOption("4272");
   await startField().fill("5");
   await outlinesBox().check();
-  await stubOpener("no viewer");
+  // A slow viewer that fails: the dialog stays while busy, and the focus comes back to the button.
+  await app.evaluate(({ shell }) => { shell.openPath = () => new Promise(resolve => setTimeout(resolve, 1000, "no viewer")); });
   await confirm().click();
+  await dialog().locator("button.primary:disabled").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await dialog().count(), 1, "stays while the PDF is made");
   await dialog().getByRole("alert").getByText("Das PDF konnte nicht geöffnet werden.").waitFor();
+  assert.equal(await confirm().evaluate(el => el === document.activeElement), true, "the focus is back on the button");
   assert.deepEqual(await settings(), ["barcode", "4272", "5", true]);
   assert.equal(await confirm().isEnabled(), true);
   await stubOpener("");
@@ -664,6 +709,7 @@ try {
   await app.close();
   app = undefined;
   await screens();
+  await closing();
   console.log(`screenshots: ${screenshots}\nlabels-ui passed`);
 } finally {
   await app?.close();

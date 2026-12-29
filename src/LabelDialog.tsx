@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { Dialog } from "@base-ui/react/dialog";
 import { Tag, X } from "lucide-react";
 import type { Book, DesktopLibraryApi } from "./api";
@@ -26,6 +27,7 @@ export default function LabelDialog({ api, books, language, container, finalFocu
   const [error, setError] = useState<MessageKey | null>(null);
   const [busy, setBusy] = useState(false);
   const first = useRef<HTMLSelectElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
   const sheet = sheetById(chosenSheets[kind])!;
   const start = /^\d+$/.test(entered) ? Number(entered) : NaN;
   const valid = isStart(sheet, start);
@@ -43,8 +45,9 @@ export default function LabelDialog({ api, books, language, container, finalFocu
     } catch (e) {
       // For every failure to make or open the file: there is no copy that staff could save instead.
       const key = errorMessage(e, "labelsFailed");
-      setError(key === "errorNotFound" || key === "errorRetired" ? key : "labelsFailed");
-      setBusy(false);
+      flushSync(() => { setError(key === "errorNotFound" || key === "errorRetired" ? key : "labelsFailed"); setBusy(false); });
+      // Disabling the button while busy dropped the focus.
+      confirmButton.current?.focus();
     }
   }
   return <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}>
@@ -75,7 +78,7 @@ export default function LabelDialog({ api, books, language, container, finalFocu
               </div>;
             })}
             {error && <p role="alert">{t(error)}</p>}
-            <div className="dialog-actions"><button type="button" className="secondary" disabled={busy} onClick={onClose}>{t("cancel")}</button><button className="primary" disabled={busy || !valid || !labels.length}>{t("labelOpen")}</button></div>
+            <div className="dialog-actions"><button type="button" className="secondary" disabled={busy} onClick={onClose}>{t("cancel")}</button><button ref={confirmButton} className="primary" disabled={busy || !valid || !labels.length}>{t("labelOpen")}</button></div>
           </form>
         </Dialog.Popup>
       </Dialog.Viewport>
