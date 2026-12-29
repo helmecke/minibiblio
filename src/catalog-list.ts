@@ -8,7 +8,7 @@ export type ListFilters = { category: string; location: string; type: "" | Catal
 export const noFilters: ListFilters = { category: "", location: "", type: "", language: "", age: "" };
 
 /** Spelling differences a filter overlooks. */
-const folded = (value = "") => value.trim().toLocaleLowerCase("de");
+export const folded = (value = "") => value.trim().toLocaleLowerCase("de");
 
 /**
  * The media that pass the filters, and apart from them those that pass every filter but the age and have no
@@ -26,7 +26,7 @@ export function filterMedia(books: Book[], filters: ListFilters): { matching: Bo
 }
 
 /** The values a filter offers: each once without regard to case, and the chosen one even if no medium has it any more. */
-export function filterValues(books: Book[], key: "category" | "location" | "language", chosen: string): string[] {
+export function filterValues(books: Partial<Pick<Book, "category" | "location" | "language">>[], key: "category" | "location" | "language", chosen: string): string[] {
   const values = new Map<string, string>();
   // The chosen spelling comes first, so that it stays the one offered.
   for (const value of [chosen, ...books.map(book => book[key] ?? "")]) {
@@ -40,7 +40,7 @@ export type SortKey = (typeof sortKeys)[number];
 
 const text = new Intl.Collator("de", { numeric: true, sensitivity: "base" });
 /** Missing values come last. */
-const order = (a = "", b = "", compare: (a: string, b: string) => number = text.compare): number => !a || !b ? Number(!a) - Number(!b) : compare(a, b);
+export const order = (a = "", b = "", compare: (a: string, b: string) => number = text.compare): number => !a || !b ? Number(!a) - Number(!b) : compare(a, b);
 /** Records hold "First Last", so the last word leads; a name with a comma is written surname first already. */
 function surname({ author }: Book): string {
   if (author.includes(",")) return author.trim();

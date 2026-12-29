@@ -19,6 +19,7 @@ import { zoomLevel } from "./zoom";
 import { editFields, type EditChanges, type EditItem } from "../src/edit-several";
 import { isLoanDays, LibraryError, localDate, MAX_COVER_BYTES, MAX_CSV_BYTES } from "../src/domain";
 import { normalizeIsbn, toIsbn13 } from "../src/isbn-lookup";
+import type { Scope } from "../src/stocktake";
 import type { CatalogInput, ErrorCode, Patron, Settings, ReportRequest } from "../src/domain";
 import { MAX_COPIES, MAX_FILE_BYTES, type DonationChange, type DonationInput, type InvoiceInput, type MoneyInput, type RetireInput } from "../src/acquisitions";
 
@@ -226,7 +227,7 @@ else {
       if (typeof isbn !== "string" || isbn.length > 100) throw new LibraryError("ERR_INPUT");
       return lookup.find(isbn);
     });
-    const library = database.library, backups = database.backups, acquisitions = database.acquisitions;
+    const library = database.library, backups = database.backups, acquisitions = database.acquisitions, stocktakes = database.stocktakes;
     register("library:listBooks", 0, () => library.listBooks());
     register("library:listPatrons", 0, () => library.listBorrowers());
     register("library:checkout", 3, (bookId, patronId, options) => {
@@ -378,6 +379,23 @@ else {
       if (result.canceled || !result.filePath) return false;
       backups.writeOutside(result.filePath, await printPdf(html)); return true;
     });
+    register("stocktake:overview", 0, () => stocktakes.overview());
+    register("stocktake:start", 1, scope => {
+      object(scope, ["kind", "value"]); stringFields(scope, ["kind", "value"]);
+      return stocktakes.start(scope as unknown as Scope);
+    });
+    // An entry reaches the rules as typed: a number can begin with a space.
+    register("stocktake:scan", 2, (runId, entry) => { id(runId); stringFields({ entry }, ["entry"]); return stocktakes.scan(runId, entry as string); });
+    register("stocktake:missing", 1, value => { id(value); return stocktakes.missing(value); });
+    register("stocktake:remove", 2, (runId, entry) => { id(runId); stringFields({ entry }, ["entry"]); return stocktakes.remove(runId, entry as string); });
+    register("stocktake:finish", 2, (runId, itemIds) => {
+      id(runId);
+      // Without the cap of `list`: only retiring is limited, and only copies not yet seen are accepted.
+      if (!Array.isArray(itemIds)) throw new LibraryError("ERR_INPUT");
+      for (const itemId of itemIds) id(itemId);
+      return stocktakes.finish(runId, itemIds as string[]);
+    });
+    register("stocktake:cancel", 1, runId => { id(runId); return stocktakes.cancel(runId); });
     register("labels:open", 1, async value => {
       object(value, ["itemIds", "kind", "sheet", "start", "outlines"]);
       const { itemIds, kind, start, outlines } = value;

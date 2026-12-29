@@ -17,10 +17,10 @@ function atomic(db: DatabaseSync, work: () => void): void {
   catch (error) { db.exec("ROLLBACK"); throw error; }
 }
 
-/** Brings the library at `path` to schema version 6, keeping a safety copy of every earlier state. */
+/** Brings the library at `path` to schema version 7, keeping a safety copy of every earlier state. */
 export function migrate(db: DatabaseSync, path: string, existing: boolean, { testCheckpoint, seedFixtures }: Options): void {
   const version = userVersion(db);
-  if (version > 6) throw new Error("The database was created by a newer version.");
+  if (version > 7) throw new Error("The database was created by a newer version.");
   if (version < 1) {
     if (existing) snapshot(db, `${path}.before-v1.bak`);
     atomic(db, () => { createV1(db, seedFixtures); db.exec("PRAGMA user_version=1"); });
@@ -65,6 +65,39 @@ export function migrate(db: DatabaseSync, path: string, existing: boolean, { tes
       db.exec("PRAGMA user_version=6");
     });
   }
+  if (version < 7) {
+    // Version 6 added only columns, so its tables are those of version 5.
+    ensureSafetyCopy(db, `${path}.before-v7`, 6, version5Tables);
+    atomic(db, () => {
+      createStocktakes(db);
+      testCheckpoint?.("schema-v7-before-commit");
+      db.exec("PRAGMA user_version=7");
+    });
+  }
+}
+
+/**
+ * Version 7 only adds tables. The index allows one running stocktake; `result` and `missing` are what a finished one
+ * keeps, as JSON: its counts and, last and apart so that they are read only when asked for, its missing copies.
+ * `stocktake_entries` holds the entries of a running one that found no copy, and refers to none.
+ */
+function createStocktakes(db: DatabaseSync): void {
+  db.exec(`CREATE TABLE stocktakes (
+    id TEXT PRIMARY KEY NOT NULL, started_at TEXT NOT NULL, finished_at TEXT,
+    scope_kind TEXT NOT NULL CHECK (scope_kind IN ('all', 'location', 'category')), scope_value TEXT NOT NULL,
+    result TEXT, missing TEXT, CHECK ((finished_at IS NULL) = (result IS NULL) AND (finished_at IS NULL) = (missing IS NULL))
+  );
+  CREATE UNIQUE INDEX stocktakes_one_running ON stocktakes((finished_at IS NULL)) WHERE finished_at IS NULL;
+  CREATE TABLE stocktake_entries (
+    stocktake_id TEXT NOT NULL REFERENCES stocktakes(id), entry TEXT NOT NULL, entered_at TEXT NOT NULL,
+    PRIMARY KEY (stocktake_id, entry)
+  );
+  CREATE TABLE stocktake_items (
+    stocktake_id TEXT NOT NULL REFERENCES stocktakes(id), catalog_item_id TEXT NOT NULL REFERENCES parity_catalog_items(id),
+    expected INTEGER NOT NULL CHECK (expected IN (0, 1)), seen_at TEXT,
+    PRIMARY KEY (stocktake_id, catalog_item_id)
+  );
+  CREATE INDEX stocktake_items_copy ON stocktake_items(catalog_item_id);`);
 }
 
 /** Version 6 only adds optional columns. The type check also guards rows written without validation, as by a restore. */

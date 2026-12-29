@@ -16,11 +16,11 @@ try {
   await page.locator("tbody tr").first().waitFor();
   for (const { language, labels, group, search, available, placeholder } of [
     {
-      language: "de", labels: ["Katalog", "Ausleihe", "Personen", "Erwerbung", "Berichte", "CSV-Dateien", "Einstellungen", "Migration"],
+      language: "de", labels: ["Katalog", "Ausleihe", "Personen", "Erwerbung", "Berichte", "Inventur", "CSV-Dateien", "Einstellungen", "Migration"],
       group: "Medienansicht", search: "Medien suchen", available: "Nur verfügbare Medien", placeholder: "Titel, Autor, Inventarnr., ISBN, Person"
     },
     {
-      language: "en", labels: ["Catalog", "Loans", "Patrons", "Acquisitions", "Reports", "CSV files", "Settings", "Migration"],
+      language: "en", labels: ["Catalog", "Loans", "Patrons", "Acquisitions", "Reports", "Stocktake", "CSV files", "Settings", "Migration"],
       group: "Media view", search: "Search items", available: "Only available media", placeholder: "Title, author, inventory no., ISBN, borrower"
     }
   ]) {
@@ -43,10 +43,12 @@ try {
   await page.getByRole("button", { name: "Deutsch", exact: true }).click();
   await page.locator(".sidebar nav").getByRole("button", { name: "Personen" }).click();
   await page.getByText("Personenverwaltung ist nur im Desktop verfügbar.").waitFor();
-  for (const label of ["Erwerbung", "Berichte", "CSV-Dateien", "Einstellungen", "Migration"]) {
+  for (const label of ["Erwerbung", "Berichte", "Inventur", "CSV-Dateien", "Einstellungen", "Migration"]) {
     await page.locator(".sidebar nav").getByRole("button", { name: label, exact: true }).click();
     await page.getByText(/nur im Desktop verfügbar/).waitFor();
     assert.equal(await page.getByRole("button", { name: "Katalog exportieren" }).count(), 0);
+    // Stocktaking needs the desktop application, as the other tools say.
+    assert.equal(await page.getByRole("button", { name: "Inventur starten" }).count(), 0);
   }
   await page.locator(".sidebar nav").getByRole("button", { name: "Katalog" }).click();
   assert.equal(await page.getByRole("button", { name: "Hinzufügen", exact: true }).count(), 0);

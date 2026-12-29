@@ -277,6 +277,59 @@ try {
     }
   }
 
+  // Stocktaking: every view, at the usual window and at narrow ones.
+  const numbers = await page.evaluate(async () => Object.fromEntries((await window.library.parity.listCatalog()).map(entry => [entry.title, entry.catalog_id])));
+  const question = () => page.getByRole("dialog");
+  for (theme of ["light", "dark"]) {
+    if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+    for (const [language, words, other] of [
+      ["de", { nav: "Inventur", start: "Inventur starten", notSeen: "Noch nicht gesehen", onLoan: "Ausgeliehen", scan: "Erfassen", finish: "Abschließen", all: "Alle auswählen", finishNow: "Inventur abschließen", view: /ansehen$/, back: "Zurück" }, "English"],
+      ["en", { nav: "Stocktake", start: "Start stocktake", notSeen: "Not yet seen", onLoan: "On loan", scan: "Scan", finish: "Finish", all: "Select all", finishNow: "Finish stocktake", view: /^View/, back: "Back" }, "Deutsch"]
+    ]) {
+      for (const width of [1366, 1050, 900, 701]) {
+        await page.setViewportSize({ width, height: 688 });
+        const suffix = `${language}-${width}`;
+        await nav(words.nav);
+        await button(words.start);
+        await page.locator(".scan-form input").waitFor();
+        for (const entry of [numbers["Wildes Grün"], numbers["Wildes Grün"], "99/99", numbers["Fiktion Wälder"]]) {
+          await page.keyboard.type(entry);
+          await page.keyboard.press("Enter");
+        }
+        // A copy on loan last, so that the large outcome shows a warning.
+        await page.keyboard.type(await page.evaluate(async () => (await window.library.stocktake.overview()).running.onLoan[0].number));
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => document.querySelectorAll(".earlier-outcomes li").length === 4);
+        await pages(`36-stocktake-scan-${suffix}`);
+        const tab = name => page.locator(".parity-tabs").getByRole("button", { name, exact: true });
+        for (const [key, name] of [["not-seen", words.notSeen], ["on-loan", words.onLoan]]) {
+          await tab(name).click();
+          await page.locator('.parity-tabs button[aria-pressed="true"]').getByText(name, { exact: true }).waitFor();
+          await pages(`37-stocktake-${key}-${suffix}`);
+        }
+        await button(words.finish);
+        await button(words.all);
+        await pages(`38-stocktake-finishing-${suffix}`);
+        // Back, and finish with nothing chosen, so that the library stays as it is.
+        await button(words.back);
+        await button(words.finish);
+        await button(words.finishNow);
+        await question().waitFor();
+        await pages(`38-stocktake-question-${suffix}`);
+        await question().locator("button.secondary").click();
+        await page.getByRole("button", { name: words.start, exact: true }).waitFor();
+        await pages(`39-stocktake-start-${suffix}`);
+        await page.getByRole("button", { name: words.view }).first().click();
+        await page.locator(".totals").waitFor();
+        await page.getByText(/^(Wird geladen|Loading)…$/).waitFor({ state: "detached" });
+        await pages(`40-stocktake-result-${suffix}`);
+        await button(words.back);
+      }
+      await page.setViewportSize({ width: 1366, height: 688 });
+      await button(other);
+    }
+  }
+
   // Last, because of the clock: four years ahead, so that today's media count as not borrowed for three.
   const later = new Date();
   later.setFullYear(later.getFullYear() + 4);

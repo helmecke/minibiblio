@@ -47,6 +47,15 @@ const api: DesktopLibraryApi = {
     saveMoney: entry => ipcRenderer.invoke("acquisitions:saveMoney", entry),
     deleteMoney: id => ipcRenderer.invoke("acquisitions:deleteMoney", id)
   },
+  stocktake: {
+    overview: () => ipcRenderer.invoke("stocktake:overview"),
+    start: scope => ipcRenderer.invoke("stocktake:start", scope),
+    scan: (runId, entry) => ipcRenderer.invoke("stocktake:scan", runId, entry),
+    missing: id => ipcRenderer.invoke("stocktake:missing", id),
+    remove: (runId, entry) => ipcRenderer.invoke("stocktake:remove", runId, entry),
+    finish: (runId, itemIds) => ipcRenderer.invoke("stocktake:finish", runId, itemIds),
+    cancel: runId => ipcRenderer.invoke("stocktake:cancel", runId)
+  },
   lookup: {
     find: isbn => ipcRenderer.invoke("lookup:find", isbn)
   },
