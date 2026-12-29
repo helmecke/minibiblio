@@ -105,7 +105,7 @@ jobs:
       - name: Run headless checks
         run: npm test
       - name: Build the unsigned installer
-        run: npm run package:win -- --publish never
+        run: npm run package:win:unsigned -- --publish never
       - name: Check installer safety configuration (static)
         run: npm run test:installer-safety
       - name: Name the download and record its hash
