@@ -332,13 +332,20 @@ the stocktake screen is left, even after later entries succeed.
 no box anywhere in the window, so that no scanned code can, not even with a Tab
 in it. To operate a control by keyboard, reach it with Tab and press
 **Alt+Enter**. The screen says so. A sorting list is changed with the arrow keys
-as usual. The one exception is the button that declines a question: Enter
-presses it too.
+as usual. The one exception is the button that declines one of the stocktake's
+own two questions, cancelling and finishing: plain Enter presses it too. It does
+not on the "discard input?" question that Ctrl+F asks while copies are ticked in
+"Finish": there Escape keeps the input, and Alt+Enter presses the focused button.
 
 **Questions.** Cancelling and finishing ask first, in buttons that name the step.
 The declining button has the focus; Enter and Escape decline, and Space does
 nothing, as a code can contain one. A scanner cannot confirm: click the other
 button, or Tab to it and press Alt+Enter.
+
+**With a phone or scanner**, as a precaution, keep the computer awake with its
+display on and MiniBiblio in front while you scan, and try one scan first. In a
+test, Chromium once treated the window as hidden, and key presses then did not
+arrive.
 
 **The scanner must send Enter** after each code; set it in the companion program
 or the scanner (see [Scanning a barcode label](#scanning-a-barcode-label), also

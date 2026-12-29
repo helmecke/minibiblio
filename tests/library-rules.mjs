@@ -656,7 +656,8 @@ test("a backup with a damaged stocktake is refused before anything changes", () 
       set("stocktakes", "started_at", "soon"),
       done("scope_value", Buffer.from("x")), done("scope_kind", "shelf"),
       set("stocktake_items", "seen_at", 7), set("stocktake_items", "seen_at", "later"), set("stocktake_items", "seen_at", Buffer.from("x")), set("stocktake_items", "expected", "yes"),
-      set("stocktake_entries", "entered_at", "later"), set("stocktake_entries", "entered_at", 7), set("stocktake_entries", "entry", Buffer.from("x"))
+      set("stocktake_entries", "entered_at", "later"), set("stocktake_entries", "entered_at", 7), set("stocktake_entries", "entry", Buffer.from("x")),
+      db => { db.exec("DROP INDEX stocktakes_one_running"); db.prepare("INSERT INTO stocktakes VALUES ('second', '2025-06-03T09:00:00.000Z', NULL, 'all', '', NULL, NULL)").run(); }
     ];
     const current = () => [catalogRows(path), stocktakeRows(path)];
     const before = current(), files = () => readdirSync(directory).filter(name => name.startsWith(`${basename(path)}.before-restore-`)).length, copies = files();

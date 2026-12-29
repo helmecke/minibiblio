@@ -119,7 +119,10 @@ function Running({ run, status, language, onScan, onRemove, onRefresh, onCancel,
   /** Where the focus goes when a question closes: back to the scan field, or to the button that asked. */
   const asker = useRef<HTMLElement | null>(null);
   function ask(next: Question) {
-    asker.current = document.querySelector<HTMLInputElement>(".scan-form input") ?? document.activeElement as HTMLElement | null;
+    const field = document.querySelector<HTMLInputElement>(".scan-form input");
+    // A code the question cuts off must not stay, or the next one joins it and may name another copy.
+    if (field) field.value = "";
+    asker.current = field ?? document.activeElement as HTMLElement | null;
     setQuestion(next);
   }
   const finishButton = useRef<HTMLButtonElement>(null);

@@ -41,6 +41,8 @@
 - [x] 6.4 Read a finished stocktake's missing copies only when it is opened; verify in `tests/stocktake-rules.mjs` and measure with 30 finished stocktakes in `tests/stocktake-speed.mjs`
 - [x] 6.5 Clear the message of a failed entry with the next success and keep the entry listed; verify in `tests/stocktake-ui.mjs`
 
+- [x] 6.6 Clear the scan field when a question opens, refuse a backup with two running stocktakes, check that a held Alt+Enter acts once, and complete the keyboard and phone notes in `DESKTOP.md`; verify in `tests/stocktake-ui.mjs` and `tests/library-rules.mjs`
+
 ## Workflow follow-up
 
 - Archive the change on its branch with the canonical specs synced, after review.

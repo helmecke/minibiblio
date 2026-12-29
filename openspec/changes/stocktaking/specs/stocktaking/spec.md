@@ -256,6 +256,11 @@ No typed or scanned input SHALL confirm the finishing question or be recorded in
 - **WHEN** a scanner types codes with spaces, Tab, Enter or line feed
 - **THEN** nothing is confirmed, no copy changes and no part of a code is recorded
 
+#### Scenario: A question cuts a code off
+- **GIVEN** part of a code typed into the field
+- **WHEN** a question opens, is declined and another code is scanned
+- **THEN** only the other code is entered
+
 ### Requirement: Finished stocktakes keep their result
 The application SHALL list finished stocktakes with start and end date, scope, and the numbers expected, seen, on loan, missing and marked as lost, where marked as lost counts only the copies changed by finishing, and SHALL keep for each the missing copies as they were at the end. The result SHALL NOT change when copies change later, and SHALL NOT contain borrowers.
 

@@ -43,7 +43,10 @@ function validMissing(value: unknown): boolean {
  */
 export function damagedStocktakes(db: DatabaseSync): boolean {
   const all = (table: string) => db.prepare(`SELECT * FROM ${table}`).iterate() as Iterable<Record<string, unknown>>;
+  let running = 0;
   for (const run of all("stocktakes")) {
+    // Restoring would fail on the index that allows one.
+    if (run.finished_at === null && ++running > 1) return true;
     if (!texts(run, ["id", "scope_value"]) || !(scopeKinds as readonly unknown[]).includes(run.scope_kind) || !moment(run.started_at)) return true;
     if (run.finished_at === null ? run.result !== null || run.missing !== null : !moment(run.finished_at) || !validResult(run.result) || !validMissing(run.missing)) return true;
   }

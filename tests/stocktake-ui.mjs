@@ -279,6 +279,12 @@ async function focusKept() {
   await button("Inventur abbrechen").click();
   await answer(false);
   await page.waitForFunction(() => document.activeElement?.closest(".scan-form"));
+  // A code cut off by a question leaves nothing behind for the next one to join.
+  await page.keyboard.type("9/");
+  await button("Inventur abbrechen").click();
+  assert.equal(await field().inputValue(), "", "cleared when the question opens");
+  await answer(false);
+  await page.waitForFunction(() => document.activeElement?.closest(".scan-form"));
 
   // By keyboard the focus can be on a button; what is typed then goes to the field, not to the button.
   await button("Inventur abbrechen").focus();
@@ -438,8 +444,12 @@ async function scannedNeverActs() {
   await page.keyboard.press("Alt+Enter");
   await ui().getByRole("heading", { name: "Inventur abschließen" }).waitFor();
   const ticked = () => ui().getByRole("checkbox", { checked: true }).count();
+  // Held, it acts once: the three repeats would untick the box again.
   await box("Eins").focus();
-  await page.keyboard.press("Alt+Enter");
+  await page.keyboard.down("Alt");
+  for (let repeat = 0; repeat < 4; repeat++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.keyboard.up("Alt");
   assert.equal(await ticked(), 1);
   for (const [label, control] of [["checkbox", box("Zwei")], ["ticked checkbox", box("Eins")], ["select all", button("Alle auswählen")], ["back", button("Zurück")], ["finish", button("Inventur abschließen")], ["sidebar", sidebar().getByRole("button", { name: "Berichte", exact: true })]]) {
     await inert(control, `finishing: ${label}`, async () => [await ticked(), await ui().locator("#stocktake-finish").count()]);
