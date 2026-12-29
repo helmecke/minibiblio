@@ -2,7 +2,7 @@
 
 ## 1. Version-independent checks
 
-- [ ] 1.1 Replace the `0.4.0` assertion in `build/installer-static.mjs` with an `x.y.z` check; verify `npm run test:installer-safety` passes before and after `npm version patch --no-git-tag-version` (then restore the version)
+- [x] 1.1 Replace the `0.4.0` assertion in `build/installer-static.mjs` with an `x.y.z` check; verify `npm run test:installer-safety` passes before and after `npm version patch --no-git-tag-version` (then restore the version)
 
 ## 2. Release workflow
 
