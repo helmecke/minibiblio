@@ -71,7 +71,7 @@ The running stocktake SHALL offer one field, focused when the stocktake opens, t
 - **THEN** no confirmation is asked and nothing changes
 
 ### Requirement: An entry finds the copy by its inventory number
-An entry SHALL find the copy whose stored inventory number equals it exactly, otherwise the one copy whose number matches it after trimming and ignoring case. If several match only that way, the application SHALL name them all, choose none and record nothing.
+An entry SHALL find the copy whose stored inventory number equals it exactly, otherwise the one copy whose number matches it after trimming and ignoring case. If several match only that way, the application SHALL name them all, choose none and record no copy.
 
 #### Scenario: Different letter case
 - **GIVEN** a copy whose number contains letters and no other copy matches it ignoring case and spaces
@@ -86,7 +86,7 @@ An entry SHALL find the copy whose stored inventory number equals it exactly, ot
 #### Scenario: Several copies match
 - **GIVEN** copies numbered "Ab1" and "aB1"
 - **WHEN** a staff member enters "ab1"
-- **THEN** both are named as matching and nothing is recorded
+- **THEN** both are named as matching, no copy is recorded and the entry is kept in the warnings
 
 #### Scenario: Scan a printed label
 - **GIVEN** copies numbered " A1", with a leading space, and "A1"
@@ -95,7 +95,7 @@ An entry SHALL find the copy whose stored inventory number equals it exactly, ot
 
 #### Scenario: Unknown number
 - **WHEN** a staff member enters a number that no copy has
-- **THEN** it is reported as unknown together with the number, and nothing is recorded
+- **THEN** it is reported as unknown together with the number, no copy is recorded and the entry is kept in the warnings
 
 ### Requirement: Each entry has a clear outcome
 For a found copy the application SHALL at once show its title, inventory number and one outcome in text and colour, the first that applies of: retired; marked as lost; on loan according to the records; not part of this stocktake; already seen; seen. It SHALL record the copy as found on the shelf. Recording SHALL NOT change the copy, a loan or a retirement.
@@ -135,6 +135,44 @@ The running stocktake SHALL list each entered copy that is now retired, marked a
 - **WHEN** a staff member makes it available in its edit form
 - **THEN** it stays listed, only as not part of this stocktake
 
+### Requirement: Entries that found no copy stay until dealt with
+The running stocktake SHALL keep each unknown or ambiguous entry, once per text and exactly as typed, and list it in the warnings until the stocktake ends, staff remove it, or an entry records the copy it now means. It SHALL derive what the entry means from the current records and SHALL NOT count a copy as seen without an entry that records it. An entry longer than 200 characters SHALL be kept shortened and marked, not refused.
+
+#### Scenario: Kept beyond the last entries
+- **GIVEN** an unknown number entered
+- **WHEN** 20 further numbers are entered and the application is closed and reopened
+- **THEN** the number is still listed as unknown
+
+#### Scenario: Same entry twice
+- **WHEN** the same unknown number is entered twice
+- **THEN** it is listed once
+
+#### Scenario: Catalogued meanwhile
+- **GIVEN** a kept unknown number
+- **WHEN** a copy gets that number
+- **THEN** the entry names that copy and asks to scan it again, and the copy is not counted as seen
+- **AND** entering the number then records the copy and removes the entry
+
+#### Scenario: Several copies now
+- **GIVEN** a kept unknown number
+- **WHEN** two copies get numbers that match it only ignoring case
+- **THEN** the entry names both
+
+#### Scenario: Very long entry
+- **WHEN** an entry of several thousand characters is made
+- **THEN** it is listed shortened and marked as such
+
+### Requirement: Staff remove a kept entry
+Each kept entry SHALL have a button, named after the entry, that removes it without confirmation, reachable by keyboard and not pressed by a scanned code. After removing, the focus SHALL be in the scan field.
+
+#### Scenario: Remove
+- **WHEN** a staff member removes a kept entry by keyboard
+- **THEN** it is no longer listed, no copy changes and the scan field has the focus
+
+#### Scenario: Scan while a remove button has the focus
+- **WHEN** a scanner types a code, also one beginning with a space, followed by Enter
+- **THEN** the code is entered and no entry is removed
+
 ### Requirement: Lending and returning count as seen
 An expected copy SHALL count as seen if it was entered, or lent or returned after the stocktake started. An expected copy on loan that does not count as seen SHALL be listed as on loan, neither seen nor missing. All other expected copies SHALL be listed as not yet seen. An extension SHALL NOT count.
 
@@ -170,7 +208,7 @@ The running stocktake SHALL show how many of the expected copies are seen, on lo
 - **THEN** copies are ordered by location and within it by call number, those without a value last
 
 ### Requirement: Finishing marks nothing without confirmation
-To finish, staff SHALL see the counts and the not-yet-seen copies, none selected, and be able to select those not already lost to mark as lost. The confirmation SHALL name how many will be marked. Only these SHALL be marked, all or none. Copies on loan SHALL NOT be offered, and no copy SHALL be retired.
+To finish, staff SHALL see the counts and the not-yet-seen copies, none selected, and be able to select those not already lost to mark as lost. The confirmation SHALL name how many will be marked. Only these SHALL be marked, all or none. The view SHALL say how many kept entries are still open and SHALL NOT block finishing for them. Copies on loan SHALL NOT be offered, and no copy SHALL be retired.
 
 #### Scenario: Finish and mark
 - **GIVEN** three copies not yet seen
@@ -180,6 +218,11 @@ To finish, staff SHALL see the counts and the not-yet-seen copies, none selected
 #### Scenario: Finish without marking
 - **WHEN** a staff member finishes with nothing selected and confirms
 - **THEN** no copy changes
+
+#### Scenario: Finish with open entries
+- **GIVEN** two kept entries
+- **WHEN** a staff member finishes
+- **THEN** the view says that two entries are open, finishing works, and the finished stocktake does not keep them
 
 #### Scenario: Decline the confirmation
 - **WHEN** a staff member declines the confirmation
@@ -204,11 +247,11 @@ The application SHALL list finished stocktakes with start and end date, scope, a
 - **THEN** its counts and missing list are as they were at the end
 
 ### Requirement: Actions apply to the stocktake shown
-An entry, finishing and cancelling SHALL apply only to the stocktake they were made in, and SHALL be refused without any change if that one is no longer running.
+An entry, removing a kept entry, finishing and cancelling SHALL apply only to the stocktake they were made in, and SHALL be refused without any change if that one is no longer running.
 
 #### Scenario: The stocktake was replaced
 - **GIVEN** a screen showing a stocktake that has since ended and been followed by another
-- **WHEN** an entry, finish or cancel is sent for the earlier one
+- **WHEN** an entry, removal, finish or cancel is sent for the earlier one
 - **THEN** it is refused and the running stocktake is unchanged
 
 ### Requirement: A running stocktake can be cancelled

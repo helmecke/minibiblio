@@ -27,6 +27,12 @@
 - [x] 4.2 Measure with 5,000 expected copies; verify that a scan shows its outcome within 200 ms and each view opens within 1 s, and record the figures in `DESKTOP.md`
 - [x] 4.3 Run `npm run build`, `npm test`, `npm run test:browser` and all affected interface tests; verify that they pass
 
+## 5. Entries that found no copy
+
+- [ ] 5.1 Keep unknown and ambiguous entries in the library (part of the format 7 step), in backups, gone with cancel, finish and legacy import, with `remove` in the rules; verify in `tests/stocktake-rules.mjs`, `tests/library-rules.mjs` and `node tests/crash-recovery.mjs`
+- [ ] 5.2 List them in the warnings with a remove button and name their number in the finishing view; verify in `tests/stocktake-ui.mjs` what each means, restart, removal by keyboard, focus, that no scanned code removes one, and scans within 200 ms with several hundred of them in `tests/stocktake-speed.mjs`
+- [ ] 5.3 Keep status and other translated words unbroken at 701 pixels in both languages; verify in `tests/stocktake-ui.mjs`, and describe the behaviour in `DESKTOP.md`
+
 ## Workflow follow-up
 
 - Archive the change on its branch with the canonical specs synced, after review.

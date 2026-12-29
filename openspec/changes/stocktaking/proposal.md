@@ -9,6 +9,7 @@ A small library cannot check whether the copies in its records are still on the 
 - A new "Stocktake" entry in the Management group of the sidebar. The stocktake needs the desktop application; in browser mode the entry says so, like the other tools.
 - Staff start a stocktake for the whole collection, one location or one category. One runs at a time; it survives closing the application and is part of backups.
 - Staff enter inventory numbers one after another, by keyboard or with a scanner that types like one, and see at once what each means: seen, already seen, unknown, matching several copies, not part of this stocktake, marked lost, retired, or on loan according to the records. Warnings are informational: staff correct loans and status in the existing screens.
+- Unknown numbers and numbers matching several copies stay in the warnings until the stocktake ends; staff can remove an entry they have dealt with.
 - A copy lent or returned since the start counts as seen. Copies on loan are listed separately.
 - Progress, and a list of the copies not yet seen, sortable by location and call number, to check at the shelves.
 - On finishing, staff can mark chosen missing copies as lost. Nothing is marked without confirmation. Retiring stays a separate action.

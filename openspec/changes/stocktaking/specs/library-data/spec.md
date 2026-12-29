@@ -53,10 +53,10 @@ The desktop application SHALL upgrade an existing library to support acquisition
 ## ADDED Requirements
 
 ### Requirement: Stocktakes belong to the library
-Backup and restore SHALL include the running and the finished stocktakes. Restoring a backup from before stocktaking, and a legacy import, SHALL leave none, and legacy import SHALL say so beforehand.
+Backup and restore SHALL include the running and the finished stocktakes, with the kept entries of the running one. Restoring a backup from before stocktaking, and a legacy import, SHALL leave none, and legacy import SHALL say so beforehand.
 
 #### Scenario: Back up and restore
-- **GIVEN** a library with a finished and a running stocktake
+- **GIVEN** a library with a finished and a running stocktake with a kept entry
 - **WHEN** a backup is made, the stocktake is continued and the backup is restored
 - **THEN** both stocktakes are as they were at backup time
 
