@@ -433,6 +433,6 @@ else {
     app.quit();
   });
   app.on("window-all-closed", () => app.quit());
-  // Once: closing the last window and the line above can both ask to quit.
-  app.once("before-quit", () => { database?.close(); clearFolder(openedFiles()); });
+  // Closing the last window and the closed main window both ask to quit; the database closes once.
+  app.on("before-quit", () => { database?.close(); database = undefined; clearFolder(openedFiles()); });
 }
