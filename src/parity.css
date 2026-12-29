@@ -130,7 +130,14 @@
 .parity .earlier-outcomes { list-style: none; padding: 0; margin: 10px 0 0; max-width: 46rem; display: flex; flex-direction: column; gap: 6px; }
 /* A number can begin with a space, and a long title or name must not widen the page. */
 .number { white-space: pre-wrap; overflow-wrap: anywhere; }
-.parity .stocktake-table td { overflow-wrap: anywhere; }
+.parity .stocktake-table th { white-space: normal; padding-left: 8px; padding-right: 8px; }
+.parity .stocktake-table td { overflow-wrap: anywhere; padding-left: 8px; padding-right: 8px; }
+.parity .stocktake-table th:first-child, .parity .stocktake-table td:first-child { padding-left: 0; }
+.parity .stocktake-table th:last-child, .parity .stocktake-table td:last-child { padding-right: 0; }
+.parity .stocktake-table td.buttons, .parity .stocktake-table .pick { width: 1px; }
+.stocktake-counts { display: flex; flex-wrap: wrap; gap: 0 16px; }
+/* A date never breaks at its hyphens. */
+.stocktake-table .date { white-space: nowrap; }
 
 @media (max-width: 700px) {
   .parity { display: block; }

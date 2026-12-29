@@ -556,6 +556,7 @@ const messages = {
   stocktakeFinishedList: ["Abgeschlossene Inventuren", "Finished stocktakes"],
   stocktakeBegun: ["Begonnen", "Started"],
   stocktakeEnded: ["Beendet", "Finished"],
+  stocktakeOutcome: ["Ergebnis", "Result"],
   stocktakeExpected: ["Erwartet", "Expected"],
   stocktakeMissing: ["Fehlend", "Missing"],
   stocktakeMarked: ["Als verloren markiert", "Marked as lost"],

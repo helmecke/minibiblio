@@ -212,8 +212,8 @@ function ScanView({ entries, warnings, language, onEnter }: { entries: Entry[]; 
     <section className="parity-panel" aria-labelledby="stocktake-warnings">
       <h2 id="stocktake-warnings">{t("stocktakeWarnings")}</h2>
       {warnings.length ? <div className="parity-table stocktake-table"><table>
-        <thead><tr><th>{t("title")}</th><th>{t("itemNumberColumn")}</th><th>{t("location")}</th><th>{t("stocktakeNotes")}</th></tr></thead>
-        <tbody>{warnings.map(copy => <tr key={copy.id}><td>{copy.title}</td><td className="number">{copy.number}</td><td>{copy.location}</td><td>{copy.reasons.map(reason => t(reasonLabels[reason])).join(", ")}</td></tr>)}</tbody>
+        <thead><tr><th>{t("itemColumn")}</th><th>{t("location")}</th><th>{t("stocktakeNotes")}</th></tr></thead>
+        <tbody>{warnings.map(copy => <tr key={copy.id}><Medium title={copy.title} number={copy.number}/><td>{copy.location}</td><td>{copy.reasons.map(reason => t(reasonLabels[reason])).join(", ")}</td></tr>)}</tbody>
       </table></div> : <p>{t("stocktakeNoWarnings")}</p>}
     </section>
   </>;
@@ -228,8 +228,8 @@ function NotSeen({ copies, order, onOrder, language }: { copies: StocktakeCopy[]
       {shelfOrders.map(option => <option key={option} value={option}>{t(orderLabels[option])}</option>)}
     </select></label>
     {sorted.length ? <div className="parity-table stocktake-table"><table>
-      <thead><tr><th>{t("title")}</th><th>{t("author")}</th><th>{t("itemNumberColumn")}</th><th>{t("location")}</th><th>{t("call_number")}</th><th>{t("status")}</th></tr></thead>
-      <tbody>{sorted.map(copy => <tr key={copy.id}><td>{copy.title}</td><td>{copy.author}</td><td className="number">{copy.number}</td><td>{copy.location}</td><td>{copy.callNumber}</td><td>{t(copy.status)}</td></tr>)}</tbody>
+      <thead><tr><th>{t("itemColumn")}</th><th>{t("location")}</th><th>{t("call_number")}</th><th>{t("status")}</th></tr></thead>
+      <tbody>{sorted.map(copy => <tr key={copy.id}><Medium title={copy.title} author={copy.author} number={copy.number}/><td>{copy.location}</td><td>{copy.callNumber}</td><td>{t(copy.status)}</td></tr>)}</tbody>
     </table></div> : <p>{t("stocktakeAllSeen")}</p>}
   </section>;
 }
@@ -238,8 +238,8 @@ function OnLoan({ copies, language }: { copies: LentCopy[]; language: Language }
   const t = (key: MessageKey) => translate(language, key);
   return <section className="parity-panel">
     {copies.length ? <div className="parity-table stocktake-table"><table>
-      <thead><tr><th>{t("title")}</th><th>{t("itemNumberColumn")}</th><th>{t("borrower")}</th><th>{t("due")}</th></tr></thead>
-      <tbody>{[...copies].sort(compareDue).map(copy => <tr key={copy.id}><td>{copy.title}</td><td className="number">{copy.number}</td><td>{copy.borrower}</td><td>{copy.dueDate && localDate(copy.dueDate)}</td></tr>)}</tbody>
+      <thead><tr><th>{t("itemColumn")}</th><th>{t("borrower")}</th><th>{t("due")}</th></tr></thead>
+      <tbody>{[...copies].sort(compareDue).map(copy => <tr key={copy.id}><Medium title={copy.title} number={copy.number}/><td>{copy.borrower}</td><td>{copy.dueDate && localDate(copy.dueDate)}</td></tr>)}</tbody>
     </table></div> : <p>{t("stocktakeNoLoans")}</p>}
   </section>;
 }
@@ -278,10 +278,10 @@ function Finishing({ copies, order, onOrder, language, busy, onBack, onFinish }:
         <span role="status">{translate(language, "selectedCount", { count: String(chosen.length) })}</span>
       </div>
       <div className="parity-table stocktake-table"><table>
-        <thead><tr><th><span className="sr-only">{t("stocktakeMarkLost")}</span></th><th>{t("title")}</th><th>{t("author")}</th><th>{t("itemNumberColumn")}</th><th>{t("location")}</th><th>{t("call_number")}</th><th>{t("status")}</th></tr></thead>
+        <thead><tr><th className="pick"><span className="sr-only">{t("stocktakeMarkLost")}</span></th><th>{t("itemColumn")}</th><th>{t("location")}</th><th>{t("call_number")}</th><th>{t("status")}</th></tr></thead>
         <tbody>{sorted.map(copy => <tr key={copy.id}>
-          <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: copy.title, number: copy.number })} disabled={copy.status === "lost"} checked={copy.status !== "lost" && selected.has(copy.id)} onChange={() => toggle(copy.id)}/></td>
-          <td>{copy.title}</td><td>{copy.author}</td><td className="number">{copy.number}</td><td>{copy.location}</td><td>{copy.callNumber}</td><td>{t(copy.status === "lost" ? "outcomeLost" : copy.status)}</td></tr>)}</tbody>
+          <td className="pick"><input type="checkbox" aria-label={translate(language, "selectCopy", { title: copy.title, number: copy.number })} disabled={copy.status === "lost"} checked={copy.status !== "lost" && selected.has(copy.id)} onChange={() => toggle(copy.id)}/></td>
+          <Medium title={copy.title} author={copy.author} number={copy.number}/><td>{copy.location}</td><td>{copy.callNumber}</td><td>{t(copy.status === "lost" ? "outcomeLost" : copy.status)}</td></tr>)}</tbody>
       </table></div>
     </>}
     <div className="parity-actions">
@@ -313,8 +313,8 @@ function Finished({ stocktakes, language }: { stocktakes: FinishedStocktake[]; l
       <dl className="totals">{counts(stocktake).map(([label, value]) => <div key={label} className="contents"><dt>{t(label)}</dt><dd>{value}</dd></div>)}</dl>
       <h2>{t("stocktakeMissingList")}</h2>
       {stocktake.result.copies.length ? <div className="parity-table stocktake-table"><table>
-        <thead><tr><th>{t("title")}</th><th>{t("author")}</th><th>{t("itemNumberColumn")}</th><th>{t("location")}</th><th>{t("call_number")}</th><th>{t("stocktakeNotes")}</th></tr></thead>
-        <tbody>{[...stocktake.result.copies].sort(compareShelf("location")).map(copy => <tr key={copy.number}><td>{copy.title}</td><td>{copy.author}</td><td className="number">{copy.number}</td><td>{copy.location}</td><td>{copy.callNumber}</td>
+        <thead><tr><th>{t("itemColumn")}</th><th>{t("location")}</th><th>{t("call_number")}</th><th>{t("stocktakeNotes")}</th></tr></thead>
+        <tbody>{[...stocktake.result.copies].sort(compareShelf("location")).map(copy => <tr key={copy.number}><Medium title={copy.title} author={copy.author} number={copy.number}/><td>{copy.location}</td><td>{copy.callNumber}</td>
           <td>{copy.lost === "marked" ? t("stocktakeMarked") : copy.lost === "before" ? t("outcomeLost") : ""}</td></tr>)}</tbody>
       </table></div> : <p>{t("stocktakeNoneMissing")}</p>}
       <div className="parity-actions"><button type="button" onClick={() => { closed.current = stocktake.id; setShown(null); }}>{t("stocktakeBack")}</button></div>
@@ -323,13 +323,19 @@ function Finished({ stocktakes, language }: { stocktakes: FinishedStocktake[]; l
   return <section className="parity-panel" aria-labelledby="stocktake-finished">
     <h2 id="stocktake-finished">{t("stocktakeFinishedList")}</h2>
     <div className="parity-table stocktake-table"><table>
-      <thead><tr><th>{t("stocktakeBegun")}</th><th>{t("stocktakeEnded")}</th><th>{t("stocktakeScope")}</th><th>{t("stocktakeExpected")}</th><th>{t("outcomeSeen")}</th><th>{t("onLoan")}</th><th>{t("stocktakeMissing")}</th><th>{t("stocktakeMarked")}</th><th><span className="sr-only">{t("details")}</span></th></tr></thead>
-      <tbody>{stocktakes.map(entry => <tr key={entry.id}><td>{localDate(entry.startedAt)}</td><td>{localDate(entry.finishedAt)}</td><td>{scopeText(entry.scope, language)}</td>
-        {counts(entry).map(([label, value]) => <td key={label}>{value}</td>)}
+      <thead><tr><th>{t("stocktake")}</th><th>{t("stocktakeOutcome")}</th><th><span className="sr-only">{t("details")}</span></th></tr></thead>
+      <tbody>{stocktakes.map(entry => <tr key={entry.id}>
+        <td><strong>{scopeText(entry.scope, language)}</strong><small>{t("stocktakeBegun")}: <span className="date">{localDate(entry.startedAt)}</span></small><small>{t("stocktakeEnded")}: <span className="date">{localDate(entry.finishedAt)}</span></small></td>
+        <td><div className="stocktake-counts">{counts(entry).map(([label, value]) => <span key={label}>{t(label)}: {value}</span>)}</div></td>
         <td className="buttons"><button type="button" ref={element => { if (element) buttons.current.set(entry.id, element); else buttons.current.delete(entry.id); }}
           aria-label={translate(language, "stocktakeOpenRow", { date: localDate(entry.startedAt) })} onClick={() => setShown(entry.id)}>{t("stocktakeOpen")}</button></td></tr>)}</tbody>
     </table></div>
   </section>;
+}
+
+/** A copy as one column, as in the media list: title, author and inventory number, so that a narrow window needs no sideways scrolling. */
+function Medium({ title, author, number }: { title: string; author?: string; number: string }) {
+  return <td><strong>{title}</strong>{author && <small>{author}</small>}<small className="number">{number}</small></td>;
 }
 
 /** What one entry meant: the outcome, and the copy or, where none was found, what was entered. */

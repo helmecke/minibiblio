@@ -183,7 +183,7 @@ async function scanView() {
   assert.equal((await earlier()).length, 19);
 
   const warnings = ui().locator("section", { hasText: "Hinweise" }).locator("tbody tr");
-  assert.deepEqual((await warnings.locator("td:first-child").allInnerTexts()).sort(), ["Ausgesondert", "Draussen", "Verliehen", "Verloren"]);
+  assert.deepEqual((await warnings.locator("td:first-child > strong").allInnerTexts()).sort(), ["Ausgesondert", "Draussen", "Verliehen", "Verloren"]);
   assert.equal(await warnings.locator("button, a, input, select").count(), 0, "the warnings offer no action");
   assert.deepEqual(records(), before, "entries change no copy, loan or retirement");
 
@@ -194,7 +194,7 @@ async function scanView() {
   await nav("Inventur");
   await field().waitFor();
   assert.ok(await atField());
-  assert.deepEqual((await warnings.locator("td:first-child").allInnerTexts()).sort(), ["Ausgesondert", "Draussen", "Verloren"]);
+  assert.deepEqual((await warnings.locator("td:first-child > strong").allInnerTexts()).sort(), ["Ausgesondert", "Draussen", "Verloren"]);
   assert.equal(await progress(), "25 von 31 gesehen", "it was entered before");
 
   // Undo of that return is reflected at once: the copy is on loan again.
@@ -334,6 +334,8 @@ async function show(name) {
   await ui().locator(`.parity-tabs button[aria-pressed="true"]`).getByText(name, { exact: true }).waitFor();
 }
 const column = async index => ui().locator(".stocktake-table tbody tr td:nth-child(" + index + ")").allInnerTexts();
+/** The titles of the listed copies; the first column, or the one after the checkboxes. */
+const listed = async () => ui().locator(".stocktake-table tbody td > strong").allInnerTexts();
 
 /** The two lists: their order, borrower and due date, and how they follow lending. */
 async function lists() {
@@ -363,23 +365,23 @@ async function lists() {
   assert.match(await ui().locator(".stocktake-progress").innerText(), /2 von 10 gesehen\s*2 ausgeliehen\s*6 noch nicht gesehen/);
 
   await show("Noch nicht gesehen");
-  assert.deepEqual(await column(1), ["Dach gleich eins", "Dach gleich zwei", "Dach Z", "Keller A", "Keller B", "Keller ohne"]);
-  assert.deepEqual(await ui().locator(".stocktake-table th").allInnerTexts(), ["TITEL", "AUTOR/IN", "INVENTARNUMMER", "STANDORT", "SIGNATUR", "STATUS"]);
-  assert.equal((await column(6))[0], "Verfügbar");
+  assert.deepEqual(await listed(), ["Dach gleich eins", "Dach gleich zwei", "Dach Z", "Keller A", "Keller B", "Keller ohne"]);
+  assert.deepEqual(await ui().locator(".stocktake-table th").allInnerTexts(), ["MEDIUM", "STANDORT", "SIGNATUR", "STATUS"]);
+  assert.equal((await column(4))[0], "Verfügbar");
   await ui().getByRole("combobox").selectOption("callNumber");
-  assert.deepEqual(await column(1), ["Keller A", "Keller B", "Dach gleich eins", "Dach gleich zwei", "Dach Z", "Keller ohne"]);
+  assert.deepEqual(await listed(), ["Keller A", "Keller B", "Dach gleich eins", "Dach gleich zwei", "Dach Z", "Keller ohne"]);
 
   await show("Ausgeliehen");
-  assert.deepEqual(await column(1), ["Früh", "Spät"]);
-  assert.deepEqual(await column(3), ["Fiktiv Person", "Fiktiv Person"]);
-  assert.deepEqual(await column(4), ["2030-07-01", "2030-09-02"]);
+  assert.deepEqual(await listed(), ["Früh", "Spät"]);
+  assert.deepEqual(await column(2), ["Fiktiv Person", "Fiktiv Person"]);
+  assert.deepEqual(await column(3), ["2030-07-01", "2030-09-02"]);
 
   // Returned in Loans: gone from the list on coming back.
   await nav("Ausleihe");
   await page.getByRole("button", { name: "Rückgabe: Früh" }).click();
   await nav("Inventur");
   await show("Ausgeliehen");
-  assert.deepEqual(await column(1), ["Spät"]);
+  assert.deepEqual(await listed(), ["Spät"]);
   assert.equal(await progress(), "3 von 10 gesehen");
   // Undone from the notice, with the list on screen.
   await page.getByRole("button", { name: "Rückgängig" }).click();
@@ -418,7 +420,7 @@ async function finishing() {
   await ui().getByRole("heading", { name: "Inventur abschließen" }).waitFor();
   assert.match(await focused(), /^<h2/, "the view starts at its heading");
   assert.equal(await ui().getByRole("checkbox", { checked: true }).count(), 0, "nothing is chosen at first");
-  assert.deepEqual((await column(2)).sort(), ["Drittes", "Erstes", "Später verloren", "Zweites"], "copies on loan are not offered");
+  assert.deepEqual((await listed()).sort(), ["Drittes", "Erstes", "Später verloren", "Zweites"], "copies on loan are not offered");
   assert.ok(await box("Später verloren").isDisabled(), "a copy lost since the start cannot be chosen");
   assert.match(await ui().locator("tr", { hasText: "Später verloren" }).innerText(), /Bereits als verloren geführt/);
 
@@ -471,7 +473,7 @@ async function finishing() {
   // The finished stocktake and its missing list, unchanged by later edits.
   const row = ui().locator(".stocktake-table tbody tr");
   assert.equal(await row.count(), 1);
-  assert.match((await row.innerText()).replace(/\s+/g, " "), /Standort: Keller 6 2 1 3 1 Ansehen$/);
+  assert.match((await row.innerText()).replace(/\s+/g, " "), /^Standort: Keller Begonnen: \S+ Beendet: \S+ Erwartet: 6 Gesehen: 2 Ausgeliehen: 1 Fehlend: 3 Als verloren markiert: 1 Ansehen$/);
   await page.evaluate(id => window.library.parity.listCatalog().then(all => window.library.parity.saveCatalog({ ...all.find(entry => entry.id === id), title: "Umbenannt", status: "available" })), ids.Zweites);
   await page.evaluate(id => window.library.parity.deleteCatalog(id), ids.Drittes);
   await nav("Katalog");
@@ -480,8 +482,8 @@ async function finishing() {
   await view.press("Enter");
   await ui().getByRole("heading", { name: /^Inventur vom \d{4}-\d\d-\d\d$/ }).waitFor();
   assert.match(await focused(), /^<h2/);
-  assert.deepEqual(await column(1), ["Zweites", "Drittes", "Später verloren"], "as they were, by inventory number");
-  assert.deepEqual((await column(6)).map(text => text.trim()), ["Als verloren markiert", "", "Bereits als verloren geführt"]);
+  assert.deepEqual(await listed(), ["Zweites", "Drittes", "Später verloren"], "as they were, by inventory number");
+  assert.deepEqual((await column(4)).map(text => text.trim()), ["Als verloren markiert", "", "Bereits als verloren geführt"]);
   assert.doesNotMatch(await ui().innerText(), /Fiktiv|Person/, "no borrower is kept");
   await button("Zurück").click();
   assert.match(await focused(), /ansehen/, "back on its row");
@@ -500,6 +502,102 @@ async function finishing() {
   page.removeAllListeners("dialog");
 }
 
+const words = {
+  de: { nav: "Inventur", other: "English", scope: "Gesamter Bestand", start: "Inventur starten", cancel: "Inventur abbrechen", finish: "Abschließen", finishNow: "Inventur abschließen", back: "Zurück", all: "Alle auswählen", tabs: ["Erfassen", "Noch nicht gesehen", "Ausgeliehen"], view: /^Inventur vom .* ansehen$/, dark: "Dunkles Design", light: "Helles Design", sort: "Sortierung" },
+  en: { nav: "Stocktake", other: "Deutsch", start: "Start stocktake", cancel: "Cancel stocktake", finish: "Finish", finishNow: "Finish stocktake", back: "Back", all: "Select all", tabs: ["Scan", "Not yet seen", "On loan"], view: /^View the stocktake of/, dark: "Dark theme", light: "Light theme", sort: "Sort by" }
+};
+
+/** What is wrong with the view on screen: sideways scrolling, clipped text and controls that another element covers. */
+const faults = () => page.evaluate(() => {
+  const found = [], name = element => element.outerHTML.slice(0, 90);
+  const main = document.querySelector("#main");
+  if (main.scrollWidth > main.clientWidth + 1) found.push(`the view scrolls sideways: ${main.scrollWidth} > ${main.clientWidth}`);
+  if (document.documentElement.scrollWidth > innerWidth) found.push("the window scrolls sideways");
+  for (const table of document.querySelectorAll(".stocktake-table")) if (table.scrollWidth > table.clientWidth + 1) found.push(`a table scrolls sideways: ${table.scrollWidth} > ${table.clientWidth}`);
+  for (const element of document.querySelectorAll(".parity *:not(.sr-only)")) {
+    if (element.matches("input, select, option, svg, svg *")) continue;
+    if (getComputedStyle(element).overflowX === "hidden" && element.scrollWidth > element.clientWidth + 1) found.push(`clipped: ${name(element)}`);
+  }
+  const top = main.scrollTop;
+  for (const element of document.querySelectorAll(".parity button, .parity input, .parity select, .sidebar button")) {
+    element.scrollIntoView({ block: "center", inline: "nearest" });
+    const box = element.getBoundingClientRect();
+    if (box.left < 0 || box.right > innerWidth + 0.5 || box.top < 0 || box.bottom > innerHeight + 0.5) found.push(`outside the window: ${name(element)}`);
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (!element.contains(hit)) found.push(`covered: ${name(element)} by ${hit && name(hit)}`);
+  }
+  main.scrollTop = top;
+  return found;
+});
+
+/** Every view with long values and long lists, in both languages and themes, at each width, worked by pointer. */
+async function layout() {
+  await open();
+  const long = (word, length) => `${word} `.repeat(Math.ceil(length / (word.length + 1))).slice(0, length).trim();
+  const unbroken = (letter, length) => letter.repeat(length);
+  const ids = await add([
+    { title: long("Ein sehr langer Titel", 500), author: long("Autorin Beispielname", 255), location: long("Regal im hinteren Lesesaal", 100), genre: long("Kategorie", 100), call_number: long("Sig", 50) },
+    { title: unbroken("W", 200), author: unbroken("A", 100), location: unbroken("S", 100), call_number: unbroken("C", 50) },
+    { title: "Ausgeliehenes Medium mit einem langen Titel", location: "Keller" },
+    ...Array.from({ length: 40 }, (_, index) => ({ title: `Fiktiver Band ${index + 1}`, author: "Fiktive Autorin", location: `Regal ${index % 4 + 1}`, call_number: `Fik ${index}` }))
+  ]);
+  await renumber(ids[unbroken("W", 200)], unbroken("9", 20));
+  await page.evaluate(async name => window.library.parity.savePatron({ first_name: name, last_name: name, email: "", phone: "", address: "", birthdate: "", status: "active" }), unbroken("N", 100));
+  await lend([ids["Ausgeliehenes Medium mit einem langen Titel"]]);
+  const report = [];
+  let shots = 0;
+  for (const theme of ["light", "dark"]) {
+    for (const language of ["de", "en"]) {
+      const w = words[language];
+      await page.setViewportSize({ width: 1366, height: 688 });
+      if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+      if (await page.locator("html").getAttribute("lang") !== language) await page.locator("button.theme").nth(1).click();
+      for (const width of [1366, 1050, 900, 701]) {
+        await page.setViewportSize({ width, height: 688 });
+        const check = async view => {
+          shots++;
+          for (const fault of await faults()) report.push(`${language} ${theme} ${width} ${view}: ${fault}`);
+        };
+        await nav(w.nav);
+        await check("start");
+        // A scope with a long value.
+        await ui().locator("select").first().selectOption("location");
+        await check("start with a location");
+        await ui().locator("select").first().selectOption("all");
+        await button(w.start).click();
+        await field().waitFor();
+        for (const entry of [(await numbers())["Fiktiver Band 1"], unbroken("9", 20), unbroken("U", 300), (await numbers())["Ausgeliehenes Medium mit einem langen Titel"], (await numbers())[long("Ein sehr langer Titel", 500)]]) {
+          await page.keyboard.type(entry);
+          await page.keyboard.press("Enter");
+        }
+        await page.waitForFunction(() => document.querySelectorAll(".earlier-outcomes li").length === 4);
+        await check("scan");
+        for (const name of w.tabs.slice(1)) { await show(name); await check(name); }
+        await show(w.tabs[0]);
+        assert.ok(await atField());
+        await button(w.finish).click();
+        await ui().getByRole("button", { name: w.all, exact: true }).click();
+        await check("finishing");
+        ask(false);
+        await button(w.finishNow).click();
+        ask(true);
+        await button(w.back).click();
+        await button(w.finish).click();
+        await button(w.finishNow).click();
+        await button(w.start).waitFor();
+        await check("finished stocktakes");
+        await ui().getByRole("button", { name: w.view }).first().click();
+        await ui().getByRole("heading", { level: 2 }).nth(1).waitFor();
+        await check("result");
+        await button(w.back).click();
+        page.removeAllListeners("dialog");
+      }
+    }
+  }
+  assert.deepEqual(report, []);
+  return shots;
+}
+
 try {
   await bridge();
   console.log("Stocktake bridge: malformed, repeated and stale arguments refused without a change");
@@ -515,6 +613,8 @@ try {
   console.log("Lists: shelf order with empty values last and by inventory number, borrower and due date, updated after a return and its undo");
   await finishing();
   console.log("Finishing: nothing chosen at first, Ctrl+F asks, declined and stale finishes change nothing, the question names the number, results kept");
+  const views = await layout();
+  console.log(`Layout: ${views} views with long values at 1366, 1050, 900 and 701 pixels, in both languages and themes, without sideways scrolling, clipping or covered controls`);
   assert.deepEqual(errors, []);
 } finally {
   await close();
