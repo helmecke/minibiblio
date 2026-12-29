@@ -11,14 +11,14 @@ try {
   await page.getByLabel("Medien suchen").waitFor();
   const navigation = page.locator(".sidebar nav");
   for (const { group, main, tools, other } of [
-    { group: "Verwaltung", main: ["Katalog", "Ausleihe", "Personen"], tools: ["Erwerbung", "Berichte", "CSV-Dateien", "Einstellungen", "Migration"], other: "English" },
-    { group: "Management", main: ["Catalog", "Loans", "Patrons"], tools: ["Acquisitions", "Reports", "CSV files", "Settings", "Migration"], other: "Deutsch" }
+    { group: "Verwaltung", main: ["Katalog", "Ausleihe", "Personen"], tools: ["Erwerbung", "Berichte", "Inventur", "CSV-Dateien", "Einstellungen", "Migration"], other: "English" },
+    { group: "Management", main: ["Catalog", "Loans", "Patrons"], tools: ["Acquisitions", "Reports", "Stocktake", "CSV files", "Settings", "Migration"], other: "Deutsch" }
   ]) {
     assert.deepEqual((await navigation.locator("button").allTextContents()).map(text => text.trim()), [...main, ...tools]);
     const management = navigation.getByRole("group", { name: group, exact: true });
     assert.deepEqual((await management.locator("button").allTextContents()).map(text => text.trim()), tools);
     // In order, so that each tool is also opened straight from another one.
-    for (const [index, target] of ["#budget-title", ".parity-panel", ".parity-panel", ".parity-panel", "#migration-title"].entries()) {
+    for (const [index, target] of ["#budget-title", ".parity-panel", ".parity-panel", ".parity-panel", ".parity-panel", "#migration-title"].entries()) {
       const entry = management.getByRole("button", { name: tools[index], exact: true });
       await entry.click();
       await page.locator(target).first().waitFor();
@@ -30,7 +30,7 @@ try {
     }
     await page.getByRole("button", { name: other, exact: true }).click();
   }
-  console.log("Staff management: five tools directly in the sidebar, active marking and both languages passed");
+  console.log("Staff management: six tools directly in the sidebar, active marking and both languages passed");
 } finally {
   await app.close();
 }

@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { Dialog } from "@base-ui/react/dialog";
-import { ArrowLeft, ArrowRight, BookOpen, CalendarClock, ChartColumn, Check, ChevronRight, DatabaseBackup, FileSpreadsheet, Languages, Library, Moon, Receipt, Search, Settings, Sun, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, CalendarClock, ChartColumn, Check, ChevronRight, ClipboardCheck, DatabaseBackup, FileSpreadsheet, Languages, Library, Moon, Receipt, Search, Settings, Sun, Users, X } from "lucide-react";
 import "@fontsource-variable/public-sans";
 import "@fontsource-variable/source-serif-4";
 import "./theme.css";
@@ -22,6 +22,7 @@ import Patrons, { noPeople, noPerson, type People } from "./screens/Patrons";
 import { noLending } from "./screens/Lending";
 import Reports from "./screens/Reports";
 import SettingsScreen from "./screens/SettingsScreen";
+import Stocktake from "./screens/Stocktake";
 import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
 import RetireDialog from "./RetireDialog";
 import EditDialog from "./EditDialog";
@@ -44,13 +45,13 @@ const missingBridge: LibraryApi = { listBooks: unavailable, listPatrons: unavail
 const browserMode = import.meta.env.DEV && !window.library;
 const api = window.library ?? (import.meta.env.DEV ? browserApi : missingBridge);
 type MediaView = "all" | "retired";
-const tools = ["acquisitions", "reports", "csv", "settings", "migration"] as const;
+const tools = ["acquisitions", "reports", "stocktake", "csv", "settings", "migration"] as const;
 type Tool = (typeof tools)[number];
 type Screen = "catalog" | "loans" | "patrons" | Tool;
 const sortLabels: Record<SortKey, MessageKey> = { title: "title", author: "author", number: "itemNumberColumn", callNumber: "call_number", year: "publicationYear", series: "sortSeries" };
 const valueFilters = [["category", "category"], ["location", "location"], ["language", "language"]] as const;
-const screenLabels: Record<Screen, MessageKey> = { catalog: "catalog", loans: "loansWorkspace", patrons: "patrons", acquisitions: "acquisitions", reports: "reports", csv: "csvFiles", settings: "settings", migration: "migration" };
-const screenIcons: Record<Screen, typeof Library> = { catalog: Library, loans: CalendarClock, patrons: Users, acquisitions: Receipt, reports: ChartColumn, csv: FileSpreadsheet, settings: Settings, migration: DatabaseBackup };
+const screenLabels: Record<Screen, MessageKey> = { catalog: "catalog", loans: "loansWorkspace", patrons: "patrons", acquisitions: "acquisitions", reports: "reports", stocktake: "stocktake", csv: "csvFiles", settings: "settings", migration: "migration" };
+const screenIcons: Record<Screen, typeof Library> = { catalog: Library, loans: CalendarClock, patrons: Users, acquisitions: Receipt, reports: ChartColumn, stocktake: ClipboardCheck, csv: FileSpreadsheet, settings: Settings, migration: DatabaseBackup };
 /** The return the notice is about. A refused Undo leaves only the message naming the medium. */
 type Returned = { id: string; title: string; refused?: boolean };
 function App() {
@@ -443,7 +444,7 @@ function App() {
       <main id="main" ref={main} tabIndex={-1}>
         {error && <div className="notice" role="alert">{t(error)}</div>}
         {notice && <div className="notice" role="status"><Check size={17}/>{notice}<button aria-label={t("dismiss")} onClick={() => setNotice("")}><X size={16}/></button></div>}
-        {screen === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={replaced} /> : <p className="unavailable">{t("migrationDesktopOnly")}</p>) : tools.includes(screen as Tool) ? (parityApi ? screen === "reports" ? <Reports api={parityApi} language={language}/> : screen === "acquisitions" ? <Acquisitions library={window.library!} language={language}/> : screen === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language} onRestored={replaced}/> : <p className="unavailable">{t("managementDesktopOnly")}</p>) : screen === "patrons" && !book ? (parityApi ? <Patrons api={parityApi} language={language} people={people} onPeople={changePeople} books={books} revision={loanRevision} actions={loanActions} onOpenPerson={openPerson} onChanged={peopleChanged} onLent={reloadLoans}/> : <p className="unavailable">{t("patronsDesktopOnly")}</p>) : screen === "loans" && !book ? <Loans books={books} query={loanQuery} onQuery={setLoanQuery} language={language} browserMode={browserMode} {...loanActions}/> : catalogEditor && parityApi ? <CatalogEditor key={`${catalogEditor} ${copyOf}`} api={parityApi} language={language} books={books} itemId={catalogEditor} copyOf={copyOf} onCopy={id => openEditor("new", id)} onCopied={copied} retired={books.some(item => item.id === catalogEditor && item.retirement)} onClose={() => setCatalogEditor(null)} onChanged={() => api.listBooks().then(setBooks)}/> : book ? <section className="details">
+        {screen === "migration" ? (window.library ? <LegacyImport language={language} api={window.library as LegacyImportApi} onImported={replaced} /> : <p className="unavailable">{t("migrationDesktopOnly")}</p>) : tools.includes(screen as Tool) ? (parityApi ? screen === "reports" ? <Reports api={parityApi} language={language}/> : screen === "acquisitions" ? <Acquisitions library={window.library!} language={language}/> : screen === "stocktake" ? <Stocktake api={window.library!.stocktake} language={language} revision={loanRevision}/> : screen === "csv" ? <CsvImport api={parityApi} language={language}/> : <SettingsScreen api={parityApi} language={language} onRestored={replaced}/> : <p className="unavailable">{t("managementDesktopOnly")}</p>) : screen === "patrons" && !book ? (parityApi ? <Patrons api={parityApi} language={language} people={people} onPeople={changePeople} books={books} revision={loanRevision} actions={loanActions} onOpenPerson={openPerson} onChanged={peopleChanged} onLent={reloadLoans}/> : <p className="unavailable">{t("patronsDesktopOnly")}</p>) : screen === "loans" && !book ? <Loans books={books} query={loanQuery} onQuery={setLoanQuery} language={language} browserMode={browserMode} {...loanActions}/> : catalogEditor && parityApi ? <CatalogEditor key={`${catalogEditor} ${copyOf}`} api={parityApi} language={language} books={books} itemId={catalogEditor} copyOf={copyOf} onCopy={id => openEditor("new", id)} onCopied={copied} retired={books.some(item => item.id === catalogEditor && item.retirement)} onClose={() => setCatalogEditor(null)} onChanged={() => api.listBooks().then(setBooks)}/> : book ? <section className="details">
           <button ref={backButton} className="back" onClick={() => setSelected(null)}><ArrowLeft size={16}/> {t("backTo")} {personName ?? t(screen === "loans" ? "loans" : "catalog")}</button>
           <div className="detail-head">
             <Cover url={itemCover(book.id, book.cover)} color={spineColor(book.category)} alt={translate(language, "coverOf", { title: book.title })}/>

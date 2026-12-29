@@ -95,6 +95,15 @@
 .parity dl.totals dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .parity dl.totals .balance { font-weight: 700; color: var(--text); border-top: 1px solid var(--border); padding-top: 6px; }
 
+/* Stocktaking: the stocktake and its progress above, its actions beside them where there is room. */
+.stocktake-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
+.stocktake-head > div:first-child { min-width: 0; flex: 1 1 20rem; }
+.stocktake-head h2 { overflow-wrap: anywhere; }
+.parity .stocktake-head p { margin: 2px 0 0; }
+.parity .stocktake-head .parity-actions { margin: 0; flex-wrap: wrap; }
+.stocktake-progress { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.stocktake progress { display: block; width: 100%; max-width: 46rem; height: 8px; margin-top: 8px; accent-color: var(--accent); }
+
 @media (max-width: 700px) {
   .parity { display: block; }
   .parity-grid { grid-template-columns: 1fr; }

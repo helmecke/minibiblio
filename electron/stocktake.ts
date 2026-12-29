@@ -120,9 +120,9 @@ export class Stocktakes {
     });
   }
 
+  /** In the order of the media list, so that a value is offered in the same spelling as by its filters. */
   private unretired(): CatalogRecord[] {
-    const retired = new Set((this.db.prepare("SELECT catalog_item_id AS id FROM acq_retirements").all() as { id: string }[]).map(row => row.id));
-    return this.records.catalogItems().filter(record => !retired.has(record.id));
+    return this.db.prepare("SELECT * FROM parity_catalog_items WHERE id NOT IN (SELECT catalog_item_id FROM acq_retirements) ORDER BY rowid").all() as unknown as CatalogRecord[];
   }
   private runningRun(): Run | undefined {
     return this.db.prepare("SELECT id, started_at, scope_kind, scope_value FROM stocktakes WHERE finished_at IS NULL").get() as Run | undefined;

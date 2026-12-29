@@ -1,5 +1,6 @@
 import type { Catalog, CatalogInput, CatalogStatus, CatalogType, CoverInfo, CsvExportResult, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
 import type { LookupResult } from "./isbn-lookup";
+import type { ScanResult, Scope, StocktakeOverview } from "./stocktake";
 import type { LabelRequest } from "./labels";
 import type { EditChanges, EditItem } from "./edit-several";
 import type { Language } from "./i18n";
@@ -55,6 +56,7 @@ export interface DesktopLibraryApi extends LibraryApi {
   parity: ParityBridge;
   acquisitions: AcquisitionsBridge;
   lookup: LookupBridge;
+  stocktake: StocktakeBridge;
   /** Makes the PDF of the labels and opens it. */
   openLabels(request: LabelRequest): Promise<void>;
   chooseLegacyExport(): Promise<ImportSummary | null>;
@@ -82,6 +84,16 @@ export interface AcquisitionsBridge {
   undoRetirement(itemId: string): Promise<void>;
   saveMoney(entry: MoneyInput): Promise<void>;
   deleteMoney(id: string): Promise<void>;
+}
+/** Stocktaking. Every action names the stocktake it was made in and is refused if that one no longer runs. */
+export interface StocktakeBridge {
+  overview(): Promise<StocktakeOverview>;
+  start(scope: Scope): Promise<void>;
+  /** What the entry means; null for a blank one, which is ignored. */
+  scan(runId: string, entry: string): Promise<ScanResult | null>;
+  /** Marks the chosen copies as lost, all or none, and ends the stocktake. */
+  finish(runId: string, itemIds: string[]): Promise<void>;
+  cancel(runId: string): Promise<void>;
 }
 /** Finding a medium on the internet. Only staff start it. */
 export interface LookupBridge {

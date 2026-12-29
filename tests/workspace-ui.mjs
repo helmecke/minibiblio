@@ -746,7 +746,7 @@ async function searchShortcut() {
   await page.setViewportSize({ width: 1366, height: 688 });
   const main = page.locator("#main");
   const selection = () => searchField().evaluate(element => element.value.slice(element.selectionStart, element.selectionEnd));
-  for (const name of ["Personen", "Erwerbung", "Berichte", "CSV-Dateien", "Einstellungen", "Migration"]) {
+  for (const name of ["Personen", "Erwerbung", "Berichte", "Inventur", "CSV-Dateien", "Einstellungen", "Migration"]) {
     await nav(name);
     await jumps(name);
     assert.equal(await searchField().inputValue(), "");
