@@ -244,6 +244,33 @@ try {
     }
   }
 
+  // Editing several media: what to change and the review of it, with a copy on loan among the selected.
+  for (theme of ["light", "dark"]) {
+    if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+    for (const [language, words, other] of [
+      ["de", { catalog: "Katalog", all: "Angezeigte auswählen", edit: "Bearbeiten", category: "Kategorie", location: "Standort", next: "Weiter" }, "English"],
+      ["en", { catalog: "Catalog", all: "Select all shown", edit: "Edit", category: "Category", location: "Location", next: "Continue" }, "Deutsch"]
+    ]) {
+      await nav(words.catalog);
+      await button(words.all);
+      await shot(`31-media-selected-${language}`);
+      await button(words.edit);
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("combobox", { name: words.category, exact: true }).selectOption("set");
+      await dialog.locator("input[list]").fill("Atlas");
+      await dialog.getByRole("combobox", { name: words.location, exact: true }).selectOption("clear");
+      await shot(`32-dialog-edit-several-${language}`);
+      await dialog.getByRole("button", { name: words.next, exact: true }).click();
+      await dialog.locator(".edit-summary").waitFor();
+      await shot(`33-dialog-edit-review-${language}`);
+      // A long review scrolls over the page.
+      const rest = await dialog.locator(".dialog-actions").evaluate(actions => { const below = actions.getBoundingClientRect().bottom > innerHeight; actions.scrollIntoView({ block: "end" }); return below; });
+      if (rest) await shot(`33-dialog-edit-review-${language}-part2`);
+      await closeDialog();
+      await button(other);
+    }
+  }
+
   // Last, because of the clock: four years ahead, so that today's media count as not borrowed for three.
   const later = new Date();
   later.setFullYear(later.getFullYear() + 4);

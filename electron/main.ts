@@ -14,6 +14,7 @@ import { lookupSource, recordedAnswers } from "./recorded-lookup";
 import { sessionFetch } from "./session-fetch";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
+import { editFields, type EditChanges, type EditItem } from "../src/edit-several";
 import { isLoanDays, LibraryError, localDate, MAX_COVER_BYTES, MAX_CSV_BYTES } from "../src/domain";
 import { normalizeIsbn, toIsbn13 } from "../src/isbn-lookup";
 import type { CatalogInput, ErrorCode, Patron, Settings, ReportRequest } from "../src/domain";
@@ -237,6 +238,13 @@ else {
       return library.saveCatalog(item as unknown as CatalogInput);
     });
     register("parity:deleteCatalog", 1, value => { id(value); return library.deleteCatalog(value); });
+    register("parity:editMany", 2, (items, changes) => {
+      object(changes, [...editFields]);
+      // Without the cap of `list`: a clean-up of the collection must not be split.
+      if (!Array.isArray(items)) throw new LibraryError("ERR_INPUT");
+      for (const item of items) { object(item, ["id", "before"]); id(item.id); object(item.before, [...editFields]); }
+      return library.editMany(items as EditItem[], changes as EditChanges);
+    });
     register("parity:listPatrons", 0, () => library.listPatrons());
     register("parity:savePatron", 1, patron => {
       const fields = ["id", "membership_id", "first_name", "last_name", "email", "phone", "address", "birthdate", "status"];

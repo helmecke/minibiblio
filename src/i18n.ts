@@ -151,6 +151,30 @@ const messages = {
   selectedCount: ["{count} ausgewählt", "{count} selected"],
   hiddenCount: ["{count} davon nicht angezeigt", "{count} of them not displayed"],
   clearSelection: ["Auswahl aufheben", "Clear selection"],
+  selectShown: ["Angezeigte auswählen", "Select all shown"],
+  retireLimit: ["Höchstens 500 Medien auf einmal aussondern – Auswahl verkleinern", "At most 500 media can be retired at once – select fewer"],
+  selectedOnLoan: ["{count} ausgeliehen – zum Aussondern abwählen", "{count} on loan – unselect to retire"],
+  // Editing several media
+  editTitle: ["Mehrere Medien bearbeiten", "Edit several media"],
+  editKeep: ["Unverändert lassen", "Leave unchanged"],
+  editSet: ["Setzen auf", "Set to"],
+  editClear: ["Leeren", "Clear"],
+  editContinue: ["Weiter", "Continue"],
+  editBack: ["Zurück", "Back"],
+  editChangedOne: ["{changed} von {selected} ausgewählten Medien wird geändert", "{changed} of {selected} selected items will change"],
+  editChangedMany: ["{changed} von {selected} ausgewählten Medien werden geändert", "{changed} of {selected} selected items will change"],
+  editHiddenOne: ["1 davon wird gerade nicht angezeigt", "1 of them is not displayed"],
+  editHiddenMany: ["{count} davon werden gerade nicht angezeigt", "{count} of them are not displayed"],
+  editReplaces: ["Bisher", "Replaces"],
+  editNone: ["(ohne Angabe)", "(not set)"],
+  editCleared: ["wird geleert", "will be cleared"],
+  editFinal: ["Dies lässt sich nicht rückgängig machen.", "This cannot be undone."],
+  editNothing: ["Alle ausgewählten Medien haben diese Werte bereits.", "All selected media already have these values."],
+  editConfirmOne: ["1 Medium ändern", "Change 1 item"],
+  editConfirmMany: ["{count} Medien ändern", "Change {count} items"],
+  editedOne: ["1 Medium geändert", "1 item changed"],
+  editedMany: ["{count} Medien geändert", "{count} items changed"],
+
   retiredNotice: ["Die Aussonderung wurde erfasst.", "The retirement was recorded."],
   undoRetirement: ["Aussonderung zurücknehmen", "Undo retirement"],
   confirmUndoRetirement: ["Aussonderung wirklich zurücknehmen?", "Undo this retirement?"],
@@ -468,7 +492,8 @@ const messages = {
   errorRetired: ["Das Medium ist ausgesondert.", "The copy is retired."],
   errorAcquired: ["Dieses Medium kann nicht gelöscht werden, weil es auf einer Rechnung steht oder in einem abgeschlossenen Jahr erfasst ist. Um es aus dem Bestand zu nehmen, wird es ausgesondert; ist es bereits ausgesondert, ist nichts weiter zu tun.", "This copy cannot be deleted because it is on an invoice or counted in a closed year. To take it out of the collection, retire it; if it is already retired, there is nothing more to do."],
   errorDate: ["Das Datum muss zwischen dem 01.01.1900 und heute liegen.", "The date must be from 1900-01-01 up to today."],
-  errorOpening: ["Es gibt bereits einen Anfangsbestand. Bitte ändere den vorhandenen Eintrag.", "There is already an opening balance. Change the existing entry."]
+  errorOpening: ["Es gibt bereits einen Anfangsbestand. Bitte ändere den vorhandenen Eintrag.", "There is already an opening balance. Change the existing entry."],
+  editRefused: ["Nichts wurde geändert: Ein ausgewähltes Medium wurde inzwischen geändert, gelöscht oder ausgesondert.", "Nothing was changed: a selected item has since been changed, deleted, or retired."]
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MessageKey = keyof typeof messages;

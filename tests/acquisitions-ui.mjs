@@ -497,7 +497,7 @@ async function selectionByKeyboard() {
   const box = title => page.getByRole("checkbox", { name: new RegExp(`^${title} \\(.+\\) auswählen$`) });
   const searchField = page.getByLabel("Medien suchen");
   const onLoan = (await books()).find(entry => entry.patron);
-  assert.equal(await box(onLoan.title).isDisabled(), true);
+  assert.equal(await box(onLoan.title).isDisabled(), false, "a copy on loan can be selected");
   assert.equal(await count(), "0 ausgewählt");
   await page.locator("a.skip").focus();
 

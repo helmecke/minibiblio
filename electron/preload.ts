@@ -14,6 +14,7 @@ const api: DesktopLibraryApi = {
     listCatalog: () => ipcRenderer.invoke("parity:listCatalog"),
     saveCatalog: item => ipcRenderer.invoke("parity:saveCatalog", item),
     deleteCatalog: id => ipcRenderer.invoke("parity:deleteCatalog", id),
+    editMany: (items, changes) => ipcRenderer.invoke("parity:editMany", items, changes),
     listPatrons: () => ipcRenderer.invoke("parity:listPatrons"),
     savePatron: patron => ipcRenderer.invoke("parity:savePatron", patron),
     deletePatron: id => ipcRenderer.invoke("parity:deletePatron", id),

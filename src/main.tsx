@@ -13,7 +13,7 @@ import { browserApi } from "./browser-api";
 import { translate, type Language, type MessageKey } from "./i18n";
 import { errorMessage, reasonKeys } from "./validation";
 import { catalogTypes, defaultLoanPeriods, localDate, type CatalogType } from "./domain";
-import { formatAmount } from "./acquisitions";
+import { formatAmount, MAX_COPIES } from "./acquisitions";
 import type { ParityApi } from "./api";
 import Acquisitions from "./screens/Acquisitions";
 import CatalogEditor from "./screens/CatalogEditor";
@@ -24,6 +24,7 @@ import Reports from "./screens/Reports";
 import SettingsScreen from "./screens/SettingsScreen";
 import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
 import RetireDialog from "./RetireDialog";
+import EditDialog from "./EditDialog";
 import DiscardDialog from "./DiscardDialog";
 import { hasUnsaved, useUnsaved } from "./unsaved";
 import { wrapTitle } from "./wrap-title";
@@ -62,11 +63,15 @@ function App() {
   /** Where focus goes when the retire dialog closes. */
   const retireFocus = useRef<HTMLElement | null>(null);
   const selectionBar = useRef<HTMLDivElement>(null);
+  /** The dialog that edits the selected copies. */
+  const [editing, setEditing] = useState(false);
+  /** Where focus goes when it closes. */
+  const editFocus = useRef<HTMLElement | null>(null);
   const backButton = useRef<HTMLButtonElement>(null);
-  /** Copies selected for retiring. Search and filter keep it; leaving the list of all media clears it. */
+  /** Copies selected for retiring or editing. Search and filter keep it; leaving the list of all media clears it. */
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set<string>());
-  // Copies that have since been lent, retired or deleted drop out.
-  useEffect(() => { setSelection(current => new Set(books.filter(item => current.has(item.id) && canRetire(item)).map(item => item.id))); }, [books]);
+  // Copies that have since been retired or deleted drop out.
+  useEffect(() => { setSelection(current => new Set(books.filter(item => current.has(item.id) && !item.retirement).map(item => item.id))); }, [books]);
   const [catalogEditor, setCatalogEditor] = useState<string | null>(null);
   /** The record the open editor fills another copy from. */
   const [copyOf, setCopyOf] = useState<string | undefined>();
@@ -157,7 +162,7 @@ function App() {
       // AltGr reports Ctrl+Alt on Windows, so Alt never counts.
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
       event.preventDefault();
-      if (checkingOut || retiring || discarding) return;
+      if (checkingOut || retiring || editing || discarding) return;
       if (!hasUnsaved()) return openSearch();
       discardFocus.current = document.activeElement as HTMLElement | null;
       setDiscarding(true);
@@ -209,8 +214,18 @@ function App() {
     setOnlyAvailable(false); setOnlyUnused(false); setFilters(noFilters); setAnnounce(true);
   }
   const selectable = mediaView === "all" && Boolean(window.library);
-  const chosen = books.filter(item => selection.has(item.id) && canRetire(item));
-  const hidden = chosen.filter(item => !filtered.includes(item)).length;
+  const chosen = books.filter(item => selection.has(item.id) && !item.retirement);
+  const displayed = new Set(filtered);
+  const hidden = chosen.filter(item => !displayed.has(item)).length;
+  const chosenOnLoan = chosen.filter(item => !canRetire(item)).length;
+  /** Selecting and editing have no limit, retiring does. */
+  const tooManyToRetire = chosen.length > MAX_COPIES;
+  const allShownSelected = filtered.every(item => selection.has(item.id));
+  function selectShown() {
+    setSelection(current => new Set([...current, ...filtered.map(item => item.id)]));
+    // The button is disabled now and would drop the focus.
+    selectionBar.current?.focus();
+  }
   const summary = <>{filtered.length} {t(filtered.length === 1 ? "itemCountOne" : "itemCountMany")} {t("shown")}{browserMode && <> · {t("sampleCatalog")}</>}{reviewing && <> · {translate(language, "unusedSince", { date: boundary })}</>}{ageHidden > 0 && <> · {translate(language, "ageHidden", { count: String(ageHidden) })}</>}</>;
   function toggle(id: string) {
     setSelection(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
@@ -331,12 +346,37 @@ function App() {
       trigger.focus();
     } catch (e) { setError(errorMessage(e, "loanFailed")); setBusy(false); }
   }
+  /** Closes a dialog of the selection bar and leaves the focus on the bar itself. */
+  function closeToBar(close: () => void) {
+    flushSync(close);
+    // A dialog hands the focus to the first button inside what it returns to, and runs that in a microtask of its own.
+    queueMicrotask(() => selectionBar.current?.focus());
+  }
+  /** A reload after a change: what an earlier one could not load is here now. */
+  function showReloaded(items: Book[]) {
+    setBooks(items);
+    setError(current => current === "loadFailed" ? null : current);
+  }
   async function retired() {
+    showReloaded(await api.listBooks());
     // The trigger disappears with the retired copy, or is disabled with the empty selection.
-    retireFocus.current = selected ? backButton.current : selectionBar.current;
-    setBooks(await api.listBooks());
-    setRetiring(null);
+    if (selected) { retireFocus.current = backButton.current; setRetiring(null); }
+    else closeToBar(() => { retireFocus.current = selectionBar.current; setRetiring(null); });
     setNotice(t("retiredNotice"));
+  }
+  /** The edit is stored, so a list that cannot be reloaded must not read as a failed edit. */
+  async function edited(count: number) {
+    const items = await api.listBooks().catch(() => undefined);
+    if (items) showReloaded(items);
+    // The trigger is disabled with the empty selection.
+    closeToBar(() => { editFocus.current = selectionBar.current; setSelection(new Set()); setEditing(false); });
+    setNotice(translate(language, count === 1 ? "editedOne" : "editedMany", { count: String(count) }));
+    if (!items) setError("loadFailed");
+  }
+  function closeEdit() {
+    // A refused edit can have emptied the selection, which disables the trigger.
+    if (chosen.length) setEditing(false);
+    else closeToBar(() => { editFocus.current = selectionBar.current; setEditing(false); });
   }
   /** Shows the page of the copy just added, which tells its new inventory number. */
   function copied(id: string) {
@@ -519,11 +559,16 @@ function App() {
               </div>}
             </div>
             {selectable && <div ref={selectionBar} tabIndex={-1} className="selection-bar" role="group" aria-label={t("selection")}>
-              <span role="status">{translate(language, "selectedCount", { count: String(chosen.length) })}{hidden > 0 && <> · {translate(language, "hiddenCount", { count: String(hidden) })}</>}</span>
-              <button className="secondary" disabled={!chosen.length} onClick={event => openRetire(chosen, event.currentTarget)}>{t("retire")}</button>
-              <button className="secondary" disabled={!chosen.length} onClick={() => setSelection(new Set())}>{t("clearSelection")}</button>
+              {/* The reasons against retiring stand here, in room kept for them: neither buttons nor rows move. */}
+              <span role="status" id="selection-status">{translate(language, "selectedCount", { count: String(chosen.length) })}{hidden > 0 && <> · {translate(language, "hiddenCount", { count: String(hidden) })}</>}{chosenOnLoan > 0 && <> · {translate(language, "selectedOnLoan", { count: String(chosenOnLoan) })}</>}{tooManyToRetire && <> · {t("retireLimit")}</>}</span>
+              <div className="selection-actions">
+                <button className="secondary" disabled={allShownSelected} onClick={selectShown}>{t("selectShown")}</button>
+                <button className="secondary" disabled={!chosen.length} onClick={event => { editFocus.current = event.currentTarget; setEditing(true); }}>{t("edit")}</button>
+                <button className="secondary" disabled={!chosen.length || chosenOnLoan > 0 || tooManyToRetire} aria-describedby="selection-status" onClick={event => openRetire(chosen, event.currentTarget)}>{t("retire")}</button>
+                <button className="secondary" disabled={!chosen.length} onClick={() => { setSelection(new Set()); selectionBar.current?.focus(); }}>{t("clearSelection")}</button>
+              </div>
             </div>}
-            <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t("itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}{reviewing && <><th>{t("lastLoan")}</th><th>{t("addedOn")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} disabled={!canRetire(item)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => openRecord(item.id)}><Cover url={itemCover(item.id, item.cover)} color={spineColor(item.category)}/><span><strong>{wrapTitle(item.title)}</strong><small className={sortedBy(item, sort, language) ? "shelved" : undefined}>{[sortedBy(item, sort, language), item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}{reviewing && <><td>{lastLoanDate(item) ?? t("neverLent")}</td><td>{calendarDay(item.addedAt)}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => openRecord(item.id)}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t(reviewing ? "noUnusedItems" : filtering ? "noFilterMatch" : "noMatchingItems")}{filtering && window.library && <p><button className="secondary" onClick={clearFilters}>{t("clearFilters")}</button></p>}</div>}</div>
+            <div className="table-wrap"><table><thead><tr>{selectable && <th><span className="sr-only">{t("selection")}</span></th>}<th>{t("itemColumn")}</th><th>{t("categoryColumn")}</th><th>{t("statusColumn")}</th><th>{t("itemNumberColumn")}</th>{retiredView && <><th>{t("retiredOn")}</th><th>{t("reason")}</th></>}{reviewing && <><th>{t("lastLoan")}</th><th>{t("addedOn")}</th></>}<th><span className="sr-only">{t("details")}</span></th></tr></thead><tbody>{filtered.map(item => <tr key={item.id}>{selectable && <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: item.title, number: item.catalogId ?? item.id })} checked={selection.has(item.id)} onChange={() => toggle(item.id)}/></td>}<td><button className="book-link" onClick={() => openRecord(item.id)}><Cover url={itemCover(item.id, item.cover)} color={spineColor(item.category)}/><span><strong>{wrapTitle(item.title)}</strong><small className={sortedBy(item, sort, language) ? "shelved" : undefined}>{[sortedBy(item, sort, language), item.author, item.year].filter(Boolean).join(" · ")}</small></span></button></td><td>{item.category}</td><td><Status book={item} language={language}/></td><td className="muted">{item.catalogId ?? item.id}</td>{retiredView && item.retirement && <><td>{item.retirement.date}</td><td>{t(reasonKeys[item.retirement.reason])}</td></>}{reviewing && <><td>{lastLoanDate(item) ?? t("neverLent")}</td><td>{calendarDay(item.addedAt)}</td></>}<td><button className="row-arrow" aria-label={`${item.title} ${t("view")}`} onClick={() => openRecord(item.id)}><ChevronRight size={18}/></button></td></tr>)}</tbody></table>{filtered.length === 0 && <div className="empty">{t(reviewing ? "noUnusedItems" : filtering ? "noFilterMatch" : "noMatchingItems")}{filtering && window.library && <p><button className="secondary" onClick={clearFilters}>{t("clearFilters")}</button></p>}</div>}</div>
           </div>
         </section>}
       </main>
@@ -539,6 +584,7 @@ function App() {
       <footer>MiniBiblio <span>{t("footer")}</span></footer>
     </div>
     {discarding && <DiscardDialog language={language} container={appElement} finalFocus={discardFocus} onKeep={() => setDiscarding(false)} onDiscard={discardAndSearch}/>}
+    {editing && window.library && <EditDialog api={window.library.parity} books={chosen} displayed={displayed} collection={books.filter(item => !item.retirement)} language={language} container={appElement} finalFocus={editFocus} onClose={closeEdit} onSaved={edited} onRefused={async () => showReloaded(await api.listBooks())}/>}
     {retiring && window.library && <RetireDialog api={window.library.acquisitions} books={retiring} language={language} container={appElement} finalFocus={retireFocus} onClose={() => setRetiring(null)} onRetired={retired}/>}
     <Dialog.Root open={checkingOut} onOpenChange={(open) => { if (!open) closeDialog(); }}>
     <Dialog.Portal container={appElement}>
