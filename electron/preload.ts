@@ -50,6 +50,7 @@ const api: DesktopLibraryApi = {
   lookup: {
     find: isbn => ipcRenderer.invoke("lookup:find", isbn)
   },
+  openLabels: request => ipcRenderer.invoke("labels:open", request),
   chooseLegacyExport: () => ipcRenderer.invoke("legacy:choose"),
   commitLegacyExport: () => ipcRenderer.invoke("legacy:commit")
 };

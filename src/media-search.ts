@@ -1,12 +1,14 @@
 import type { Book } from "./api";
+import { matchInventoryNumber } from "./inventory-match";
 
 function normalizeIsbn(value: string) {
   return value.replace(/[\s-]/g, "").toLocaleLowerCase("de");
 }
 
 /**
- * The order of the matches that are not exact: "input" leaves them as given, a comparator sorts them. Without one, those
- * found by title, author, number, ISBN or borrower alone come before those that need another detail.
+ * The order within each group of matches: "input" leaves them as given, a comparator sorts them. Without one, those
+ * that are not exact and are found by title, author, number, ISBN or borrower alone come before those that need another
+ * detail. The copy whose inventory number was entered comes first, then those with the ISBN, then the others.
  */
 export type SearchOrder = "input" | ((a: Book, b: Book) => number);
 
@@ -17,15 +19,17 @@ export function searchMedia(books: Book[], query: string, order?: SearchOrder): 
 
   const words = term.split(/\s+/);
   const isbn = normalizeIsbn(term);
-  const exact: Book[] = [];
+  const match = matchInventoryNumber(query, books);
+  const numbered = new Set(match.kind === "one" ? [match.copy] : match.kind === "several" ? match.copies : []);
+  const sameIsbn: Book[] = [];
   const direct: Book[] = [];
   const other: Book[] = [];
   const holds = (searchable: string) => words.every(word => searchable.includes(word));
 
   for (const book of books) {
-    const inventoryNumber = (book.catalogId ?? book.id).toLocaleLowerCase("de");
-    if (inventoryNumber === term || (isbn && isbn === normalizeIsbn(book.isbn))) {
-      exact.push(book);
+    if (numbered.has(book)) continue;
+    if (isbn && isbn === normalizeIsbn(book.isbn)) {
+      sameIsbn.push(book);
       continue;
     }
 
@@ -34,5 +38,5 @@ export function searchMedia(books: Book[], query: string, order?: SearchOrder): 
     else if (holds(`${names} ${book.callNumber ?? ""} ${book.series ?? ""} ${book.category ?? ""} ${book.location ?? ""} ${book.publisher ?? ""}`.toLocaleLowerCase("de"))) (order ? direct : other).push(book);
   }
 
-  return [...exact, ...sorted(direct), ...other];
+  return [...sorted([...numbered]), ...sorted(sameIsbn), ...sorted(direct), ...other];
 }

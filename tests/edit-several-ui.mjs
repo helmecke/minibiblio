@@ -886,7 +886,7 @@ async function layout() {
   await add(Array.from({ length: 510 }, (_, index) => ({ title: `Band ${index + 1}`, genre: long(index % 40 < 20 ? 100 : 30, `K${index % 40}`), location: long(100, "Regal"), series: index % 2 ? "x".repeat(255) : long(255, `Reihe ${index % 7}`), min_age: String(index % 9) })));
   await lend(["Band 2"]);
   await reload();
-  for (const theme of ["light", "dark"]) for (const next of ["de", "en"]) for (const width of [1366, 1050, 900, 701]) {
+  for (const theme of ["light", "dark"]) for (const next of ["de", "en"]) for (const width of [1366, 1321, 1320, 1210, 1201, 1050, 900, 701]) {
     const label = `${width} ${next} ${theme}`;
     await page.setViewportSize({ width, height: 688 });
     await language(next);

@@ -25,6 +25,7 @@ import SettingsScreen from "./screens/SettingsScreen";
 import LegacyImport, { type LegacyImportApi } from "./LegacyImport";
 import RetireDialog from "./RetireDialog";
 import EditDialog from "./EditDialog";
+import LabelDialog from "./LabelDialog";
 import DiscardDialog from "./DiscardDialog";
 import { hasUnsaved, useUnsaved } from "./unsaved";
 import { wrapTitle } from "./wrap-title";
@@ -67,6 +68,10 @@ function App() {
   const [editing, setEditing] = useState(false);
   /** Where focus goes when it closes. */
   const editFocus = useRef<HTMLElement | null>(null);
+  /** The copies the label dialog is open for. */
+  const [labelling, setLabelling] = useState<Book[] | null>(null);
+  /** Where focus goes when it closes. */
+  const labelFocus = useRef<HTMLElement | null>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   /** Copies selected for retiring or editing. Search and filter keep it; leaving the list of all media clears it. */
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set<string>());
@@ -162,7 +167,7 @@ function App() {
       // AltGr reports Ctrl+Alt on Windows, so Alt never counts.
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
       event.preventDefault();
-      if (checkingOut || retiring || editing || discarding) return;
+      if (checkingOut || retiring || editing || labelling || discarding) return;
       if (!hasUnsaved()) return openSearch();
       discardFocus.current = document.activeElement as HTMLElement | null;
       setDiscarding(true);
@@ -229,6 +234,10 @@ function App() {
   const summary = <>{filtered.length} {t(filtered.length === 1 ? "itemCountOne" : "itemCountMany")} {t("shown")}{browserMode && <> · {t("sampleCatalog")}</>}{reviewing && <> · {translate(language, "unusedSince", { date: boundary })}</>}{ageHidden > 0 && <> · {translate(language, "ageHidden", { count: String(ageHidden) })}</>}</>;
   function toggle(id: string) {
     setSelection(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
+  }
+  function openLabels(copies: Book[], trigger: HTMLElement) {
+    labelFocus.current = trigger;
+    setLabelling(copies);
   }
   function openRetire(copies: Book[], trigger: HTMLElement) {
     retireFocus.current = trigger;
@@ -454,6 +463,7 @@ function App() {
                 {screen === "catalog" && parityApi && <>
                   <button className="secondary" onClick={() => openEditor(book.id)}>{t("edit")}</button>
                   <button className="secondary" onClick={() => openEditor("new", book.id)}>{t("addAnotherCopy")}</button>
+                  {!book.retirement && window.library && <button className="secondary" onClick={event => openLabels([book], event.currentTarget)}>{t("labels")}</button>}
                   {!book.retirement && <button className="secondary" disabled={!canRetire(book)} onClick={event => openRetire([book], event.currentTarget)}>{t("retire")}</button>}
                   <button className="secondary" onClick={() => void deleteCatalog(book.id)}>{t("remove")}</button>
                 </>}
@@ -564,6 +574,7 @@ function App() {
               <div className="selection-actions">
                 <button className="secondary" disabled={allShownSelected} onClick={selectShown}>{t("selectShown")}</button>
                 <button className="secondary" disabled={!chosen.length} onClick={event => { editFocus.current = event.currentTarget; setEditing(true); }}>{t("edit")}</button>
+                <button className="secondary" disabled={!chosen.length} onClick={event => openLabels(chosen, event.currentTarget)}>{t("labels")}</button>
                 <button className="secondary" disabled={!chosen.length || chosenOnLoan > 0 || tooManyToRetire} aria-describedby="selection-status" onClick={event => openRetire(chosen, event.currentTarget)}>{t("retire")}</button>
                 <button className="secondary" disabled={!chosen.length} onClick={() => { setSelection(new Set()); selectionBar.current?.focus(); }}>{t("clearSelection")}</button>
               </div>
@@ -585,6 +596,7 @@ function App() {
     </div>
     {discarding && <DiscardDialog language={language} container={appElement} finalFocus={discardFocus} onKeep={() => setDiscarding(false)} onDiscard={discardAndSearch}/>}
     {editing && window.library && <EditDialog api={window.library.parity} books={chosen} displayed={displayed} collection={books.filter(item => !item.retirement)} language={language} container={appElement} finalFocus={editFocus} onClose={closeEdit} onSaved={edited} onRefused={async () => showReloaded(await api.listBooks())}/>}
+    {labelling && window.library && <LabelDialog api={window.library} books={labelling} language={language} container={appElement} finalFocus={labelFocus} onClose={() => setLabelling(null)}/>}
     {retiring && window.library && <RetireDialog api={window.library.acquisitions} books={retiring} language={language} container={appElement} finalFocus={retireFocus} onClose={() => setRetiring(null)} onRetired={retired}/>}
     <Dialog.Root open={checkingOut} onOpenChange={(open) => { if (!open) closeDialog(); }}>
     <Dialog.Portal container={appElement}>

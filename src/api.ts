@@ -1,5 +1,6 @@
 import type { Catalog, CatalogInput, CatalogStatus, CatalogType, CoverInfo, CsvExportResult, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
 import type { LookupResult } from "./isbn-lookup";
+import type { LabelRequest } from "./labels";
 import type { EditChanges, EditItem } from "./edit-several";
 import type { Language } from "./i18n";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
@@ -54,6 +55,8 @@ export interface DesktopLibraryApi extends LibraryApi {
   parity: ParityBridge;
   acquisitions: AcquisitionsBridge;
   lookup: LookupBridge;
+  /** Makes the PDF of the labels and opens it. */
+  openLabels(request: LabelRequest): Promise<void>;
   chooseLegacyExport(): Promise<ImportSummary | null>;
   commitLegacyExport(): Promise<ImportSummary>;
 }

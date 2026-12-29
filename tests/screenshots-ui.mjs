@@ -248,8 +248,8 @@ try {
   for (theme of ["light", "dark"]) {
     if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
     for (const [language, words, other] of [
-      ["de", { catalog: "Katalog", all: "Angezeigte auswählen", edit: "Bearbeiten", category: "Kategorie", location: "Standort", next: "Weiter" }, "English"],
-      ["en", { catalog: "Catalog", all: "Select all shown", edit: "Edit", category: "Category", location: "Location", next: "Continue" }, "Deutsch"]
+      ["de", { catalog: "Katalog", all: "Angezeigte auswählen", edit: "Bearbeiten", category: "Kategorie", location: "Standort", next: "Weiter", labels: "Etiketten" }, "English"],
+      ["en", { catalog: "Catalog", all: "Select all shown", edit: "Edit", category: "Category", location: "Location", next: "Continue", labels: "Labels" }, "Deutsch"]
     ]) {
       await nav(words.catalog);
       await button(words.all);
@@ -266,6 +266,12 @@ try {
       // A long review scrolls over the page.
       const rest = await dialog.locator(".dialog-actions").evaluate(actions => { const below = actions.getBoundingClientRect().bottom > innerHeight; actions.scrollIntoView({ block: "end" }); return below; });
       if (rest) await shot(`33-dialog-edit-review-${language}-part2`);
+      await closeDialog();
+      // Labels for the same selection: spine labels name the copies without a call number.
+      await button(words.labels);
+      await shot(`34-dialog-labels-spine-${language}`);
+      await dialog.locator("select").first().selectOption("barcode");
+      await shot(`35-dialog-labels-barcode-${language}`);
       await closeDialog();
       await button(other);
     }

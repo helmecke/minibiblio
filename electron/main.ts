@@ -7,6 +7,8 @@ import { pathToFileURL } from "node:url";
 import { openLibrary } from "./database";
 import { clearFolder, readSelection, suggestedName, writeForOpening } from "./files";
 import { summaryHtml } from "./summary-html";
+import { labelHtml } from "./label-html";
+import { isStart, labelKinds, planLabels, sheetById, type LabelKind } from "../src/labels";
 import { translate } from "../src/i18n";
 import { allowedAddress, createLookup, type Fetch } from "./lookup";
 import { createDnbPictures, pictureType } from "./covers";
@@ -37,8 +39,8 @@ if (testDir) {
 let database: ReturnType<typeof openLibrary> | undefined;
 let window: BrowserWindow | undefined;
 let selectedExport: { bytes: Buffer; hash: string } | undefined;
-/** The summary being printed, served from memory only while its hidden window loads it. */
-let summaryPage: string | undefined;
+/** The page being printed, served from memory only while its hidden window loads it. */
+let printPage: string | undefined;
 const MAX_EXPORT = 64 * 1024 * 1024;
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 function id(value: unknown): asserts value is string {
@@ -133,16 +135,31 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   /** Copies written for opening. One folder per profile, so that each run clears only its own. */
   const openedFiles = () => join(app.getPath("temp"), `minibiblio-files-${hash(Buffer.from(app.getPath("userData"))).slice(0, 16)}`);
+  let printing: Promise<unknown> = Promise.resolve();
+  /** One job at a time: they share the address their page is served from. */
+  function printPdf(html: string, margins?: Electron.Margins): Promise<Buffer> {
+    const job = () => print(html, margins);
+    const result = printing.then(job, job);
+    printing = result;
+    return result;
+  }
+  /** Nothing is made or written for a window that staff have closed. */
+  function refuseWhenClosed(): void {
+    if (window?.isDestroyed()) throw new LibraryError("ERR_REQUEST");
+  }
   /** Prints in a window of its own that runs no script and has no bridge. */
-  async function printPdf(html: string): Promise<Buffer> {
-    summaryPage = html;
+  async function print(html: string, margins?: Electron.Margins): Promise<Buffer> {
+    refuseWhenClosed();
+    printPage = html;
     const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
     try {
       await printer.loadURL("minibiblio://app/summary.html");
-      return await printer.webContents.printToPDF({ pageSize: "A4", preferCSSPageSize: true });
-    } finally { summaryPage = undefined; printer.destroy(); }
+      const pdf = await printer.webContents.printToPDF({ pageSize: "A4", preferCSSPageSize: true, ...(margins && { margins }) });
+      refuseWhenClosed();
+      return pdf;
+    } finally { printPage = undefined; printer.destroy(); }
   }
-  app.on("second-instance", () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
+  app.on("second-instance", () => { if (window && !window.isDestroyed()) { if (window.isMinimized()) window.restore(); window.focus(); } });
   app.whenReady().then(async () => {
     const root = resolve(app.getAppPath(), "dist");
     const fetch = lookupFetch();
@@ -164,8 +181,8 @@ else {
       const url = new URL(request.url);
       if (url.hostname !== "app") return new Response("Not found", { status: 404 });
       if (url.pathname === "/summary.html") {
-        return summaryPage === undefined ? new Response("Not found", { status: 404 })
-          : new Response(summaryPage, { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+        return printPage === undefined ? new Response("Not found", { status: 404 })
+          : new Response(printPage, { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
       }
       const picture = /^\/cover\/(item|dnb)\/([^/]+)$/.exec(url.pathname);
       if (picture) return cover(picture[1], decodeURIComponent(picture[2]));
@@ -183,6 +200,8 @@ else {
       webPreferences: { preload: join(__dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false }
     });
     window.setMenu(null);
+    // A hidden print window must not keep the application running.
+    window.on("closed", () => app.quit());
     window.webContents.on("before-input-event", (event, input) => {
       const level = zoomLevel(input, window!.webContents.getZoomLevel());
       if (level === undefined) return;
@@ -359,6 +378,29 @@ else {
       if (result.canceled || !result.filePath) return false;
       backups.writeOutside(result.filePath, await printPdf(html)); return true;
     });
+    register("labels:open", 1, async value => {
+      object(value, ["itemIds", "kind", "sheet", "start", "outlines"]);
+      const { itemIds, kind, start, outlines } = value;
+      // Without the cap of `list`: only retiring is limited.
+      if (!Array.isArray(itemIds) || !itemIds.length) throw new LibraryError("ERR_INPUT");
+      for (const itemId of itemIds) id(itemId);
+      if (new Set(itemIds).size !== itemIds.length) throw new LibraryError("ERR_INPUT");
+      const sheet = sheetById(value.sheet as string);
+      if (!labelKinds.includes(kind as LabelKind) || !sheet || !isStart(sheet, start as number) || typeof outlines !== "boolean") throw new LibraryError("ERR_INPUT");
+      // All text on a label comes from the records, so that none is out of date.
+      const records = new Map(library.listBooks().map(book => [book.id, book]));
+      const copies = (itemIds as string[]).map(itemId => {
+        const book = records.get(itemId);
+        if (!book) throw new LibraryError("ERR_NOT_FOUND");
+        if (book.retirement) throw new LibraryError("ERR_RETIRED");
+        return book;
+      });
+      const { labels } = planLabels(copies, kind as LabelKind, sheet);
+      if (!labels.length) throw new LibraryError("ERR_INPUT");
+      const pdf = await printPdf(labelHtml(labels, kind as LabelKind, sheet, start as number, outlines), { top: 0, bottom: 0, left: 0, right: 0 });
+      // openPath reports failure as a non-empty string.
+      if (await shell.openPath(writeForOpening(openedFiles(), "labels.pdf", pdf, "labels"))) throw new LibraryError("ERR_FILE_OPEN");
+    });
     register("acquisitions:closeYear", 1, year => { integer(year); return acquisitions.closeYear(year); });
     register("acquisitions:reopenYear", 1, year => { integer(year); return acquisitions.reopenYear(year); });
     register("legacy:choose", 0, async () => {
@@ -391,5 +433,6 @@ else {
     app.quit();
   });
   app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", () => { database?.close(); clearFolder(openedFiles()); });
+  // Closing the last window and the closed main window both ask to quit; the database closes once.
+  app.on("before-quit", () => { database?.close(); database = undefined; clearFolder(openedFiles()); });
 }
