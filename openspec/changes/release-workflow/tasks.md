@@ -6,8 +6,8 @@
 
 ## 2. Release workflow
 
-- [ ] 2.1 Add `.github/workflows/release.yml` with the dispatch job; verify it parses with `actionlint` and that its bump commands, run locally, change only the manifest, lockfile and installer file names
-- [ ] 2.2 Add the build and publish jobs; verify with `actionlint` and that `npm run package:win` produces the file the job uploads
+- [x] 2.1 Add `.github/workflows/release.yml` with the dispatch job; verify it parses with `actionlint` and that its bump commands, run locally, change only the manifest, lockfile and installer file names
+- [x] 2.2 Add the build and publish jobs; verify with `actionlint` and that `npm run package:win` produces the file the job uploads
 
 ## 3. Documentation
 
