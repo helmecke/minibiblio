@@ -10,6 +10,8 @@ export const labelKinds: LabelKind[] = ["spine", "barcode"];
 export type Sheet = {
   /** HERMA's number. */
   id: string;
+  /** The label size as HERMA names it. */
+  size: string;
   columns: number; rows: number; width: number; height: number;
   left: number; top: number; columnGap: number; rowGap: number;
   /** Free space kept inside each label for text. */
@@ -20,11 +22,11 @@ export type Sheet = {
 
 /** From HERMA's die templates (Stanzvorlagen), smallest first. */
 export const sheets: Sheet[] = [
-  { id: "4270", columns: 5, rows: 13, width: 38.1, height: 21.2, left: 9.75, top: 10.7, columnGap: 0, rowGap: 0, insetSide: 2, insetTop: 1.5, barInset: 1 },
-  { id: "4272", columns: 4, rows: 11, width: 48.26, height: 25.4, left: 8.48, top: 8.8, columnGap: 0, rowGap: 0, insetSide: 2, insetTop: 1.5, barInset: 1 },
-  { id: "4677", columns: 3, rows: 7, width: 63.5, height: 38.1, left: 7.21, top: 15.15, columnGap: 2.54, rowGap: 0, insetSide: 3, insetTop: 2, barInset: 1 },
+  { id: "4270", size: "38.1 × 21.2", columns: 5, rows: 13, width: 38.1, height: 21.2, left: 9.75, top: 10.7, columnGap: 0, rowGap: 0, insetSide: 2, insetTop: 1.5, barInset: 1 },
+  { id: "4272", size: "48.3 × 25.4", columns: 4, rows: 11, width: 48.26, height: 25.4, left: 8.48, top: 8.8, columnGap: 0, rowGap: 0, insetSide: 2, insetTop: 1.5, barInset: 1 },
+  { id: "4677", size: "63.5 × 38.1", columns: 3, rows: 7, width: 63.5, height: 38.1, left: 7.21, top: 15.15, columnGap: 2.54, rowGap: 0, insetSide: 3, insetTop: 2, barInset: 1 },
   // Without a border: most printers leave about 4 mm unprinted.
-  { id: "4464", columns: 3, rows: 8, width: 70, height: 37.125, left: 0, top: 0, columnGap: 0, rowGap: 0, insetSide: 5, insetTop: 4, barInset: 3 }
+  { id: "4464", size: "70 × 37", columns: 3, rows: 8, width: 70, height: 37.125, left: 0, top: 0, columnGap: 0, rowGap: 0, insetSide: 5, insetTop: 4, barInset: 3 }
 ];
 export const sheetById = (id: string) => sheets.find(sheet => sheet.id === id);
 export const defaultSheets: Record<LabelKind, string> = { spine: "4270", barcode: "4677" };

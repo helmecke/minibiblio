@@ -54,7 +54,12 @@ try {
   // Retiring belongs to the desktop application: no selection, retire action or retired view here.
   assert.equal(await page.locator("tbody input[type=checkbox]").count(), 0);
   // Neither is there a selection to fill or to edit.
-  for (const name of ["Angezeigte auswählen", "Bearbeiten"]) assert.equal(await page.getByRole("button", { name, exact: true }).count(), 0, name);
+  for (const name of ["Angezeigte auswählen", "Bearbeiten", "Etiketten"]) assert.equal(await page.getByRole("button", { name, exact: true }).count(), 0, name);
+  // Labels need the desktop: not in the list above, and not on a record.
+  await page.locator("tbody .book-link").first().click();
+  await page.locator(".detail-head").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Etiketten", exact: true }).count(), 0);
+  await page.locator(".back").click();
   assert.equal(await page.getByRole("button", { name: /Ausgesondert|Aussondern/ }).count(), 0);
   // Neither are filters and sorting: only the availability filter is offered. The search matches the category here too.
   assert.equal(await page.getByRole("button", { name: /^Filter/ }).count(), 0);

@@ -82,7 +82,7 @@ The barcode therefore holds the stored number verbatim. Trimming it would drop t
 
 ### Where labels are offered
 
-"Labels" stands in `.selection-actions` before Retire and is disabled only with an empty selection; copies on loan get labels too. On the item page it stands with Edit and Retire, under the same condition (`screen === "catalog"`, not retired), so media opened from Loans or a person page offer no labels.
+"Labels" stands in `.selection-actions` before Retire and is disabled only with an empty selection; copies on loan get labels too. On the item page it stands with Edit and Retire, under the same condition (`screen === "catalog"`, not retired), so media opened from Loans or a person page offer no labels. The fourth button leaves the longest hints of the bar too little room just above the 1200 px breakpoint, so there (1201 to 1320 px) the text keeps room for a third line, as below 900 px; no button or row moves.
 
 ### Dialog and remembered choices
 

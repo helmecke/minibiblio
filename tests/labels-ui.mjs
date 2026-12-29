@@ -88,8 +88,8 @@ function scan(page, where) {
 }
 
 let app, page;
-async function launch() {
-  app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: dir } });
+async function launch(profile = dir) {
+  app = await electron.launch({ args: ["."], env: { ...process.env, MINIBIBLIO_TEST_DIR: profile } });
   page = await app.firstWindow();
   page.setDefaultTimeout(15000);
   await page.locator(".search input").waitFor();
@@ -101,8 +101,9 @@ const opened = () => app.evaluate(() => globalThis.opened);
 /** Adds copies with these inventory numbers, which only an import can choose, and returns their record ids. */
 const add = copies => page.evaluate(async copies => {
   const cell = value => `"${String(value ?? "").replaceAll('"', '""')}"`;
-  const lines = copies.map(copy => [copy.catalog_id, copy.title, copy.call_number, ""].map(cell).join(";"));
-  await window.library.parity.importCsv(new TextEncoder().encode(["catalog_id;title;call number;MiniBiblio-CSV 1", ...lines].join("\r\n")), { duplicate_handling: "skip", default_language: "German" });
+  const fields = ["catalog_id", "title", "call_number", "genre", "location", "language", "min_age"];
+  const lines = copies.map(copy => [...fields.map(field => copy[field]), ""].map(cell).join(";"));
+  await window.library.parity.importCsv(new TextEncoder().encode(["catalog_id;title;call number;category;location;language;recommended from (age);MiniBiblio-CSV 1", ...lines].join("\r\n")), { duplicate_handling: "skip", default_language: "German" });
   const ids = new Map((await window.library.listBooks()).map(book => [book.catalogId, book.id]));
   return copies.map(copy => ids.get(copy.catalog_id));
 }, copies);
@@ -325,6 +326,308 @@ async function pictures() {
   console.log(`label pictures: ${screenshots}`);
 }
 
+// The dialog, the buttons and the search, in a profile of their own.
+const dialog = () => page.getByRole("dialog");
+const bar = (name = "Auswahl") => page.getByRole("group", { name });
+const button = (scope, name) => scope.getByRole("button", { name, exact: true });
+const search = () => page.locator(".search input");
+const sidebar = name => button(page.locator(".sidebar nav"), name);
+const kindSelect = () => dialog().getByRole("combobox", { name: /^(Art|Kind)/ });
+const sheetSelect = () => dialog().getByRole("combobox", { name: /^(Etikettenbogen|Label sheet)/ });
+const startField = () => dialog().getByRole("spinbutton");
+const outlinesBox = () => dialog().getByRole("checkbox");
+const confirm = () => dialog().locator("button.primary");
+const count = () => dialog().locator(".label-count").innerText();
+const position = () => dialog().locator("#label-position").innerText();
+const skipped = async () => Object.fromEntries(await dialog().locator(".label-skipped").evaluateAll(groups => groups.map(group => [group.querySelector("p").textContent, [...group.querySelectorAll("li")].map(entry => entry.textContent)])));
+const rows = () => page.locator("tbody tr td.muted").evaluateAll(cells => cells.map(cell => cell.textContent));
+const lastOpened = async () => readPdf((await opened()).at(-1));
+const openedTexts = async () => (await lastOpened()).flatMap(made => made.texts.map(text => text.text));
+const closed = () => dialog().waitFor({ state: "hidden" });
+const activeText = () => page.evaluate(() => document.activeElement?.textContent);
+const settings = async () => [await kindSelect().inputValue(), await sheetSelect().inputValue(), await startField().inputValue(), await outlinesBox().isChecked()];
+const cancel = async () => { await page.keyboard.press("Escape"); await closed(); };
+
+const probes = [
+  { catalog_id: "2/2026", title: "Probe Zwei", call_number: "Kri Lin" },
+  { catalog_id: "10/2025", title: "Probe Zehn", call_number: "Jug" },
+  { catalog_id: "1/2026", title: "Probe Eins" },
+  { catalog_id: "L".repeat(18), title: "Probe Lang" },
+  { catalog_id: "S".repeat(19), title: "Probe Sehr lang" },
+  { catalog_id: "Ä-1", title: "Probe Umlaut" }
+];
+const probeNames = probes.map(probe => `${probe.catalog_id} · ${probe.title}`);
+
+async function selectProbes(selectShown = "Angezeigte auswählen", name = "Auswahl") {
+  await search().fill("Probe");
+  await button(bar(name), selectShown).click();
+}
+
+/** Both languages and themes, at the window sizes staff use: nothing covered, clipped or out of reach of the pointer. */
+async function layout() {
+  const words = {
+    de: { catalog: "Katalog", bar: "Auswahl", all: "Angezeigte auswählen", clear: "Auswahl aufheben", labels: "Etiketten", view: "ansehen", other: "English", retire: "Aussondern" },
+    en: { catalog: "Catalog", bar: "Selection", all: "Select all shown", clear: "Clear selection", labels: "Labels", view: "view", other: "Deutsch", retire: "Retire" }
+  };
+  /** Every button lies within the window, clear of the others, and takes a click where it is. */
+  async function reachable(scope, what) {
+    const boxes = [];
+    for (const control of await scope.locator("button:visible, select:visible, input:visible, ul[tabindex]:visible").all()) {
+      await control.scrollIntoViewIfNeeded();
+      const box = await control.boundingBox(), { width, height } = page.viewportSize();
+      const name = `${what}: ${await control.evaluate(el => el.textContent.slice(0, 30) || el.tagName)}`;
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width + 0.5 && box.y + box.height <= height + 0.5, `${name} leaves the window`);
+      // A trial click fails on what another element covers.
+      if (await control.isEnabled()) await control.click({ trial: true });
+      assert.equal(await control.evaluate(el => el.tagName === "BUTTON" && el.scrollWidth > el.clientWidth + 1), false, `${name} is clipped`);
+      boxes.push({ name, box });
+    }
+    for (const [index, a] of boxes.entries()) for (const b of boxes.slice(index + 1)) {
+      if (a.box.y !== b.box.y) continue;
+      assert.ok(a.box.x + a.box.width <= b.box.x + 0.5 || b.box.x + b.box.width <= a.box.x + 0.5, `${a.name} and ${b.name} overlap`);
+    }
+  }
+  const themes = ["light", "dark"];
+  for (const theme of themes) {
+    if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
+    for (const [language, w] of Object.entries(words)) {
+      if (language === "en") await button(page, words.de.other).click();
+      for (const width of [1366, 1050, 900, 710]) {
+        const what = `${width} ${language} ${theme}`;
+        await page.setViewportSize({ width, height: 688 });
+        await sidebar(w.catalog).count().then(async found => found ? sidebar(w.catalog).click() : page.locator(".sidebar nav button").first().click());
+        await search().fill("Probe");
+        await button(bar(w.bar), w.all).click();
+        await reachable(bar(w.bar), what);
+        await page.screenshot({ path: join(screenshots, `bar-${width}-${language}-${theme}.png`) });
+        await button(bar(w.bar), w.labels).click();
+        for (const kind of ["spine", "barcode"]) {
+          await kindSelect().selectOption(kind);
+          assert.equal(await dialog().evaluate(el => el.scrollWidth <= el.clientWidth), true, `${what}: nothing sticks out of the dialog`);
+          await reachable(dialog(), `${what} ${kind}`);
+          await dialog().evaluate(el => { el.parentElement.scrollTop = 0; });
+          await page.screenshot({ path: join(screenshots, `dialog-${kind}-${width}-${language}-${theme}.png`) });
+          if (await dialog().evaluate(el => el.parentElement.scrollHeight > el.parentElement.clientHeight)) {
+            await dialog().evaluate(el => { el.parentElement.scrollTop = el.parentElement.scrollHeight; });
+            await page.screenshot({ path: join(screenshots, `dialog-${kind}-${width}-${language}-${theme}-end.png`) });
+          }
+        }
+        // The pointer closes it, and the focus returns.
+        await dialog().locator("button.secondary").click();
+        await closed();
+        assert.equal(await activeText(), w.labels);
+        await button(bar(w.bar), w.clear).click();
+        await button(page, `Probe Zehn ${w.view}`).click();
+        await reachable(page.locator(".detail-actions"), `${what} item`);
+        await page.screenshot({ path: join(screenshots, `item-${width}-${language}-${theme}.png`) });
+      }
+      if (language === "en") await button(page, words.en.other).click();
+    }
+  }
+}
+
+async function screens() {
+  const profile = await mkdtemp(join(tmpdir(), "minibiblio-test-"));
+  await launch(profile);
+  await add(probes);
+  await page.evaluate(async () => {
+    const { parity } = window.library;
+    await parity.savePatron({ first_name: "Fiktiv", last_name: "Person", email: "", phone: "", address: "", birthdate: "", status: "active" });
+    const [patron] = await window.library.listPatrons();
+    await window.library.checkout((await window.library.listBooks()).find(book => book.title === "Probe Zwei").id, patron.id);
+  });
+  await page.reload();
+  await search().waitFor();
+  const labelsButton = () => button(bar(), "Etiketten");
+  assert.equal(await labelsButton().isDisabled(), true, "nothing is selected");
+
+  // A selection with a copy on loan, opened by keyboard: the copies without a label are named before the PDF is made.
+  await selectProbes();
+  await labelsButton().focus();
+  await page.keyboard.press("Enter");
+  await dialog().waitFor();
+  assert.equal(await dialog().getByRole("heading").innerText(), "Etiketten drucken");
+  assert.equal(await kindSelect().evaluate(el => el === document.activeElement), true, "focus starts on the first field");
+  assert.deepEqual(await settings(), ["spine", "4270", "1", false], "without an earlier choice");
+  assert.deepEqual(await sheetSelect().locator("option").allTextContents(), ["HERMA 4270 (38,1 × 21,2 mm, 65)", "HERMA 4272 (48,3 × 25,4 mm, 44)", "HERMA 4677 (63,5 × 38,1 mm, 21)", "HERMA 4464 (70 × 37 mm, 24)"]);
+  assert.match(await dialog().innerText(), /Mit 100 % drucken.*Normalpapier/s);
+  assert.deepEqual(await skipped(), { "Ohne Signatur, kein Rückenschild:": ["1/2026 · Probe Eins", probeNames[5], probeNames[3], probeNames[4]] });
+  assert.equal(await count(), "2 Etiketten auf 1 Blatt");
+  assert.equal(await position(), "Reihe 1, Spalte 1");
+  await startField().fill("7");
+  assert.equal(await position(), "Reihe 2, Spalte 2");
+  await startField().fill("65");
+  assert.equal(await count(), "2 Etiketten auf 2 Blatt");
+  assert.equal(await position(), "Reihe 13, Spalte 5");
+  for (const outside of ["0", "66", "", "-1", "1.5"]) {
+    await startField().fill(outside);
+    assert.equal(await confirm().isDisabled(), true, `start "${outside}"`);
+    assert.equal(await position(), "Eine Zahl von 1 bis 65 eingeben.");
+    assert.equal(await startField().getAttribute("aria-invalid"), "true");
+  }
+  await startField().press("Enter");
+  assert.equal((await opened()).length, 0, "Enter does not get past the disabled button");
+  await startField().fill("7");
+
+  await kindSelect().selectOption("barcode");
+  assert.equal(await sheetSelect().inputValue(), "4677");
+  assert.deepEqual(await skipped(), {
+    "Nummer zu lang für diesen Bogen, breiteres Etikett wählen:": [probeNames[3]],
+    "Nummer zu lang für alle angebotenen Bögen:": [probeNames[4]],
+    "Nummer nicht als Barcode darstellbar:": [probeNames[5]]
+  });
+  assert.equal(await count(), "3 Etiketten auf 1 Blatt");
+  await sheetSelect().selectOption("4464");
+  assert.deepEqual(Object.keys(await skipped()), ["Nummer zu lang für alle angebotenen Bögen:", "Nummer nicht als Barcode darstellbar:"], "a wider label takes it");
+  assert.equal(await count(), "4 Etiketten auf 1 Blatt");
+
+  // Ctrl+F is ignored; Escape changes nothing and returns the focus.
+  await page.keyboard.press("Control+f");
+  assert.equal(await dialog().count(), 1);
+  await cancel();
+  assert.equal(await activeText(), "Etiketten");
+  assert.equal((await opened()).length, 0);
+  const selection = "6 ausgewählt · 1 ausgeliehen – zum Aussondern abwählen";
+  assert.equal(await bar().getByRole("status").innerText(), selection);
+  await labelsButton().click();
+  assert.deepEqual(await settings(), ["spine", "4270", "1", false], "nothing was made, nothing is remembered");
+
+  // A failing viewer is reported and keeps the settings and the selection.
+  await kindSelect().selectOption("barcode");
+  await sheetSelect().selectOption("4272");
+  await startField().fill("5");
+  await outlinesBox().check();
+  await stubOpener("no viewer");
+  await confirm().click();
+  await dialog().getByRole("alert").getByText("Das PDF konnte nicht geöffnet werden.").waitFor();
+  assert.deepEqual(await settings(), ["barcode", "4272", "5", true]);
+  assert.equal(await confirm().isEnabled(), true);
+  await stubOpener("");
+  await confirm().click();
+  await closed();
+  assert.equal(basename((await opened()).at(-1)), "labels.pdf");
+  assert.equal(await activeText(), "Etiketten");
+  assert.equal(await bar().getByRole("status").innerText(), selection, "the selection stays");
+  const [sheetPage] = await lastOpened();
+  assert.equal(sheetPage.strokes.length, 44, "outlines of every position");
+  assert.deepEqual([4, 5, 6].map(slot => scan(sheetPage, area("4272", slot)).text), ["10/2025", "1/2026", "2/2026"], "from position 5, in inventory number order, the copy on loan among them");
+
+  // Outlines off and start 1 again; a sheet is remembered for each kind, also after a restart.
+  await labelsButton().click();
+  assert.deepEqual(await settings(), ["barcode", "4272", "1", false]);
+  await kindSelect().selectOption("spine");
+  await sheetSelect().selectOption("4464");
+  await confirm().click();
+  await closed();
+  assert.deepEqual((await openedTexts()).sort(), ["Jug", "Kri", "Lin"]);
+  await labelsButton().click();
+  await kindSelect().selectOption("barcode");
+  await startField().fill("9");
+  await outlinesBox().check();
+  await confirm().click();
+  await closed();
+  await app.close();
+  await launch(profile);
+  await selectProbes();
+  await labelsButton().click();
+  assert.deepEqual(await settings(), ["barcode", "4272", "1", false]);
+  await kindSelect().selectOption("spine");
+  assert.equal(await sheetSelect().inputValue(), "4464");
+  await cancel();
+  await page.evaluate(() => { localStorage.setItem("labelKind", "poster"); localStorage.setItem("labelSheetSpine", "4000"); });
+  await labelsButton().click();
+  assert.deepEqual(await settings(), ["spine", "4270", "1", false], "unknown values are ignored");
+  await cancel();
+
+  // Nothing printable: no PDF can be opened.
+  await button(bar(), "Auswahl aufheben").click();
+  await page.getByRole("checkbox", { name: "Probe Eins (1/2026) auswählen" }).check();
+  await labelsButton().click();
+  assert.equal(await count(), "Kein Etikett für diese Auswahl.");
+  assert.equal(await confirm().isDisabled(), true);
+  await cancel();
+  await button(bar(), "Auswahl aufheben").click();
+
+  // The other language.
+  await button(page, "English").click();
+  await selectProbes("Select all shown", "Selection");
+  await button(bar("Selection"), "Labels").click();
+  assert.equal(await dialog().getByRole("heading").innerText(), "Print labels");
+  await kindSelect().selectOption("barcode");
+  await sheetSelect().selectOption("4677");
+  assert.equal(await count(), "3 labels on 1 sheet");
+  assert.equal(await position(), "Row 1, column 1");
+  assert.deepEqual(Object.keys(await skipped()), ["Number too long for this sheet, choose a wider label:", "Number too long for every sheet:", "Number cannot be shown as a barcode:"]);
+  await kindSelect().selectOption("spine");
+  assert.deepEqual(Object.keys(await skipped()), ["No call number, no spine label:"]);
+  assert.equal(await sheetSelect().locator("option").first().textContent(), "HERMA 4270 (38.1 × 21.2 mm, 65)");
+  await cancel();
+  await button(page, "Deutsch").click();
+
+  // One copy from its page, on loan too: labels are offered, retiring is not.
+  await search().fill("2/2026");
+  await button(page, "Probe Zwei ansehen").click();
+  const actions = page.locator(".detail-actions");
+  assert.equal(await button(actions, "Aussondern").isDisabled(), true);
+  await button(actions, "Etiketten").click();
+  await kindSelect().selectOption("spine");
+  assert.equal(await count(), "1 Etikett auf 1 Blatt");
+  await confirm().click();
+  await closed();
+  assert.deepEqual(await openedTexts(), ["Kri", "Lin"], "this copy only");
+  assert.equal(await activeText(), "Etiketten");
+
+  // Not for media opened from Loans.
+  await sidebar("Ausleihe").click();
+  await page.locator("tbody .book-link").first().click();
+  await page.locator(".detail-head").waitFor();
+  assert.equal(await button(page, "Etiketten").count(), 0);
+
+  // Not for retired copies.
+  await page.evaluate(async () => {
+    const book = (await window.library.listBooks()).find(book => book.title === "Probe Umlaut");
+    await window.library.acquisitions.retire({ itemIds: [book.id], date: "2020-01-02", reason: "worn_out", note: "" });
+  });
+  await sidebar("Katalog").click();
+  await button(page, "Ausgesondert").click();
+  await button(page, "Probe Umlaut ansehen").waitFor();
+  assert.equal(await button(page, "Etiketten").count(), 0);
+  await button(page, "Probe Umlaut ansehen").click();
+  await page.locator(".detail-head").waitFor();
+  assert.equal(await button(page, "Etiketten").count(), 0);
+
+  // What a scanner types lists that copy first.
+  const shelved = { location: "Regal", language: "German", min_age: "10" };
+  await add([{ catalog_id: "11/2026", title: "Probe Elf" }, { catalog_id: "A1", title: "Probe A" }, { catalog_id: "a1", title: "Probe a" }, { catalog_id: " A1", title: "Probe Leer" },
+    { catalog_id: "V1", title: "Probe V gross", genre: "Roman", ...shelved },
+    { catalog_id: "v1", title: "Probe v klein", genre: "Krimi", ...shelved },
+    { catalog_id: "7/2026", title: "Nennt V1", genre: "Krimi", ...shelved }]);
+  await sidebar("Katalog").click();
+  await button(page, "Alle Medien").click();
+  await page.getByRole("checkbox", { name: /^Probe Elf / }).waitFor();
+  await search().fill("1/2026");
+  assert.deepEqual((await rows()).slice(0, 2), ["1/2026", "11/2026"]);
+  for (const number of [" A1", "A1", "a1"]) {
+    await search().fill(number);
+    assert.equal((await rows())[0], number);
+  }
+  // Behind every filter: a hidden exact number leaves the listed variant first.
+  await search().fill("V1");
+  assert.equal((await rows())[0], "V1");
+  await button(page, "Filter").click();
+  const filter = name => page.getByRole("group", { name: "Filter" }).locator("label").filter({ hasText: new RegExp(`^${name}`) }).locator("select, input");
+  await filter("Kategorie").selectOption("Krimi");
+  await filter("Standort").selectOption("Regal");
+  await filter("Sprache").selectOption("German");
+  await filter("Medientyp").selectOption("book");
+  await filter("Geeignet für Alter").fill("12");
+  await page.getByRole("checkbox", { name: "Nur verfügbare Medien" }).check();
+  assert.deepEqual(await rows(), ["v1", "7/2026"]);
+  await layout();
+  await app.close();
+  app = undefined;
+}
+
 try {
   await launch();
   await seed();
@@ -335,7 +638,10 @@ try {
   await failures();
   await manyCopies();
   await pictures();
-  console.log("labels-ui passed");
+  await app.close();
+  app = undefined;
+  await screens();
+  console.log(`screenshots: ${screenshots}\nlabels-ui passed`);
 } finally {
   await app?.close();
 }
