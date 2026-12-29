@@ -1,0 +1,152 @@
+name: Release
+
+# 1. Dispatch from main: opens a pull request from release/v<version>.
+# 2. Merge it: builds the unsigned installer, then creates tag and release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version step
+        type: choice
+        required: true
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+  pull_request:
+    types: [closed]
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  propose:
+    name: Open version pull request
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Set the new version and open the pull request
+        env:
+          BUMP: ${{ inputs.bump }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm version "$BUMP" --no-git-tag-version
+          version=$(node -p "require('./package.json').version")
+          branch="release/v$version"
+
+          taken=$(git ls-remote origin "refs/tags/v$version" "refs/heads/$branch")
+          if [ -n "$taken" ]; then
+            echo "::error::Tag v$version or branch $branch already exists."
+            exit 1
+          fi
+
+          # Only the installer file names: other version mentions are history.
+          sed -i -E "s/MiniBiblio Setup [0-9]+\.[0-9]+\.[0-9]+\.exe/MiniBiblio Setup $version.exe/g" DESKTOP.md
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "chore(release): v$version"
+          git push origin "$branch"
+
+          gh pr create --base main --head "$branch" --title "Release v$version" --body "Sets the version to $version.
+
+          Press **Approve workflows to run** to start CI. Merging this pull request creates the tag \`v$version\` and publishes a release with the unsigned Windows installer."
+
+  build:
+    name: Build installer
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'release/v')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout the merge commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Check the version against the branch name
+        id: version
+        shell: bash
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$BRANCH" != "release/v$version" ]; then
+            echo "::error::Branch $BRANCH does not match version $version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install locked desktop dependencies
+        run: npm ci
+      - name: Run headless checks
+        run: npm test
+      - name: Build the unsigned installer
+        run: npm run package:win:unsigned -- --publish never
+      - name: Check installer safety configuration (static)
+        run: npm run test:installer-safety
+      - name: Name the download and record its hash
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # GitHub rewrites spaces in asset names, so choose a name without them.
+          mkdir download
+          cp "release/MiniBiblio Setup $VERSION.exe" "download/MiniBiblio-Setup-$VERSION.exe"
+          cd download
+          sha256sum "MiniBiblio-Setup-$VERSION.exe" > "MiniBiblio-Setup-$VERSION.exe.sha256"
+      - name: Keep the installer for publishing
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: download/
+          if-no-files-found: error
+
+  publish:
+    name: Tag and publish release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch the installer
+        uses: actions/download-artifact@v8
+        with:
+          name: installer
+          path: download
+      - name: Create tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          gh release create "v$VERSION" download/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$SHA" \
+            --title "MiniBiblio $VERSION" \
+            --notes "Windows x64 installer. It is **unsigned**, so Windows may warn about an unknown publisher. Compare its SHA-256 hash with the attached \`.sha256\` file before starting it." \
+            --generate-notes
