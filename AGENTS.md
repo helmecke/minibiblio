@@ -33,4 +33,4 @@ Use English for all development work, including code, identifiers, comments, doc
 ## Legacy data and releases
 
 - Export/import: read `legacy-export/README.md` first. The standalone Python 3.13 exporter has its own `uv.lock`; its unit tests use fictional fixtures without PostgreSQL. Real export requires an explicitly authorized offline PostgreSQL copy. Keep DSNs secret and unencrypted exports private; treat SQL dumps as executable input and restore only to an authorized isolated disposable instance.
-- Packaging: `npm run package:win` produces an unsigned local test installer. Follow `DESKTOP.md` for signature verification and clean Windows VM acceptance before making release claims; process-kill checks do not prove power-loss recovery.
+- Packaging: `npm run package:win` produces an unsigned installer; `.github/workflows/release.yml` publishes it (`DESKTOP.md`, "Publishing a release"). Follow `DESKTOP.md` for signature verification and clean Windows VM acceptance before making release claims; process-kill checks do not prove power-loss recovery.
