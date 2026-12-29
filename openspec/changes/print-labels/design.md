@@ -32,7 +32,7 @@ The goal is paper. `writeForOpening` and `shell.openPath` put the PDF into the v
 
 ### Page layout
 
-`electron/label-html.ts` builds one 210 × 297 mm block per page and places each label absolutely in millimetres, with `overflow: hidden`, `@page { size: A4; margin: 0 }`, and the `escape` of `summary-html.ts`. `printPdf` gets an option to pass zero margins to `printToPDF`; the summary keeps its call. Fonts are those of Windows: Consolas Bold for call numbers, Segoe UI for the barcode label.
+`electron/label-html.ts` builds one 210 × 297 mm block per page with `@page { size: A4; margin: 0 }` and the `escape` of `summary-html.ts`. Each page is one SVG in millimetre units, in which every label is a nested SVG that clips at its edges; HTML boxes would be snapped to screen pixels of 0.26 mm. Only the barcode label’s title is an HTML box, for its ellipsis, within the inset. Chromium rounds paper to 1/300 inch, so the A4 page measures 209.89 × 297.01 mm; positions from the top left are exact. `printPdf` gets an option to pass zero margins to `printToPDF`; the summary keeps its call. Fonts are those of Windows: Consolas Bold for call numbers, Segoe UI for the barcode label.
 
 `printPdf` runs one job at a time: each call is chained onto the previous one, whether that succeeded or not. So labels and the yearly summary cannot serve each other's page. Alternative: a page per job under its own address. Rejected: more code for two buttons that one person presses.
 
@@ -86,7 +86,7 @@ The barcode therefore holds the stored number verbatim. Trimming it would drop t
 
 ### Dialog and remembered choices
 
-`src/LabelDialog.tsx` follows `RetireDialog.tsx`: Base UI dialog, `busy` and `error`, closing keeps the selection, Ctrl+F ignored while open. It closes after the PDF was opened. Kind and sheet per kind are kept in `localStorage`, like `theme`; unknown values are ignored. Start position and outlines are not remembered: a forgotten value would leave gaps or print boxes on labels.
+`src/LabelDialog.tsx` follows `RetireDialog.tsx`: Base UI dialog, `busy` and `error`, closing keeps the selection, Ctrl+F ignored while open. It closes after the PDF was opened, and not while it is being made, so that a failure is seen. Kind and sheet per kind are kept in `localStorage`, like `theme`; unknown values are ignored. Start position and outlines are not remembered: a forgotten value would leave gaps or print boxes on labels.
 
 ### German and English labels
 
