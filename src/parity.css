@@ -104,6 +104,28 @@
 .stocktake-progress { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .stocktake progress { display: block; width: 100%; max-width: 46rem; height: 8px; margin-top: 8px; accent-color: var(--accent); }
 
+.parity .scan-form { margin: 0; }
+.scan-form label { max-width: 22rem; }
+.parity .scan-form input { font-size: 20px; }
+/* The latest outcome is read from a step away, earlier ones are a quiet list. */
+.latest-outcome { min-height: 6.5rem; margin-top: 14px; max-width: 46rem; }
+.outcome { display: flex; gap: 12px; align-items: flex-start; padding: 8px 12px; border-radius: var(--radius); border: 1px solid currentColor; }
+.outcome svg { flex-shrink: 0; width: 18px; height: 18px; margin-top: 2px; }
+.outcome > div { min-width: 0; overflow-wrap: anywhere; }
+.outcome strong, .outcome div > span { display: block; }
+.outcome div > span { color: var(--text); }
+.outcome.ok { background: var(--ok-bg); color: var(--ok); }
+.outcome.info { background: var(--accent-bg); color: var(--accent); }
+.outcome.warn { background: var(--loan-bg); color: var(--loan); }
+.outcome.bad { background: var(--overdue-bg); color: var(--overdue); }
+.latest-outcome .outcome { padding: 14px 16px; font-size: 16px; }
+.latest-outcome .outcome svg { width: 34px; height: 34px; }
+.latest-outcome .outcome strong { font-size: 24px; line-height: 1.25; }
+.parity .earlier-outcomes { list-style: none; padding: 0; margin: 10px 0 0; max-width: 46rem; display: flex; flex-direction: column; gap: 6px; }
+/* A number can begin with a space, and a long title or name must not widen the page. */
+.number { white-space: pre-wrap; overflow-wrap: anywhere; }
+.parity .stocktake-table td { overflow-wrap: anywhere; }
+
 @media (max-width: 700px) {
   .parity { display: block; }
   .parity-grid { grid-template-columns: 1fr; }

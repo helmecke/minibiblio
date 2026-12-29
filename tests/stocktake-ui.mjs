@@ -125,11 +125,219 @@ async function startAndCancel() {
   assert.deepEqual(records(), before);
 }
 
+const field = () => ui().getByLabel("Inventarnummer", { exact: true }).or(ui().getByLabel("Inventory number", { exact: true }));
+const latest = () => ui().locator(".latest-outcome").innerText().then(text => text.replace(/\s+/g, " ").trim());
+const earlier = () => ui().locator(".earlier-outcomes li").allInnerTexts().then(all => all.map(text => text.replace(/\s+/g, " ").trim()));
+const atField = () => field().evaluate(element => element === document.activeElement);
+const progress = () => ui().locator(".stocktake-progress strong").innerText();
+/** Records every entry the renderer sends with what came back, beneath the interface. */
+const scans = () => sql(db => db.prepare("SELECT catalog_item_id AS id, expected FROM stocktake_items WHERE seen_at IS NOT NULL").all());
+/** Types an entry and Enter as a scanner does, into whatever has the focus, and waits until it is shown. */
+async function scan(entry, expected) {
+  await page.keyboard.type(entry);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(text => document.querySelector(".latest-outcome").textContent.includes(text), expected);
+  assert.equal(await field().inputValue(), "");
+  assert.ok(await atField(), "the field keeps the focus");
+}
+
+/** Fast successive entries, the kept outcomes, warnings without actions, and a return made elsewhere. */
+async function scanView() {
+  await open();
+  const ids = await add([
+    ...Array.from({ length: 30 }, (_, index) => ({ title: `Medium ${index + 1}`, location: "Keller" })),
+    { title: "Verliehen", location: "Keller" }, { title: "Verloren", location: "Keller", status: "lost" }, { title: "Ausgesondert", location: "Keller" }, { title: "Draussen", location: "Dachboden", genre: "Krimi" }
+  ]);
+  await lend([ids.Verliehen]);
+  await page.evaluate(id => window.library.acquisitions.retire({ itemIds: [id], date: "2020-01-02", reason: "worn_out", note: "" }), ids.Ausgesondert);
+  const n = await numbers();
+  await nav("Inventur");
+  await ui().getByLabel("Umfang").selectOption("location");
+  await ui().locator("select").nth(1).selectOption("Keller");
+  await button("Inventur starten").click();
+  await field().waitFor();
+  assert.ok(await atField(), "focused when the stocktake opens");
+  const before = records();
+
+  await scan(n["Medium 1"], "Gesehen");
+  assert.match(await latest(), /^Gesehen Medium 1 · /);
+  await scan(n["Medium 1"], "Schon gesehen");
+  await scan(n.Verliehen, "Laut Ausleihe verliehen");
+  await scan(n.Verloren, "Bereits als verloren geführt");
+  await scan(n.Ausgesondert, "Ausgesondert");
+  await scan(n.Draussen, "Gehört nicht zu dieser Inventur");
+  assert.match(await latest(), /Standort: Dachboden Kategorie: Krimi/);
+  await scan("99/99", "Unbekannte Nummer");
+  assert.match(await latest(), /99\/99/);
+  assert.equal((await earlier()).length, 6);
+  assert.match((await earlier())[0], /^Gehört nicht zu dieser Inventur Draussen/, "the latest first");
+  assert.equal(await progress(), "2 von 31 gesehen");
+
+  // Three entries, one right after another, without waiting.
+  await page.keyboard.type(`${n["Medium 2"]}\n${n["Medium 3"]}\n${n["Medium 4"]}\n`);
+  await page.waitForFunction(() => document.querySelector(".latest-outcome").textContent.includes("Medium 4"));
+  assert.deepEqual((await earlier()).slice(0, 2).map(text => text.split(" · ")[0]), ["Gesehen Medium 3", "Gesehen Medium 2"]);
+  // At most twenty outcomes are shown.
+  for (let index = 5; index <= 24; index++) await page.keyboard.type(`${n[`Medium ${index}`]}\n`);
+  await page.waitForFunction(() => document.querySelector(".latest-outcome").textContent.includes("Medium 24"));
+  assert.equal((await earlier()).length, 19);
+
+  const warnings = ui().locator("section", { hasText: "Hinweise" }).locator("tbody tr");
+  assert.deepEqual((await warnings.locator("td:first-child").allInnerTexts()).sort(), ["Ausgesondert", "Draussen", "Verliehen", "Verloren"]);
+  assert.equal(await warnings.locator("button, a, input, select").count(), 0, "the warnings offer no action");
+  assert.deepEqual(records(), before, "entries change no copy, loan or retirement");
+
+  // A return made in Loans counts, and its warning is gone.
+  assert.equal(await progress(), "25 von 31 gesehen");
+  await nav("Ausleihe");
+  await page.getByRole("button", { name: "Rückgabe: Verliehen" }).click();
+  await nav("Inventur");
+  await field().waitFor();
+  assert.ok(await atField());
+  assert.deepEqual((await warnings.locator("td:first-child").allInnerTexts()).sort(), ["Ausgesondert", "Draussen", "Verloren"]);
+  assert.equal(await progress(), "25 von 31 gesehen", "it was entered before");
+
+  // Undo of that return is reflected at once: the copy is on loan again.
+  await page.getByRole("button", { name: "Rückgängig" }).click();
+  await ui().locator("section", { hasText: "Hinweise" }).getByText("Verliehen", { exact: true }).waitFor();
+
+  // Every outcome is announced in both languages: each is in the live region, as a new element.
+  assert.equal(await ui().locator(".latest-outcome").getAttribute("role"), "status");
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  assert.ok(await atField(), "a click elsewhere gives the field the focus back");
+  for (const [entry, text] of [[n["Medium 25"], "Seen"], [n["Medium 25"], "Already seen"], [n.Verliehen, "On loan according to the records"], [n.Verloren, "Already lost"],
+    [n.Ausgesondert, "Retired"], [n.Draussen, "Not part of this stocktake"], ["99/99", "Unknown number"]]) {
+    await ui().locator(".latest-outcome .outcome").evaluate(element => { element.dataset.old = "1"; }).catch(() => {});
+    await scan(entry, text);
+    assert.equal(await ui().locator(".latest-outcome .outcome[data-old]").count(), 0, text);
+  }
+  // A number that several copies match only without case and spaces is named for all and recorded for none.
+  await renumber(ids["Medium 26"], "Ab1");
+  await renumber(ids["Medium 27"], "aB1");
+  const seenBefore = scans().length;
+  await scan("ab1", "Number matches several copies");
+  assert.match(await latest(), /Medium 26 · Ab1.*Medium 27 · aB1/);
+  assert.equal(scans().length, seenBefore);
+  await page.getByRole("button", { name: "Deutsch", exact: true }).click();
+}
+
+/** A number of one's own, as an import can give. */
+const renumber = (id, number) => {
+  const db = new DatabaseSync(path);
+  try { db.prepare("UPDATE parity_catalog_items SET catalog_id=? WHERE id=?").run(number, id); } finally { db.close(); }
+};
+
+/** Typed input reaches the field after the focus went elsewhere, by pointer or keyboard, and presses no button. */
+async function focusKept() {
+  await open();
+  await add(Array.from({ length: 6 }, (_, index) => ({ title: `Medium ${index + 1}` })));
+  const n = await numbers();
+  await nav("Inventur");
+  await button("Inventur starten").click();
+  await field().waitFor();
+  let asked = 0;
+  page.on("dialog", dialog => { asked++; void dialog.dismiss(); });
+
+  // Pointer clicks on buttons, on text and on empty space.
+  for (const target of [page.getByRole("button", { name: "Dunkles Design" }), ui().locator("h2").first(), ui().locator(".stocktake-progress"), page.locator(".topbar")]) {
+    await target.click();
+    assert.ok(await atField(), "after a click");
+  }
+  // Declining the cancel question leaves the field focused.
+  await button("Inventur abbrechen").click();
+  assert.equal(asked, 1);
+  assert.ok(await atField(), "after a declined confirmation");
+
+  // By keyboard the focus can be on a button; what is typed then goes to the field, not to the button.
+  await button("Inventur abbrechen").focus();
+  await scan(n["Medium 1"], "Medium 1");
+  await sidebar().getByRole("button", { name: "Berichte", exact: true }).focus();
+  await scan(n["Medium 2"], "Medium 2");
+  await page.locator("a.skip").focus();
+  await scan(n["Medium 3"], "Medium 3");
+  await page.evaluate(() => document.activeElement.blur());
+  await scan(n["Medium 4"], "Medium 4");
+  assert.equal(asked, 1, "no button was pressed");
+  // Half an entry typed, a click elsewhere, the rest: one entry.
+  await page.keyboard.type(n["Medium 5"].slice(0, 1));
+  await ui().locator("h2").first().click();
+  await scan(n["Medium 5"].slice(1), "Medium 5");
+  // Pasted, as some programs that type for a scanner do.
+  await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), n["Medium 6"]);
+  await button("Inventur abbrechen").focus();
+  await page.keyboard.press("Control+v");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".latest-outcome").textContent.includes("Medium 6"));
+  assert.equal(asked, 1);
+
+  // The keyboard still works the buttons.
+  await button("Inventur abbrechen").focus();
+  await page.keyboard.press("Space");
+  assert.equal(asked, 2, "Space presses the focused button");
+  await page.keyboard.press("Enter");
+  assert.equal(asked, 3, "Enter presses the focused button");
+  await page.keyboard.press("Tab");
+  assert.ok(!(await atField()) || await focused(), "Tab moves on");
+  page.removeAllListeners("dialog");
+  assert.equal(scans().length, 6);
+}
+
+/** 200 entries without pause, as single characters and in bursts, each recorded once with its outcome. */
+async function rapid() {
+  await open();
+  const titles = Array.from({ length: 150 }, (_, index) => `Schnell ${index + 1}`);
+  await add(titles.map(title => ({ title })));
+  const n = await numbers();
+  await nav("Inventur");
+  await button("Inventur starten").click();
+  await field().waitFor();
+  // What the library answered to each entry, taken in the main process beneath the interface.
+  await app.evaluate(({ ipcMain }) => {
+    const channel = "stocktake:scan", original = ipcMain._invokeHandlers.get(channel);
+    global.answers = [];
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, async (event, ...args) => {
+      const answer = await original(event, ...args);
+      global.answers.push({ entry: args[1], outcome: answer.outcome, numbers: answer.copies.map(copy => copy.number) });
+      return answer;
+    });
+  });
+  // 150 copies, 30 of them twice, and 20 unknown numbers: 200 entries.
+  const entries = [...titles.map(title => [n[title], "seen"]), ...titles.slice(0, 30).map(title => [n[title], "alreadySeen"]), ...Array.from({ length: 20 }, (_, index) => [`U-${index}`, "unknown"])];
+  // Half of them key by key without any delay, then in bursts of ten entries sent as fast as the window takes them.
+  for (const [entry] of entries.slice(0, 100)) { await page.keyboard.type(entry); await page.keyboard.press("Enter"); }
+  for (let start = 100; start < entries.length; start += 10) {
+    await app.evaluate(({ BrowserWindow }, texts) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      for (const text of texts) {
+        for (const character of text) contents.sendInputEvent({ type: "char", keyCode: character });
+        for (const type of ["keyDown", "char", "keyUp"]) contents.sendInputEvent({ type, keyCode: type === "char" ? "\r" : "Enter" });
+      }
+    }, entries.slice(start, start + 10).map(([entry]) => entry));
+  }
+  let answers = [];
+  for (const end = Date.now() + 60000; answers.length < entries.length && Date.now() < end;) answers = await app.evaluate(() => global.answers);
+  assert.deepEqual(answers, entries.map(([entry, outcome]) => ({ entry, outcome, numbers: outcome === "unknown" ? [] : [entry] })), "every entry arrived once, as typed, in order, with its outcome");
+  // The screen ends with the last twenty, the latest first.
+  await page.waitForFunction(() => document.querySelector(".latest-outcome").textContent.includes("U-19"));
+  assert.deepEqual([await latest(), ...await earlier()], Array.from({ length: 20 }, (_, index) => `Unbekannte Nummer U-${19 - index}`));
+  assert.equal(scans().length, 150);
+  assert.equal(await progress(), "150 von 150 gesehen");
+  assert.ok(await atField());
+  assert.equal(await field().inputValue(), "");
+}
+
 try {
   await bridge();
   console.log("Stocktake bridge: malformed, repeated and stale arguments refused without a change");
   await startAndCancel();
   console.log("Stocktake start and cancel: scope offered and matched like the filters, survives a restart, cancelled only after confirmation");
+  await scanView();
+  console.log("Scan view: outcomes in both languages, at most 20 kept, warnings without actions, a return and its undo reflected");
+  await focusKept();
+  console.log("Scan field: typed and pasted input reaches it after clicks and focus moves, without pressing buttons");
+  await rapid();
+  console.log("Rapid entry: 200 entries, key by key and in bursts, each recorded once with its outcome");
   assert.deepEqual(errors, []);
 } finally {
   await close();

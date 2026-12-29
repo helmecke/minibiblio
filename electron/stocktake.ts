@@ -77,15 +77,15 @@ export class Stocktakes {
         return { outcome: match.kind === "several" ? "ambiguous" : "unknown", entry, copies, counts, warnings };
       }
       const record = this.records.catalogItem(match.copy.id)!;
-      const before = this.state(run), row = before.rows.find(found => found.id === record.id);
-      const outcome: Outcome = this.records.retiredOn(record.id) ? "retired"
-        : record.status === "lost" ? "lost"
-        : before.isLent(record) ? "onLoan"
-        : !row?.expected ? "outside"
-        : before.isSeen(row) ? "alreadySeen" : "seen";
+      const before = this.db.prepare("SELECT expected, seen_at FROM stocktake_items WHERE stocktake_id=? AND catalog_item_id=?").get(run.id, record.id) as { expected: number; seen_at: string | null } | undefined;
       this.db.prepare(`INSERT INTO stocktake_items VALUES (?, ?, 0, ?)
         ON CONFLICT(stocktake_id, catalog_item_id) DO UPDATE SET seen_at=excluded.seen_at`).run(run.id, record.id, now());
-      const { counts, warnings } = this.state(run);
+      const { counts, warnings, moved, isLent } = this.state(run);
+      const outcome: Outcome = this.records.retiredOn(record.id) ? "retired"
+        : record.status === "lost" ? "lost"
+        : isLent(record) ? "onLoan"
+        : !before?.expected ? "outside"
+        : before.seen_at !== null || moved.has(record.id) ? "alreadySeen" : "seen";
       return { outcome, entry, copies: [copy(record)], counts, warnings };
     });
   }
@@ -166,6 +166,6 @@ export class Stocktakes {
       if (!row.expected) reasons.push("outside");
       if (reasons.length) warnings.push({ ...copy(row), reasons });
     }
-    return { rows, open, isSeen, isLent, counts, onLoan, missing, warnings };
+    return { open, moved, isLent, counts, onLoan, missing, warnings };
   }
 }
