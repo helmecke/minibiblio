@@ -187,15 +187,25 @@ async function scanView() {
   assert.equal(await warnings.locator("button, a, input, select").count(), 0, "the warnings offer no action");
   assert.deepEqual(records(), before, "entries change no copy, loan or retirement");
 
+  // A printed label of a number with a leading space types that space, and only that copy is recorded.
+  await renumber(ids["Medium 28"], " A1");
+  await renumber(ids["Medium 29"], "A1");
+  const seenOnly = scans().map(row => row.id);
+  await page.keyboard.type(" A1\n");
+  await page.waitForFunction(() => document.querySelector(".latest-outcome").textContent.includes("Medium 28"));
+  assert.deepEqual(scans().map(row => row.id).filter(id => !seenOnly.includes(id)), [ids["Medium 28"]]);
+  await renumber(ids["Medium 28"], "901/28");
+  await renumber(ids["Medium 29"], "901/29");
+
   // A return made in Loans counts, and its warning is gone.
-  assert.equal(await progress(), "25 von 31 gesehen");
+  assert.equal(await progress(), "26 von 31 gesehen");
   await nav("Ausleihe");
   await page.getByRole("button", { name: "Rückgabe: Verliehen" }).click();
   await nav("Inventur");
   await field().waitFor();
   assert.ok(await atField());
   assert.deepEqual((await warnings.locator("td:first-child > strong").allInnerTexts()).sort(), ["Ausgesondert", "Draussen", "Verloren"]);
-  assert.equal(await progress(), "25 von 31 gesehen", "it was entered before");
+  assert.equal(await progress(), "26 von 31 gesehen", "it was entered before");
 
   // Undo of that return is reflected at once: the copy is on loan again.
   await page.getByRole("button", { name: "Rückgängig" }).click();
@@ -325,6 +335,73 @@ async function rapid() {
   assert.equal(await progress(), "150 von 150 gesehen");
   assert.ok(await atField());
   assert.equal(await field().inputValue(), "");
+}
+
+/** Puts a stand-in before a main-process call, which gets the arguments and the real handler. */
+const standIn = (channel, body) => app.evaluate(({ ipcMain }, [channel, body]) => {
+  global.originals ??= new Map();
+  if (!global.originals.has(channel)) global.originals.set(channel, ipcMain._invokeHandlers.get(channel));
+  const original = global.originals.get(channel);
+  ipcMain.removeHandler(channel);
+  const stand = body && new Function("original", "event", "args", body);
+  ipcMain.handle(channel, stand ? (event, ...args) => stand(original, event, args) : original);
+}, [channel, body]);
+
+/** Failing and slow calls, a stocktake replaced beneath the screen, and held keys change nothing unreviewed. */
+async function failures() {
+  await open();
+  await add([{ title: "Eins" }, { title: "Zwei" }]);
+  const n = await numbers();
+  await nav("Inventur");
+  await button("Inventur starten").click();
+  await field().waitFor();
+  const before = records();
+
+  await standIn("stocktake:scan", "throw new Error('ERR_UNEXPECTED');");
+  await scan(n.Eins, "Nicht erfasst");
+  assert.match(await latest(), new RegExp(`noch einmal eingeben.*${n.Eins}`), "the entry is named for another try");
+  await ui().getByRole("alert").waitFor();
+  assert.equal(scans().length, 0);
+  await standIn("stocktake:scan", null);
+  await scan(n.Eins, "Gesehen");
+  assert.equal(scans().length, 1);
+
+  // Replaced beneath the screen: the entry for the earlier one is refused and the current one is shown.
+  await page.evaluate(async () => {
+    const { running } = await window.library.stocktake.overview();
+    await window.library.stocktake.cancel(running.id);
+    await window.library.stocktake.start({ kind: "all", value: "" });
+  });
+  await page.keyboard.type(`${n.Zwei}\n`);
+  await ui().getByRole("alert").filter({ hasText: "Nichts wurde geändert" }).waitFor();
+  await page.waitForFunction(() => document.querySelector(".stocktake-progress strong").textContent === "0 von 2 gesehen");
+  assert.equal(scans().length, 0);
+  assert.ok(await atField());
+
+  // A held Enter presses a button once.
+  let questions = ask(false);
+  await button("Inventur abbrechen").focus();
+  for (let repeat = 0; repeat < 5; repeat++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  assert.equal(questions.length, 1, "held Enter on Cancel");
+  await button("Abschließen").click();
+  await button("Alle auswählen").click();
+  await button("Inventur abschließen").focus();
+  for (let repeat = 0; repeat < 5; repeat++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  assert.equal(questions.length, 2, "held Enter on Finish");
+  assert.deepEqual(records(), before);
+
+  // A slow finish cannot be asked for twice.
+  await standIn("stocktake:finish", "return new Promise(done => setTimeout(done, 1500)).then(() => original(event, ...args));");
+  questions = ask(true);
+  await button("Inventur abschließen").click();
+  assert.ok(await button("Inventur abschließen").isDisabled(), "disabled while the call runs");
+  await button("Inventur starten").waitFor();
+  assert.equal(questions.length, 1);
+  assert.equal((await overview()).finished[0].result.marked, 2);
+  await standIn("stocktake:finish", null);
+  page.removeAllListeners("dialog");
 }
 
 const tab = name => ui().locator(".parity-tabs").getByRole("button", { name, exact: true });
@@ -613,6 +690,8 @@ try {
   console.log("Lists: shelf order with empty values last and by inventory number, borrower and due date, updated after a return and its undo");
   await finishing();
   console.log("Finishing: nothing chosen at first, Ctrl+F asks, declined and stale finishes change nothing, the question names the number, results kept");
+  await failures();
+  console.log("Failures: a failed entry is named, a replaced stocktake refuses it, held Enter and a slow call act once");
   const views = await layout();
   console.log(`Layout: ${views} views with long values at 1366, 1050, 900 and 701 pixels, in both languages and themes, without sideways scrolling, clipping or covered controls`);
   assert.deepEqual(errors, []);

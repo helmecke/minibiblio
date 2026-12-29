@@ -48,6 +48,20 @@ try {
   page.once("dialog", dialog => dialog.accept());
   await ui.locator("tr", { hasText: "Anna" }).getByRole("button", { name: "Löschen" }).click();
   await ui.getByText("Einträge mit Ausleihverlauf können nicht gelöscht werden.").waitFor();
+  // An export that can be imported says beforehand what the import removes, stocktakes included.
+  const valid = join(dir, "valid.json");
+  await writeFile(valid, JSON.stringify({
+    format: "minibiblio-legacy", version: 1,
+    source: { engine: "postgresql", schema: "public", alembic_revision: "a55cdc127c38" },
+    counts: { catalog_items: 0, patrons: 0, loans: 0, app_settings: 0 },
+    data: { catalog_items: [], patrons: [], loans: [], app_settings: [] }
+  }));
+  await app.evaluate(({ dialog }, selected) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] }); }, valid);
+  await page.locator(".sidebar nav").getByRole("button", { name: "Migration" }).click();
+  await page.getByRole("button", { name: "Exportdatei auswählen" }).click();
+  await page.getByText(/Titelbilder und Inventuren entfernt/).waitFor();
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  await page.getByText(/covers and stocktakes are removed/).waitFor();
   assert.ok(!capturedLogs.join("").includes("PRIVATE_SENTINEL"), "untrusted revision must not appear in application logs");
   assert.ok(!capturedLogs.join("").includes("UNIQUE constraint failed"), "internal database details must not appear in application logs");
   console.log("Renderer/bridge: unsupported revision refusal, DE/EN history and format errors, no raw internal message passed");
