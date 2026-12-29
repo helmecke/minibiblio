@@ -13,7 +13,7 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 ## 2. PDF and bridge
 
 - [x] 2.1 Add `electron/label-html.ts`, the margin option of `printPdf`, the base name of `writeForOpening`, the serialised `printPdf`, the `labels:open` handler in `electron/main.ts` with its checks, and `preload.ts` and `src/api.ts`; verify in a new `tests/labels-ui.mjs` over the bridge that each of the four sheets yields A4 pages with no extra blank page, that the text positions read with `pdfjs-dist` lie inside the expected label rectangles for first, last and a later start position, that titles with `<` and `&` appear literally, that a loaned copy is included, that 501 copies are accepted, that a label request and a yearly summary export started together each produce their own document, and that malformed arguments (also empty or duplicate id lists), unknown or retired copies and a plan without labels are refused with a code and open nothing.
-- [ ] 2.2 Render one page of each kind and sheet to PNG in `tests/labels-ui.mjs`, with outlines; verify by looking at every image that nothing crosses a label edge (also for call numbers of wide characters and of emoji), that the long title ends in an ellipsis, and that the bars are sharp.
+- [x] 2.2 Render one page of each kind and sheet to PNG in `tests/labels-ui.mjs`, with outlines; verify by looking at every image that nothing crosses a label edge (also for call numbers of wide characters and of emoji), that the long title ends in an ellipsis, and that the bars are sharp.
 
 ## 3. Screens
 

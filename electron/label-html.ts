@@ -6,7 +6,7 @@ import { inventoryNumber, moduleWidth, placement, pageCount, positionsOn, POINT,
 import { barWidths } from "./code128";
 import { escape } from "./summary-html";
 
-const textSize = 8 * POINT, textLine = textSize * 1.25, gap = 0.7, tallestBars = 15;
+const textSize = 8 * POINT, textLine = textSize * 1.4, gap = 0.7, tallestBars = 15;
 
 const style = `@page{size:A4;margin:0}html,body{margin:0;padding:0;color:#000;background:#fff}
 .page{position:relative;width:210mm;height:297mm;overflow:hidden;break-after:page}.page:last-child{break-after:auto}

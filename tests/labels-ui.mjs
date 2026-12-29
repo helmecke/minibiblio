@@ -1,4 +1,4 @@
-import { _electron as electron } from "playwright";
+import { _electron as electron, chromium } from "playwright";
 import { build } from "esbuild";
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -288,6 +288,43 @@ async function failures() {
   assert.equal((await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)), 1, "no hidden window stays");
 }
 
+/** Draws the first page with pdf.js in Edge, to have a picture of the generated file. */
+async function pictures() {
+  const hard = await add([
+    { catalog_id: "1/2003", title: long, call_number: "Kri Lin" },
+    { catalog_id: "2/2003", title: "Ärger über Öfen", call_number: "漢".repeat(50) },
+    { catalog_id: "3/2003", title: "📚 Lesen 📚 ".repeat(8), call_number: "📚".repeat(25) },
+    { catalog_id: "4/2003", title: "gjpqy ÄÖÜ ß", call_number: "x".repeat(50) },
+    { catalog_id: "123456/2003", title: "Lange Nummer", call_number: "a ".repeat(25).trim() },
+    { catalog_id: "  7/2003", title: "Kalle Blomquist", call_number: "5.3 KRI Lindgren, Astrid Band 12" }
+  ]);
+  const browser = await chromium.launch({ channel: "msedge", args: ["--allow-file-access-from-files"] });
+  try {
+    const viewer = await browser.newPage({ viewport: { width: 1300, height: 1800 } });
+    const lib = file => pathToFileURL(join(process.cwd(), "node_modules", "pdfjs-dist", "build", file)).href;
+    for (const sheet of Object.keys(sheets)) for (const kind of ["spine", "barcode"]) {
+      const path = await make(request(hard, kind, sheet, { start: 2, outlines: true }));
+      const harness = join(dir, "pdf-page.html");
+      await writeFile(harness, `<!doctype html><meta charset="utf-8"><body style="margin:0;background:#fff"><canvas></canvas><script type="module">
+        const pdfjs = await import(${JSON.stringify(lib("pdf.mjs"))});
+        pdfjs.GlobalWorkerOptions.workerSrc = ${JSON.stringify(lib("pdf.worker.mjs"))};
+        const data = Uint8Array.from(atob("${(await readFile(path)).toString("base64")}"), c => c.charCodeAt(0));
+        const page = await (await pdfjs.getDocument({ data }).promise).getPage(1);
+        // The top third of the page, large enough to judge the edges: 8 pixels per millimetre.
+        const viewport = page.getViewport({ scale: 8 * 25.4 / 72 });
+        const canvas = document.querySelector("canvas");
+        canvas.width = viewport.width; canvas.height = Math.min(viewport.height, 8 * 100);
+        await page.render({ canvas, viewport }).promise;
+        document.title = "ready";
+      </script>`);
+      await viewer.goto(pathToFileURL(harness).href);
+      await viewer.waitForFunction(() => document.title === "ready");
+      await viewer.locator("canvas").screenshot({ path: join(screenshots, `label-${kind}-${sheet}.png`) });
+    }
+  } finally { await browser.close(); }
+  console.log(`label pictures: ${screenshots}`);
+}
+
 try {
   await launch();
   await seed();
@@ -297,6 +334,7 @@ try {
   await together();
   await failures();
   await manyCopies();
+  await pictures();
   console.log("labels-ui passed");
 } finally {
   await app?.close();
