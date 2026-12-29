@@ -728,7 +728,7 @@ note it before copying a local build, and compare it on the library PC before
 starting it (use the file's actual name):
 
 ```powershell
-Get-FileHash '.\MiniBiblio Setup 0.4.0.exe' -Algorithm SHA256
+Get-FileHash '.\MiniBiblio Setup 1.0.0.exe' -Algorithm SHA256
 ```
 
 Windows may show a SmartScreen warning because the publisher is unknown. Continue
@@ -766,7 +766,7 @@ packaged executable signatures and expected publisher:
 ```powershell
 $expectedPublisher = 'CN=<authorized publisher subject>'
 $paths = @(
-  '.\release\MiniBiblio Setup 0.4.0.exe',
+  '.\release\MiniBiblio Setup 1.0.0.exe',
   '.\release\win-unpacked\MiniBiblio.exe'
 )
 foreach ($path in $paths) {
