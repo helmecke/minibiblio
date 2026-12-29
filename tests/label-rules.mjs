@@ -63,3 +63,88 @@ test("the bars read back as the text", () => {
 test("other characters are refused", () => {
   for (const text of ["", "Ä1", "1\t2", "1\n", "€5", "𝟙", "a\x7f"]) assert.equal(barWidths(text), undefined, JSON.stringify(text));
 });
+
+const rules = await load("src/labels.ts", "labels");
+const { sheets, sheetById, planLabels, moduleWidth, placement, pageCount, positionsOn, rowAndColumn, isStart, spineLines, emWidth, symbolModules, defaultSheets, POINT, SPINE_LINE_HEIGHT } = rules;
+const copy = (catalogId, callNumber = "") => ({ id: `record ${catalogId}`, catalogId, title: `Title ${catalogId}`, callNumber });
+const sheet = id => sheetById(id);
+const close = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-9, `${message ?? ""} ${actual} is not ${expected}`);
+
+test("the four sheets have the measurements of the die templates and fit A4", () => {
+  assert.deepEqual(sheets.map(s => [s.id, s.columns, s.rows, s.width, s.height, s.left, s.top, s.columnGap, s.rowGap, s.insetSide, s.insetTop]), [
+    ["4270", 5, 13, 38.1, 21.2, 9.75, 10.7, 0, 0, 2, 1.5],
+    ["4272", 4, 11, 48.26, 25.4, 8.48, 8.8, 0, 0, 2, 1.5],
+    ["4677", 3, 7, 63.5, 38.1, 7.21, 15.15, 2.54, 0, 3, 2],
+    ["4464", 3, 8, 70, 37.125, 0, 0, 0, 0, 5, 4]
+  ]);
+  assert.deepEqual(sheets.map(positionsOn), [65, 44, 21, 24]);
+  for (const s of sheets) {
+    const last = placement(s, 1, positionsOn(s) - 1);
+    assert.ok(last.x + s.width <= 210 && last.y + s.height <= 297, s.id);
+  }
+  assert.deepEqual(defaultSheets, { spine: "4270", barcode: "4677" });
+});
+
+test("labels follow the inventory numbers, number/year by year first", () => {
+  const plan = planLabels(["2/2026", "A-7", "10/2025", "1/2026"].map(number => copy(number)), "barcode", sheet("4677"));
+  assert.deepEqual(plan.labels.map(c => c.catalogId), ["10/2025", "1/2026", "2/2026", "A-7"]);
+  assert.deepEqual(plan.skipped, []);
+  assert.equal(planLabels([{ id: "B2", title: "" }], "barcode", sheet("4677")).labels[0].id, "B2", "without a number the record id");
+});
+
+test("a copy gets no label for the stated reason", () => {
+  const reasons = (copies, kind, id) => planLabels(copies, kind, sheet(id)).skipped.map(({ copy, reason }) => [copy.catalogId, reason]);
+  assert.deepEqual(reasons([copy("1", "Kri"), copy("2"), copy("3", "  ")], "spine", "4270"), [["2", "noCallNumber"], ["3", "noCallNumber"]]);
+  assert.deepEqual(reasons([copy("Ä-1"), copy("1\t")], "barcode", "4464"), [["1\t", "characters"], ["Ä-1", "characters"]]);
+  assert.deepEqual(reasons([copy("A".repeat(12))], "barcode", "4270"), [["A".repeat(12), "tooLong"]]);
+  assert.deepEqual(reasons([copy("A".repeat(19))], "barcode", "4270"), [["A".repeat(19), "tooLongEverywhere"]]);
+  assert.deepEqual(reasons([copy("A".repeat(19))], "barcode", "4464"), [["A".repeat(19), "tooLongEverywhere"]]);
+});
+
+test("bars stay between 0.25 and 0.5 mm, which limits the number on each sheet", () => {
+  for (const [id, limit] of [["4270", 8], ["4272", 11], ["4677", 17], ["4464", 18]]) {
+    assert.ok(moduleWidth(sheet(id), limit) >= 0.25, `${id} holds ${limit}`);
+    assert.equal(moduleWidth(sheet(id), limit + 1), undefined, `${id} refuses ${limit + 1}`);
+  }
+  assert.equal(moduleWidth(sheet("4464"), 1), 0.5);
+  close(moduleWidth(sheet("4677"), 8), 61.5 / 143);
+  assert.equal(symbolModules(8), 11 * 8 + 35 + 2 * 10, "with a quiet zone of 10 modules on each side");
+});
+
+test("positions, rows, columns and sheets", () => {
+  const s = sheet("4270");
+  assert.deepEqual(rowAndColumn(s, 7), { row: 2, column: 2 });
+  assert.deepEqual(placement(s, 7, 0), { page: 0, x: 9.75 + 38.1, y: 10.7 + 21.2 });
+  assert.deepEqual(placement(s, 7, 59), { page: 1, x: 9.75, y: 10.7 }, "the second page starts at the first position");
+  assert.deepEqual(placement(s, 1, 65), { page: 1, x: 9.75, y: 10.7 });
+  close(placement(sheet("4677"), 3, 0).x, 7.21 + 2 * (63.5 + 2.54));
+  assert.deepEqual([pageCount(s, 1, 0), pageCount(s, 1, 65), pageCount(s, 1, 66), pageCount(s, 1, 70), pageCount(s, 7, 59), pageCount(s, 7, 60)], [0, 1, 2, 2, 1, 2]);
+  assert.deepEqual([0, 1, 65, 66, 1.5, NaN].map(start => isStart(s, start)), [false, true, true, false, false, false]);
+});
+
+/** Every line lies within the inset area and nothing but spaces is gone. */
+function spine(callNumber, id) {
+  const s = sheet(id), { lines, size } = spineLines(callNumber, s);
+  assert.ok(size >= 7 && size <= 14);
+  for (const line of lines) assert.ok(emWidth(line) * size * POINT <= s.width - 2 * s.insetSide + 1e-9, `${line} is too wide`);
+  assert.ok(lines.length * size * POINT * SPINE_LINE_HEIGHT <= s.height - 2 * s.insetTop + 1e-9, "too high");
+  assert.equal(lines.join("").replace(/\s/g, ""), callNumber.replace(/\s/g, ""), "no character lost");
+  return { lines, size };
+}
+
+test("a spine label puts each part on a line, as large as fits", () => {
+  assert.deepEqual(spine("Kri Lin", "4270"), { lines: ["Kri", "Lin"], size: 14 });
+  assert.deepEqual(spine("  Kri\n Lin ", "4270").lines, ["Kri", "Lin"]);
+  const long = spine("Sachbuch", "4270");
+  assert.equal(long.lines.length, 1);
+  assert.ok(long.size < 14 || emWidth("Sachbuch") * 14 * POINT <= 34.1);
+});
+
+test("a call number too long for that shares and breaks lines without losing a character", () => {
+  for (const s of sheets) {
+    for (const callNumber of ["x".repeat(50), "a ".repeat(25).trim(), "漢".repeat(50), "📚".repeat(25), "漢字 ".repeat(16).trim(), `${"Ww".repeat(10)} ${"図".repeat(29)}`, "Ärz Öhm Üb Ωμέγα Ящик"]) spine(callNumber, s.id);
+  }
+  assert.equal(spine("x".repeat(50), "4270").size, 7);
+  assert.deepEqual(spine("a ".repeat(25).trim(), "4270").lines.join(" "), "a ".repeat(25).trim(), "parts share lines");
+  assert.ok(spine("漢".repeat(50), "4270").lines.length <= 6);
+});
