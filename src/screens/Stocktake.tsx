@@ -5,7 +5,8 @@ import { localDate } from "../domain";
 import { translate, type Language, type MessageKey } from "../i18n";
 import { ignoreRepeat } from "../LoanRow";
 import { errorMessage } from "../validation";
-import { compareDue, compareShelf, scopeKinds, shelfOrders, type LentCopy, type Outcome, type Reason, type RunningStocktake, type ScanResult, type Scope, type ShelfOrder, type StocktakeCopy, type StocktakeOverview, type Warning } from "../stocktake";
+import { compareDue, compareShelf, scopeKinds, shelfOrders, type FinishedStocktake, type LentCopy, type Outcome, type Reason, type RunningStocktake, type ScanResult, type Scope, type ShelfOrder, type StocktakeCopy, type StocktakeOverview, type Warning } from "../stocktake";
+import { useUnsaved } from "../unsaved";
 import { Screen, useScreenStatus, type ScreenStatus } from "./Screen";
 
 const scopeLabels: Record<Scope["kind"], MessageKey> = { all: "scopeAll", location: "location", category: "category" };
@@ -60,8 +61,10 @@ export default function Stocktake({ api, language, revision }: { api: StocktakeB
   });
   return <Screen language={language} status={status}>
     {overview && (overview.running
-      ? <Running key={overview.running.id} run={overview.running} status={status} language={language} onScan={scan} onRefresh={() => load().catch(error => { status.setError("loadFailed"); throw error; })} onCancel={id => act(() => api.cancel(id))}/>
-      : <StartForm overview={overview} status={status} language={language} onStart={scope => act(() => api.start(scope))}/>)}
+      ? <Running key={overview.running.id} run={overview.running} status={status} language={language} onScan={scan} onRefresh={() => load().catch(error => { status.setError("loadFailed"); throw error; })} onCancel={id => act(() => api.cancel(id))}
+          onFinish={(id, itemIds) => act(async () => { await api.finish(id, itemIds); status.setNotice("stocktakeDone"); })}/>
+      : <><StartForm overview={overview} status={status} language={language} onStart={scope => act(() => api.start(scope))}/>
+          <Finished stocktakes={overview.finished} language={language}/></>)}
   </Screen>;
 }
 
@@ -90,14 +93,25 @@ function StartForm({ overview, status, language, onStart }: { overview: Stocktak
   </form></section>;
 }
 
-function Running({ run, status, language, onScan, onRefresh, onCancel }: {
+function Running({ run, status, language, onScan, onRefresh, onCancel, onFinish }: {
   run: RunningStocktake; status: ScreenStatus; language: Language;
   onScan: (runId: string, entry: string) => Promise<ScanResult | null>; onRefresh: () => Promise<void>; onCancel: (runId: string) => void;
+  onFinish: (runId: string, itemIds: string[]) => void;
 }) {
   const t = (key: MessageKey) => translate(language, key);
   const { counts } = run;
   const [view, setView] = useState<View>("scan");
   const [order, setOrder] = useState<ShelfOrder>("location");
+  const [finishing, setFinishing] = useState(false);
+  const finishButton = useRef<HTMLButtonElement>(null);
+  /** Set when the finishing view was left, so that the focus returns to where it was opened. */
+  const left = useRef(false);
+  useEffect(() => {
+    if (finishing || !left.current) return;
+    left.current = false;
+    // The scan view takes the focus itself.
+    if (wanted.current !== "scan") finishButton.current?.focus();
+  }, [finishing]);
   /** The view asked for last, which a reply that comes late must not override. */
   const wanted = useRef<View>("scan");
   /** A list is read before it is shown, as entries change only the counts and warnings: it is never out of date. */
@@ -124,16 +138,20 @@ function Running({ run, status, language, onScan, onRefresh, onCancel }: {
         </p>
         <progress value={counts.seen} max={counts.expected || 1} aria-label={translate(language, "stocktakeSeenOf", { seen: String(counts.seen), expected: String(counts.expected) })}/>
       </div>
-      <div className="parity-actions plain">
+      {!finishing && <div className="parity-actions">
         <button type="button" disabled={status.busy} onKeyDown={ignoreRepeat} onClick={event => { if (event.detail <= 1 && window.confirm(t("stocktakeCancelConfirm"))) onCancel(run.id); }}>{t("stocktakeCancel")}</button>
-      </div>
+        <button ref={finishButton} type="button" disabled={status.busy} onKeyDown={ignoreRepeat} onClick={event => { if (event.detail <= 1) void onRefresh().then(() => setFinishing(true), () => {}); }}>{t("stocktakeFinish")}</button>
+      </div>}
     </section>
+    {finishing ? <Finishing copies={run.notSeen} order={order} onOrder={setOrder} language={language} busy={status.busy}
+      onBack={() => { left.current = true; setFinishing(false); }} onFinish={itemIds => onFinish(run.id, itemIds)}/> : <>
     <div className="parity-tabs" role="group" aria-label={t("stocktakeViews")}>
       {views.map(([key, label]) => <button key={key} type="button" aria-pressed={view === key} onClick={() => open(key)}>{t(label)}</button>)}
     </div>
     {view === "scan" ? <ScanView entries={entries} warnings={run.warnings} language={language} onEnter={enter}/>
       : view === "notSeen" ? <NotSeen copies={run.notSeen} order={order} onOrder={setOrder} language={language}/>
         : <OnLoan copies={run.onLoan} language={language}/>}
+    </>}
   </div>;
 }
 
@@ -223,6 +241,94 @@ function OnLoan({ copies, language }: { copies: LentCopy[]; language: Language }
       <thead><tr><th>{t("title")}</th><th>{t("itemNumberColumn")}</th><th>{t("borrower")}</th><th>{t("due")}</th></tr></thead>
       <tbody>{[...copies].sort(compareDue).map(copy => <tr key={copy.id}><td>{copy.title}</td><td className="number">{copy.number}</td><td>{copy.borrower}</td><td>{copy.dueDate && localDate(copy.dueDate)}</td></tr>)}</tbody>
     </table></div> : <p>{t("stocktakeNoLoans")}</p>}
+  </section>;
+}
+
+/**
+ * The last look before the stocktake ends: the copies not yet seen, none chosen. It is a view in the page and not a
+ * dialog, so that a long list has the whole workspace.
+ */
+function Finishing({ copies, order, onOrder, language, busy, onBack, onFinish }: {
+  copies: StocktakeCopy[]; order: ShelfOrder; onOrder: (order: ShelfOrder) => void; language: Language; busy: boolean;
+  onBack: () => void; onFinish: (itemIds: string[]) => void;
+}) {
+  const t = (key: MessageKey) => translate(language, key);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set<string>());
+  useUnsaved([...selected], []);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+  const sorted = [...copies].sort(compareShelf(order));
+  const eligible = sorted.filter(copy => copy.status !== "lost");
+  // What is not listed any more is not chosen either.
+  const chosen = eligible.filter(copy => selected.has(copy.id));
+  const toggle = (id: string) => setSelected(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
+  function finish() {
+    const question = chosen.length === 0 ? t("stocktakeConfirmNone") : chosen.length === 1 ? t("stocktakeConfirmOne") : translate(language, "stocktakeConfirmMany", { count: String(chosen.length) });
+    if (window.confirm(question)) onFinish(chosen.map(copy => copy.id));
+  }
+  return <section className="parity-panel" aria-labelledby="stocktake-finish">
+    <h2 id="stocktake-finish" ref={heading} tabIndex={-1}>{t("stocktakeFinishTitle")}</h2>
+    <p>{t(sorted.length ? "stocktakeFinishHint" : "stocktakeAllSeen")}</p>
+    {sorted.length > 0 && <>
+      <div className="stocktake-bar">
+        <label className="stocktake-sort">{t("sortBy")}<select value={order} onChange={event => onOrder(event.target.value as ShelfOrder)}>
+          {shelfOrders.map(option => <option key={option} value={option}>{t(orderLabels[option])}</option>)}
+        </select></label>
+        <button type="button" disabled={chosen.length === eligible.length} onClick={() => setSelected(new Set(eligible.map(copy => copy.id)))}>{t("stocktakeSelectAll")}</button>
+        <span role="status">{translate(language, "selectedCount", { count: String(chosen.length) })}</span>
+      </div>
+      <div className="parity-table stocktake-table"><table>
+        <thead><tr><th><span className="sr-only">{t("stocktakeMarkLost")}</span></th><th>{t("title")}</th><th>{t("author")}</th><th>{t("itemNumberColumn")}</th><th>{t("location")}</th><th>{t("call_number")}</th><th>{t("status")}</th></tr></thead>
+        <tbody>{sorted.map(copy => <tr key={copy.id}>
+          <td><input type="checkbox" aria-label={translate(language, "selectCopy", { title: copy.title, number: copy.number })} disabled={copy.status === "lost"} checked={copy.status !== "lost" && selected.has(copy.id)} onChange={() => toggle(copy.id)}/></td>
+          <td>{copy.title}</td><td>{copy.author}</td><td className="number">{copy.number}</td><td>{copy.location}</td><td>{copy.callNumber}</td><td>{t(copy.status === "lost" ? "outcomeLost" : copy.status)}</td></tr>)}</tbody>
+      </table></div>
+    </>}
+    <div className="parity-actions">
+      <button type="button" onClick={onBack}>{t("stocktakeBack")}</button>
+      <button type="button" disabled={busy} onKeyDown={ignoreRepeat} onClick={event => { if (event.detail <= 1) finish(); }}>{t("stocktakeFinishTitle")}</button>
+    </div>
+  </section>;
+}
+
+/** The finished stocktakes and, of the one chosen, its counts and what was missing when it ended. */
+function Finished({ stocktakes, language }: { stocktakes: FinishedStocktake[]; language: Language }) {
+  const t = (key: MessageKey) => translate(language, key);
+  const [shown, setShown] = useState<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  /** The row to give the focus back to after a result was closed. */
+  const closed = useRef<string | null>(null);
+  useEffect(() => {
+    if (shown) heading.current?.focus();
+    else if (closed.current) { buttons.current.get(closed.current)?.focus(); closed.current = null; }
+  }, [shown]);
+  const stocktake = stocktakes.find(entry => entry.id === shown);
+  if (!stocktakes.length) return null;
+  const counts = ({ result }: FinishedStocktake): [MessageKey, number][] => [["stocktakeExpected", result.expected], ["outcomeSeen", result.seen], ["onLoan", result.onLoan], ["stocktakeMissing", result.missing], ["stocktakeMarked", result.marked]];
+  if (stocktake) {
+    return <section className="parity-panel" aria-labelledby="stocktake-result">
+      <h2 id="stocktake-result" ref={heading} tabIndex={-1}>{translate(language, "stocktakeResult", { date: localDate(stocktake.startedAt) })}</h2>
+      <p className="stocktake-scope">{scopeText(stocktake.scope, language)} · {t("stocktakeEnded")}: {localDate(stocktake.finishedAt)}</p>
+      <dl className="totals">{counts(stocktake).map(([label, value]) => <div key={label} className="contents"><dt>{t(label)}</dt><dd>{value}</dd></div>)}</dl>
+      <h2>{t("stocktakeMissingList")}</h2>
+      {stocktake.result.copies.length ? <div className="parity-table stocktake-table"><table>
+        <thead><tr><th>{t("title")}</th><th>{t("author")}</th><th>{t("itemNumberColumn")}</th><th>{t("location")}</th><th>{t("call_number")}</th><th>{t("stocktakeNotes")}</th></tr></thead>
+        <tbody>{[...stocktake.result.copies].sort(compareShelf("location")).map(copy => <tr key={copy.number}><td>{copy.title}</td><td>{copy.author}</td><td className="number">{copy.number}</td><td>{copy.location}</td><td>{copy.callNumber}</td>
+          <td>{copy.lost === "marked" ? t("stocktakeMarked") : copy.lost === "before" ? t("outcomeLost") : ""}</td></tr>)}</tbody>
+      </table></div> : <p>{t("stocktakeNoneMissing")}</p>}
+      <div className="parity-actions"><button type="button" onClick={() => { closed.current = stocktake.id; setShown(null); }}>{t("stocktakeBack")}</button></div>
+    </section>;
+  }
+  return <section className="parity-panel" aria-labelledby="stocktake-finished">
+    <h2 id="stocktake-finished">{t("stocktakeFinishedList")}</h2>
+    <div className="parity-table stocktake-table"><table>
+      <thead><tr><th>{t("stocktakeBegun")}</th><th>{t("stocktakeEnded")}</th><th>{t("stocktakeScope")}</th><th>{t("stocktakeExpected")}</th><th>{t("outcomeSeen")}</th><th>{t("onLoan")}</th><th>{t("stocktakeMissing")}</th><th>{t("stocktakeMarked")}</th><th><span className="sr-only">{t("details")}</span></th></tr></thead>
+      <tbody>{stocktakes.map(entry => <tr key={entry.id}><td>{localDate(entry.startedAt)}</td><td>{localDate(entry.finishedAt)}</td><td>{scopeText(entry.scope, language)}</td>
+        {counts(entry).map(([label, value]) => <td key={label}>{value}</td>)}
+        <td className="buttons"><button type="button" ref={element => { if (element) buttons.current.set(entry.id, element); else buttons.current.delete(entry.id); }}
+          aria-label={translate(language, "stocktakeOpenRow", { date: localDate(entry.startedAt) })} onClick={() => setShown(entry.id)}>{t("stocktakeOpen")}</button></td></tr>)}</tbody>
+    </table></div>
   </section>;
 }
 

@@ -104,7 +104,12 @@
 .stocktake-progress { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .stocktake progress { display: block; width: 100%; max-width: 46rem; height: 8px; margin-top: 8px; accent-color: var(--accent); }
 
-.parity .stocktake-sort { max-width: 14rem; }
+.parity .stocktake-sort { width: 14rem; }
+.stocktake-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; margin-top: 12px; font-size: 13px; }
+.parity .stocktake-bar span { padding-bottom: 7px; }
+.parity h2.section-heading, .stocktake-table + h2, .parity dl.totals + h2 { margin-top: 24px; }
+.parity .stocktake-scope { margin: 2px 0 0; overflow-wrap: anywhere; }
+.parity dl.totals .contents { display: contents; }
 .parity .scan-form { margin: 0; }
 .scan-form label { max-width: 22rem; }
 .parity .scan-form input { font-size: 20px; }

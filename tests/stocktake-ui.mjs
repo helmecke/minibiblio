@@ -387,6 +387,119 @@ async function lists() {
   assert.equal(await progress(), "2 von 10 gesehen");
 }
 
+/** Questions asked by the page, each answered as `answer` says. */
+function ask(answer) {
+  const questions = [];
+  page.removeAllListeners("dialog");
+  page.on("dialog", dialog => { questions.push(dialog.message()); void (answer ? dialog.accept() : dialog.dismiss()); });
+  return questions;
+}
+const box = title => ui().getByRole("checkbox", { name: new RegExp(`^${title} \\(.*auswählen$`) });
+const finishNow = () => button("Inventur abschließen").click();
+
+/** Finishing: nothing chosen at first, confirmation with the number, all or nothing, and the kept result. */
+async function finishing() {
+  await open();
+  const ids = await add([
+    { title: "Erstes", location: "Keller", author: "Autor A", call_number: "Aa 1" }, { title: "Zweites", location: "Keller" }, { title: "Drittes", location: "Keller" },
+    { title: "Später verloren", location: "Keller" }, { title: "Verliehen", location: "Keller" }, { title: "Gesehen", location: "Keller" }
+  ]);
+  await lend([ids.Verliehen]);
+  await nav("Inventur");
+  await ui().getByLabel("Umfang").selectOption("location");
+  await button("Inventur starten").click();
+  await field().waitFor();
+  const n = await numbers();
+  await scan(n.Gesehen, "Gesehen");
+  await page.evaluate(id => window.library.parity.listCatalog().then(all => window.library.parity.saveCatalog({ ...all.find(entry => entry.id === id), status: "lost" })), ids["Später verloren"]);
+  const before = records(), statusOf = () => Object.fromEntries(sql(db => db.prepare("SELECT title, status FROM parity_catalog_items").all()).map(row => [row.title, row.status]));
+
+  await button("Abschließen").click();
+  await ui().getByRole("heading", { name: "Inventur abschließen" }).waitFor();
+  assert.match(await focused(), /^<h2/, "the view starts at its heading");
+  assert.equal(await ui().getByRole("checkbox", { checked: true }).count(), 0, "nothing is chosen at first");
+  assert.deepEqual((await column(2)).sort(), ["Drittes", "Erstes", "Später verloren", "Zweites"], "copies on loan are not offered");
+  assert.ok(await box("Später verloren").isDisabled(), "a copy lost since the start cannot be chosen");
+  assert.match(await ui().locator("tr", { hasText: "Später verloren" }).innerText(), /Bereits als verloren geführt/);
+
+  // Ctrl+F asks before dropping a selection; Back returns to the button.
+  await box("Erstes").check();
+  await page.keyboard.press("Control+f");
+  await page.getByRole("button", { name: "Weiter bearbeiten" }).click();
+  assert.ok(await box("Erstes").isChecked(), "the selection stays");
+  await button("Zurück").click();
+  assert.ok(await atField(), "back to the scan view, and to its field");
+  await show("Noch nicht gesehen");
+  await button("Abschließen").click();
+  await button("Zurück").click();
+  assert.match(await focused(), />Abschließen</, "back to a list, and to the button that was left");
+  await button("Abschließen").click();
+  assert.equal(await ui().getByRole("checkbox", { checked: true }).count(), 0, "a new look starts with nothing chosen");
+  await ui().getByRole("button", { name: "Alle auswählen" }).click();
+  assert.equal(await ui().getByRole("checkbox", { checked: true }).count(), 3);
+  await box("Drittes").focus();
+  await page.keyboard.press("Space");
+  assert.equal(await ui().getByRole("checkbox", { checked: true }).count(), 2);
+
+  // Declined: nothing changes and the stocktake keeps running. A double click asks once.
+  let questions = ask(false);
+  await button("Inventur abschließen").dblclick();
+  assert.deepEqual(questions, ["2 Medien werden als verloren markiert. Inventur abschließen?"]);
+  assert.deepEqual(records(), before);
+  assert.ok((await overview()).running);
+  assert.equal(await ui().getByRole("checkbox", { checked: true }).count(), 2);
+
+  // A chosen copy lent meanwhile, unknown to the screen: nothing is marked and the list is shown as it is now.
+  await lend([ids.Erstes]);
+  const lent = records();
+  questions = ask(true);
+  await finishNow();
+  await ui().getByRole("alert").waitFor();
+  assert.match(await ui().getByRole("alert").innerText(), /^Nichts wurde geändert/);
+  assert.deepEqual(records(), lent);
+  assert.ok((await overview()).running);
+  await page.waitForFunction(() => document.querySelectorAll(".stocktake-table tbody tr").length === 3);
+  assert.equal(await ui().getByRole("checkbox", { checked: true }).count(), 1);
+
+  questions = ask(true);
+  await finishNow();
+  await button("Inventur starten").waitFor();
+  assert.deepEqual(questions, ["1 Medium wird als verloren markiert. Inventur abschließen?"]);
+  assert.deepEqual(statusOf(), { Erstes: "borrowed", Zweites: "lost", Drittes: "available", "Später verloren": "lost", Verliehen: "borrowed", Gesehen: "available" });
+  await ui().getByText("Inventur abgeschlossen.", { exact: true }).waitFor();
+
+  // The finished stocktake and its missing list, unchanged by later edits.
+  const row = ui().locator(".stocktake-table tbody tr");
+  assert.equal(await row.count(), 1);
+  assert.match((await row.innerText()).replace(/\s+/g, " "), /Standort: Keller 6 2 1 3 1 Ansehen$/);
+  await page.evaluate(id => window.library.parity.listCatalog().then(all => window.library.parity.saveCatalog({ ...all.find(entry => entry.id === id), title: "Umbenannt", status: "available" })), ids.Zweites);
+  await page.evaluate(id => window.library.parity.deleteCatalog(id), ids.Drittes);
+  await nav("Katalog");
+  await nav("Inventur");
+  const view = ui().getByRole("button", { name: /^Inventur vom .* ansehen$/ });
+  await view.press("Enter");
+  await ui().getByRole("heading", { name: /^Inventur vom \d{4}-\d\d-\d\d$/ }).waitFor();
+  assert.match(await focused(), /^<h2/);
+  assert.deepEqual(await column(1), ["Zweites", "Drittes", "Später verloren"], "as they were, by inventory number");
+  assert.deepEqual((await column(6)).map(text => text.trim()), ["Als verloren markiert", "", "Bereits als verloren geführt"]);
+  assert.doesNotMatch(await ui().innerText(), /Fiktiv|Person/, "no borrower is kept");
+  await button("Zurück").click();
+  assert.match(await focused(), /ansehen/, "back on its row");
+
+  // Finishing without a choice.
+  await button("Inventur starten").click();
+  await field().waitFor();
+  await button("Abschließen").click();
+  const unchanged = records();
+  questions = ask(true);
+  await finishNow();
+  await button("Inventur starten").waitFor();
+  assert.deepEqual(questions, ["Kein Medium wird als verloren markiert. Inventur abschließen?"]);
+  assert.deepEqual(records(), unchanged);
+  assert.equal(await ui().locator(".stocktake-table tbody tr").count(), 2);
+  page.removeAllListeners("dialog");
+}
+
 try {
   await bridge();
   console.log("Stocktake bridge: malformed, repeated and stale arguments refused without a change");
@@ -400,6 +513,8 @@ try {
   console.log("Rapid entry: 200 entries, key by key and in bursts, each recorded once with its outcome");
   await lists();
   console.log("Lists: shelf order with empty values last and by inventory number, borrower and due date, updated after a return and its undo");
+  await finishing();
+  console.log("Finishing: nothing chosen at first, Ctrl+F asks, declined and stale finishes change nothing, the question names the number, results kept");
   assert.deepEqual(errors, []);
 } finally {
   await close();
