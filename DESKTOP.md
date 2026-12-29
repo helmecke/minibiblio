@@ -317,6 +317,7 @@ Typed input reaches the scan field after a click elsewhere in the window too.
 It does not while a confirmation question is open (the question takes it, and
 Enter answers it), in another view, or in another program. Ctrl+F goes to the
 catalog search, so codes scanned afterwards are searched for and not recorded.
+In the other views a scanned code records nothing and presses no button.
 
 **The scanner must send Enter** after each code; set it in the companion program
 or the scanner (see [Scanning a barcode label](#scanning-a-barcode-label), also

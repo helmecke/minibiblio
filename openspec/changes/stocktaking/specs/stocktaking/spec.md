@@ -54,7 +54,7 @@ A stocktake SHALL expect the copies that are in the chosen part when it starts a
 - **THEN** that copy is not expected
 
 ### Requirement: Staff record copies by inventory number
-The running stocktake SHALL offer one field, focused when the stocktake opens, that takes an inventory number followed by Enter. After each entry the field SHALL be empty and focused, and further entries SHALL be accepted without waiting or clicking. While that field is shown, typed input SHALL reach it even after a click or a key press has moved the focus elsewhere in the application.
+The running stocktake SHALL offer one field, focused when the stocktake opens, that takes an inventory number followed by Enter. After each entry the field SHALL be empty and focused, and further entries SHALL be accepted without waiting or clicking. While that field is shown, typed input SHALL reach it even after a click or a key press has moved the focus elsewhere in the application. While a running stocktake shows no such field, a typed code followed by Enter SHALL press no button.
 
 #### Scenario: Scan several copies
 - **WHEN** a scanner types three inventory numbers, each followed by Enter, one right after another
@@ -64,6 +64,11 @@ The running stocktake SHALL offer one field, focused when the stocktake opens, t
 - **GIVEN** the focus is on a button or on nothing while the field is shown
 - **WHEN** a scanner types an inventory number followed by Enter
 - **THEN** that number is entered and no button is pressed
+
+#### Scenario: Scan while another view is shown
+- **GIVEN** the focus is on the button that finishes or cancels the stocktake and the field is not shown
+- **WHEN** a scanner types two inventory numbers, each followed by Enter
+- **THEN** no confirmation is asked and nothing changes
 
 ### Requirement: An entry finds the copy by its inventory number
 An entry SHALL find the copy whose stored inventory number equals it exactly, otherwise the one copy whose number matches it after trimming and ignoring case. If several match only that way, the application SHALL name them all, choose none and record nothing.

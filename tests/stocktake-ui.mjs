@@ -392,6 +392,29 @@ async function failures() {
   assert.equal(questions.length, 2, "held Enter on Finish");
   assert.deepEqual(records(), before);
 
+  // Codes scanned away from the scan view press no button, so they can neither ask a question nor answer it.
+  questions = ask(true);
+  await button("Inventur abschließen").focus();
+  await page.keyboard.type("S 1\nMB 7\n");
+  await page.keyboard.press("Control+v");
+  await page.keyboard.press("Enter");
+  assert.equal(questions.length, 0, "codes on Finish");
+  await button("Zurück").click();
+  await show("Noch nicht gesehen");
+  await button("Inventur abbrechen").focus();
+  await page.keyboard.type("S 1\nMB 7\n");
+  assert.equal(questions.length, 0, "codes on Cancel");
+  assert.deepEqual(records(), before);
+  assert.equal(runs(), 1);
+  // The keyboard still presses it: Tab away and back, then Enter.
+  questions = ask(false);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  assert.equal(questions.length, 1, "Enter after Tab");
+  await button("Abschließen").click();
+  await button("Alle auswählen").click();
+
   // A slow finish cannot be asked for twice.
   await standIn("stocktake:finish", "return new Promise(done => setTimeout(done, 1500)).then(() => original(event, ...args));");
   questions = ask(true);

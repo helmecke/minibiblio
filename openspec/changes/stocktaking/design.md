@@ -77,7 +77,7 @@ Cancel deletes the running stocktake and its rows. `scan`, `finish` and `cancel`
 
 The scan field is never disabled. Each Enter takes the value, clears the field and calls `scan`; the main process is synchronous, so entries are handled in order. `scan` returns the outcome, the copy, the counts and the warnings, so that one entry is one call; the lists of copies not yet seen and on loan are loaded when their view is shown. The outcome area is a live region and uses the status colours of `src/theme.css`, with a different text and icon per outcome, so colour is not the only signal. The screen reloads when the loan revision of `src/main.tsx` changes. "Not yet seen" orders by location then call number, or by call number, missing values last, then by inventory number with `compareInventoryNumbers`; "On loan" orders by due date like Loans.
 
-While the "Scan" view is shown, typed input reaches the field wherever the focus is: a character, or a paste, that would go to a button or to nothing moves the focus to the field first, and a click leaves the focus in the field. Otherwise a code scanned after a click elsewhere would be lost, and its Enter would press whatever button had the focus. Held keys and Tab are left alone, so the view stays usable by keyboard. A confirmation dialog is the operating system's and takes what is typed while it is open.
+While the "Scan" view is shown, typed input reaches the field wherever the focus is: a character, or a paste, that would go to a button or to nothing moves the focus to the field first, and a click leaves the focus in the field. Otherwise a code scanned after a click elsewhere would be lost, and its Enter would press whatever button had the focus. Held keys and Tab are left alone, so the view stays usable by keyboard. A confirmation dialog is the operating system's and takes what is typed while it is open. In the other views of a running stocktake, Enter and Space press no button directly after typed characters, so that scanned codes cannot ask a confirmation and answer it; after Tab or a click they work as usual.
 
 ### Bridge
 
@@ -114,7 +114,7 @@ Existing labels (`src/i18n.ts`) are reused where the wording is already there.
 - [A checkout or return recorded without the copy in hand counts it as seen] → Accepted; this is the rule staff know from comparable programs.
 - [A scanner set to another keyboard layout types `/` wrongly] → Such entries show as unknown with the typed text; `print-labels` documents the setup.
 - [A volunteer does not look at the screen while scanning] → Problems stay in the warnings. Unknown and ambiguous numbers record nothing and are only among the last 20 outcomes.
-- [A code is scanned while a confirmation is open] → Its Enter answers the confirmation. Both confirmations are asked only right after a click at the computer.
+- [A code is scanned while a confirmation is open] → Its Enter answers the confirmation. Both confirmations are asked only after a click or keyboard use at the computer, never by a scanned code.
 - [A wrong entry counts a copy as seen] → Accepted; only an existing inventory number can be recorded. Cancelling starts over.
 
 ## Migration Plan

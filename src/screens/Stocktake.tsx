@@ -99,6 +99,7 @@ function Running({ run, status, language, onScan, onRefresh, onCancel, onFinish 
   onFinish: (runId: string, itemIds: string[]) => void;
 }) {
   const t = (key: MessageKey) => translate(language, key);
+  useNoScannedPresses();
   const { counts } = run;
   const [view, setView] = useState<View>("scan");
   const [order, setOrder] = useState<ShelfOrder>("location");
@@ -155,6 +156,36 @@ function Running({ run, status, language, onScan, onRefresh, onCancel, onFinish 
   </div>;
 }
 
+/** Whether a key press types a character. "Unidentified" is how some programs that type for a scanner report one. */
+function types(event: KeyboardEvent): boolean {
+  // AltGr, which types characters such as "@" on a German keyboard, reports Ctrl and Alt on Windows.
+  const shortcut = (event.ctrlKey || event.metaKey || event.altKey) && !event.getModifierState("AltGraph");
+  return !shortcut && (event.key === "Unidentified" || event.key === "Process" || event.key.length === 1);
+}
+const pastes = (event: KeyboardEvent) => (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v";
+
+/**
+ * Keeps a code scanned away from the field from pressing a button, so that it can neither ask a question nor, with the
+ * next code, answer it: Enter and Space press no button directly after typed characters. Whoever works by keyboard
+ * reaches a button with Tab, and a click resets it too.
+ */
+function useNoScannedPresses() {
+  useEffect(() => {
+    let typed = false;
+    function guard(event: KeyboardEvent) {
+      const onButton = event.target instanceof Element && Boolean(event.target.closest("button, a, summary"));
+      if (typed && onButton && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+      if (event.key === " " && !typed) return;
+      if (types(event) || pastes(event)) typed = true;
+      else if (!["Shift", "Control", "Alt", "AltGraph", "CapsLock"].includes(event.key)) typed = false;
+    }
+    const reset = () => { typed = false; };
+    window.addEventListener("keydown", guard, true);
+    window.addEventListener("mousedown", reset, true);
+    return () => { window.removeEventListener("keydown", guard, true); window.removeEventListener("mousedown", reset, true); };
+  }, []);
+}
+
 /**
  * Typed input reaches `field` wherever the focus is. A scanner types like a keyboard and nobody may be looking: what it
  * types after a click elsewhere must not be lost, and its Enter must not press whatever button has the focus.
@@ -166,12 +197,9 @@ function useKeepTyping(field: { current: HTMLInputElement | null }) {
     const elsewhere = (target: EventTarget | null) => target instanceof Element && target !== input && !target.closest("input, textarea, select, [role=dialog]");
     function redirect(event: KeyboardEvent) {
       if (!elsewhere(event.target)) return;
-      const key = event.key, paste = (event.ctrlKey || event.metaKey) && key.toLowerCase() === "v";
-      // AltGr, which types characters such as "@" on a German keyboard, reports Ctrl and Alt on Windows.
-      const shortcut = (event.ctrlKey || event.metaKey || event.altKey) && !event.getModifierState("AltGraph");
-      // Space presses a focused button. "Unidentified" is how some programs that type for a scanner report a character.
-      const typed = !shortcut && (key === "Unidentified" || key === "Process" || (key.length === 1 && !(key === " " && (event.target as Element).closest("button, a, summary"))));
-      if (typed || paste) input.focus();
+      // Space presses a focused button.
+      const space = event.key === " " && (event.target as Element).closest("button, a, summary");
+      if ((types(event) && !space) || pastes(event)) input.focus();
     }
     function back(event: MouseEvent) {
       // A button pressed by keyboard keeps the focus; the next character brings it back.
