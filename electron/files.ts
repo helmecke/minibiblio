@@ -17,12 +17,18 @@ export function readSelection(paths: string[], read: (path: string) => Uint8Arra
 }
 
 /** Writes a file for the system to open, into a new folder under a generated name with an allowed extension. */
-export function writeForOpening(folder: string, name: string, content: Uint8Array): string {
+export function writeForOpening(folder: string, name: string, content: Uint8Array, base = "attachment"): string {
   const extension = openableExtension(name);
   if (!extension) throw new LibraryError("ERR_FILE_TYPE");
   mkdirSync(folder, { recursive: true });
-  const path = join(mkdtempSync(join(folder, "file-")), `attachment.${extension}`);
-  writeFileSync(path, content);
+  const directory = mkdtempSync(join(folder, "file-")), path = join(directory, `${base}.${extension}`);
+  try { writeFileSync(path, content); }
+  catch {
+    // Not left half written.
+    rmSync(directory, { recursive: true, force: true });
+    // Staff chose no place to write to, so for them the file could not be opened.
+    throw new LibraryError("ERR_FILE_OPEN");
+  }
   return path;
 }
 

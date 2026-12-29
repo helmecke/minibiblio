@@ -1,5 +1,7 @@
 import { build } from "esbuild";
-import { link, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, link, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createRequire } from "node:module";
@@ -32,8 +34,12 @@ const person = { first_name: "Fictional", last_name: "Patron", email: "", phone:
 const version3Tables = ["books", "patrons", "loans", "parity_catalog_items", "parity_patrons", "parity_loans", "parity_settings", "parity_display"];
 const acquisitionTables = ["acq_invoices", "acq_invoice_items", "acq_donations", "acq_money", "acq_retirements", "acq_files", "acq_closed_years"];
 /** Removes what versions 4 and 5 added, to simulate a version 3 library. */
-const dropAll = ["item_covers", "acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`).join("; ");
-const rows = (path, tables) => sql(path, db => Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all()])));
+const shelvingColumns = ["call_number", "min_age", "series", "series_volume"];
+/** Removes what versions 4 and later added. */
+const dropAll = [...shelvingColumns.map(column => `ALTER TABLE parity_catalog_items DROP COLUMN ${column}`), ...["item_covers", "acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`)].join("; ");
+/** An empty column added by a later version counts as absent; a filled one still shows. */
+const rows = (path, tables) => sql(path, db => Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all()
+  .map(row => Object.fromEntries(Object.entries(row).filter(([column, value]) => !(value === null && shelvingColumns.includes(column)))))])));
 const version = path => sql(path, db => db.prepare("PRAGMA user_version").get().user_version);
 const safetyCopies = async path => (await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-v4`)).sort();
 
@@ -46,14 +52,14 @@ async function version3Library() {
   opened.library.checkout(opened.library.listCatalog()[0].id, opened.library.listPatrons()[0].id);
   opened.close();
   sql(path, db => db.exec(`${dropAll}; PRAGMA user_version=3`));
-  for (const step of [4, 5]) await rm(`${path}.before-v${step}.bak`);
+  for (const step of [4, 5, 6]) await rm(`${path}.before-v${step}.bak`);
   return path;
 }
 
 test("a version 3 library upgrades with a safety copy and unchanged rows", async () => {
   const path = await version3Library(), before = rows(path, version3Tables);
   openLibrary(path).close();
-  assert.equal(version(path), 5);
+  assert.equal(version(path), 6);
   assert.deepEqual(rows(path, version3Tables), before);
   for (const table of Object.values(rows(path, acquisitionTables))) assert.deepEqual(table, []);
   assert.deepEqual(await safetyCopies(path), [`${basename(path)}.before-v4.bak`]);
@@ -69,7 +75,7 @@ test("an interrupted version 4 upgrade leaves version 3 and the retry completes 
   assert.deepEqual(sql(path, db => db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'acq%'").all()), []);
   const copy = await readFile(`${path}.before-v4.bak`);
   openLibrary(path).close();
-  assert.equal(version(path), 5);
+  assert.equal(version(path), 6);
   assert.deepEqual(rows(path, version3Tables), before);
   assert.deepEqual(await safetyCopies(path), [`${basename(path)}.before-v4.bak`]);
   assert.deepEqual(await readFile(`${path}.before-v4.bak`), copy);
@@ -83,7 +89,7 @@ test("upgrading again after a rollback keeps the first safety copy and writes a 
   sql(path, db => db.exec("UPDATE parity_catalog_items SET title='Changed after the rollback'"));
   const changed = rows(path, version3Tables);
   openLibrary(path).close();
-  assert.equal(version(path), 5);
+  assert.equal(version(path), 6);
   assert.deepEqual(await readFile(`${path}.before-v4.bak`), first);
   const copies = await safetyCopies(path);
   assert.equal(copies.length, 2);
@@ -96,7 +102,7 @@ test("a partly written version 4 safety copy is kept and a new one is taken", as
   const path = await version3Library();
   await writeFile(`${path}.before-v4.bak`, "partly written");
   openLibrary(path).close();
-  assert.equal(version(path), 5);
+  assert.equal(version(path), 6);
   assert.equal(await readFile(`${path}.before-v4.bak`, "utf8"), "partly written");
   assert.equal((await safetyCopies(path)).length, 2);
 });
@@ -150,7 +156,7 @@ test("a version 3 backup restores into a library without acquisitions data", () 
     backups.restoreFrom(backup);
     for (const [name, table] of Object.entries(rows(path, acquisitionTables))) assert.deepEqual(table, [], name);
     assert.equal(library.listCatalog().length, 2);
-    assert.equal(version(path), 5);
+    assert.equal(version(path), 6);
   } finally { close(); }
 });
 
@@ -159,7 +165,7 @@ test("damaged and unsupported backups are rejected before anything changes", asy
   try {
     const before = rows(path, [...version3Tables, ...acquisitionTables]);
     const damages = {
-      version: "PRAGMA user_version=6",
+      version: "PRAGMA user_version=7",
       "old version": "PRAGMA user_version=2",
       table: "DROP TABLE acq_money",
       column: "ALTER TABLE acq_donations ADD COLUMN extra TEXT",
@@ -596,6 +602,107 @@ test("saving an attachment or a summary never replaces the library, by any path 
     backups.writeOutside(free, Uint8Array.of(1, 2));
     assert.deepEqual([...await readFile(free)], [1, 2]);
   } finally { close(); }
+});
+
+test("saving an export or a backup never touches the library's journal, write-ahead log or shared memory", async () => {
+  const folder = await mkdtemp(join(directory, "companions-"));
+  const path = join(folder, "library.sqlite");
+  const { backups, close } = openLibrary(path);
+  const writer = new DatabaseSync(path);
+  try {
+    // An open write transaction: the journal on disk is what a crash would be recovered from.
+    writer.exec("BEGIN IMMEDIATE; INSERT INTO parity_settings VALUES ('fiction', 'x', 'x')");
+    const journal = `${path}-journal`, live = await readFile(journal);
+    assert.ok(live.length > 0);
+    const hard = join(folder, "hard.csv");
+    await link(journal, hard);
+    const junction = `${folder}-junction`;
+    await symlink(folder, junction, "junction");
+    const targets = [hard];
+    for (const suffix of ["-journal", "-wal", "-shm"]) {
+      // The log and the shared memory do not exist at this moment.
+      targets.push(path + suffix, join(folder, ".", basename(path) + suffix), join(junction, basename(path) + suffix));
+      if (process.platform === "win32") targets.push((path + suffix).toUpperCase());
+    }
+    try {
+      const dangling = join(folder, "dangling.csv");
+      await symlink(`${path}-wal`, dangling, "file");
+      targets.push(dangling);
+    } catch (error) { if (error.code !== "EPERM") throw error; }
+    for (const target of targets) {
+      assert.throws(() => backups.writeOutside(target, Uint8Array.of(1)), code("ERR_SAVE_TARGET"), target);
+      assert.throws(() => backups.saveTo(target), code("ERR_BACKUP_TARGET"), target);
+    }
+    assert.deepEqual(await readFile(journal), live);
+    for (const suffix of ["-wal", "-shm"]) await assert.rejects(readFile(path + suffix), { code: "ENOENT" });
+    writer.exec("COMMIT");
+    // A file that only resembles one of them is an ordinary destination.
+    backups.writeOutside(`${path}-journal.csv`, Uint8Array.of(1));
+  } finally { writer.close(); close(); }
+});
+
+test("a save that fails leaves the previous file whole and no temporary file", async () => {
+  const folder = await mkdtemp(join(directory, "replace-"));
+  const target = join(folder, "catalog.csv");
+  await writeFile(target, "previous export");
+  let fail = true;
+  const { backups, close } = openLibrary(nextPath(), checkpoint => {
+    if (checkpoint === "export-before-replace" && fail) throw new Error("Injected interruption.");
+  });
+  try {
+    assert.throws(() => backups.writeOutside(target, Buffer.from("new export")), code("ERR_FILE_WRITE"));
+    assert.equal(await readFile(target, "utf8"), "previous export");
+    assert.deepEqual(await readdir(folder), ["catalog.csv"]);
+    fail = false;
+    backups.writeOutside(target, Buffer.from("new export"));
+    assert.equal(await readFile(target, "utf8"), "new export");
+    assert.deepEqual(await readdir(folder), ["catalog.csv"]);
+  } finally { close(); }
+});
+
+test("a destination that another program holds open or that is read-only is reported and stays whole", { skip: process.platform !== "win32" }, async () => {
+  const folder = await mkdtemp(join(directory, "held-"));
+  const held = join(folder, "held.csv"), readOnly = join(folder, "read-only.csv");
+  await writeFile(held, "previous export");
+  await writeFile(readOnly, "previous export");
+  await chmod(readOnly, 0o444);
+  // Opened as many programs open a file: others may read and write it, but not delete or replace it.
+  const holder = spawn("powershell", ["-NoProfile", "-Command", `$file = [IO.File]::Open('${held}', 'Open', 'Read', 'ReadWrite'); 'held'; $null = [Console]::In.ReadLine(); $file.Close()`]);
+  const { backups, close } = empty();
+  try {
+    await once(holder.stdout, "data");
+    for (const target of [held, readOnly]) {
+      assert.throws(() => backups.writeOutside(target, Buffer.from("new export")), code("ERR_FILE_WRITE"), target);
+      assert.equal(await readFile(target, "utf8"), "previous export", target);
+    }
+    assert.deepEqual((await readdir(folder)).sort(), ["held.csv", "read-only.csv"]);
+  } finally {
+    holder.stdin.end("\n");
+    await once(holder, "exit");
+    await chmod(readOnly, 0o644);
+    close();
+  }
+});
+
+test("what the legacy migration stores, the export writes and the import takes back unchanged", () => {
+  const row = (number, changes) => ({ id: `${number}1111111-1111-4111-8111-111111111111`, catalog_id: `L-${number}`, type: "book", title: "Legacy", author: null, isbn: null, publisher: null, year: null, description: null, genre: null, language: "English", location: null, status: "available", created_at: "2026-01-02T03:04:05Z", updated_at: "2026-01-02T03:04:05Z", ...changes });
+  const items = [
+    row(1, { title: "t".repeat(500), author: "a".repeat(255), isbn: "9".repeat(20), publisher: "p".repeat(255), genre: "g".repeat(100), language: "l".repeat(50), location: "o".repeat(100), year: 9999, description: "=".repeat(1000000) }),
+    row(2, { year: 0, language: " x ", title: " padded ", author: "   " })
+  ];
+  const document = list => ({ format: "minibiblio-legacy", version: 1, source: { engine: "postgresql", schema: "public", alembic_revision: "a55cdc127c38" }, counts: { catalog_items: list.length, patrons: 0, loans: 0, app_settings: 0 }, data: { catalog_items: list, patrons: [], loans: [], app_settings: [] } });
+  const source = empty(), target = empty();
+  try {
+    // Beyond the limits of an import, the migration stores nothing at all.
+    for (const changes of [{ year: -1 }, { year: 10000 }, { author: "a".repeat(256) }, { language: " " }]) assert.ok(validateLegacy(document([row(3, changes)])).summary.errors.length, JSON.stringify(changes));
+    const tooLong = validateLegacy(document([row(3, { description: "d".repeat(1000001) })]));
+    assert.throws(() => source.library.replaceLegacy(tooLong.document), code("ERR_INPUT"));
+    source.library.replaceLegacy(validateLegacy(document(items)).document);
+    const file = source.library.exportCsv(false, "en");
+    assert.deepEqual(target.library.importCsv(file), { success_count: 2, skipped_count: 0, updated_count: 0, error_count: 0, errors: [] });
+    const values = library => library.listCatalog().map(({ id, ...entry }) => entry).sort((a, b) => a.catalog_id.localeCompare(b.catalog_id));
+    assert.deepEqual(values(target.library), values(source.library));
+  } finally { source.close(); target.close(); }
 });
 
 test("attached files keep identical contents through backup and restore", () => {

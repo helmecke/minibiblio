@@ -79,7 +79,9 @@ try {
   assert.equal(await page.getByRole("checkbox", { name: "Nur verfügbare Medien" }).isChecked(), true);
   await tabTo(".search input");
   await page.keyboard.insertText("Wildes Grün");
-  // The list of all media offers a selection checkbox before each title.
+  // The list of all media offers "select all shown", then a selection checkbox before each title.
+  await page.keyboard.press("Tab");
+  assert.equal(await page.getByRole("button", { name: "Angezeigte auswählen" }).evaluate(el => el === document.activeElement), true);
   await page.keyboard.press("Tab");
   assert.equal(await page.getByRole("checkbox", { name: /^Wildes Grün .* auswählen$/ }).evaluate(el => el === document.activeElement), true);
   await page.keyboard.press("Tab");

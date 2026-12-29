@@ -80,7 +80,7 @@ The shared media search field SHALL NOT display a trailing decorative keyboard i
 - **THEN** no decorative keyboard icon appears at its trailing edge
 
 ### Requirement: Search matches each query word across searchable fields
-The shared media search SHALL match every non-empty query word against the existing searchable media and borrower fields, regardless of word order or which searchable field contains a word.
+The shared media search SHALL match every non-empty query word against title, author, inventory number (and the record identifier that stands in for a missing one), ISBN, borrower, call number, series, category, location and publisher, regardless of word order or which of these fields contains a word.
 
 #### Scenario: Match words in different fields and order
 - **GIVEN** a medium has "Pippi Longstocking" as its title and "Astrid Lindgren" as its author
@@ -92,8 +92,18 @@ The shared media search SHALL match every non-empty query word against the exist
 - **WHEN** a staff member searches for multiple words
 - **THEN** that medium is not included in the results
 
+#### Scenario: Find by shelving details
+- **GIVEN** a medium of the category "Krimi" at the location "Jugendregal" with the call number "Kri Lin"
+- **WHEN** a staff member searches for "jugendregal kri"
+- **THEN** that medium appears in the results
+
+#### Scenario: Find by series or publisher
+- **GIVEN** a medium with a series and a publisher
+- **WHEN** a staff member searches for words of either
+- **THEN** that medium appears in the results
+
 ### Requirement: Exact inventory number and ISBN matches rank first
-The shared media search SHALL rank exact inventory-number and ISBN matches ahead of other matching media. ISBN comparison SHALL ignore spaces and hyphens.
+In the catalog and the short pickers, search SHALL apply view, filters and eligibility first. Of what is left it SHALL list first the medium whose inventory number equals the entry exactly, or else all whose number matches ignoring case and surrounding spaces; then ISBN matches, ignoring spaces and hyphens; then the other matches, ordered by the existing rules. Matches of one kind SHALL keep the active order. Loans SHALL keep their own order.
 
 #### Scenario: Exact inventory number match
 - **GIVEN** multiple media match a query and one medium's inventory number exactly matches the complete query
@@ -103,7 +113,36 @@ The shared media search SHALL rank exact inventory-number and ISBN matches ahead
 #### Scenario: ISBN match ignores separators
 - **GIVEN** a medium's ISBN matches the complete query after spaces and hyphens are removed from both
 - **WHEN** the results are displayed
-- **THEN** that medium appears before other matching media
+- **THEN** that medium appears before other matching media that have no matching inventory number
+
+#### Scenario: Exact number beats a case variant
+- **GIVEN** media numbered "a1" and "A1"
+- **WHEN** a staff member enters "A1"
+- **THEN** "A1" appears first
+
+#### Scenario: Ambiguous entry
+- **GIVEN** media numbered "Ab1" and "aB1"
+- **WHEN** a staff member enters "ab1"
+- **THEN** both appear before other matching media, in the active order
+
+#### Scenario: Inventory number before ISBN
+- **GIVEN** one medium's inventory number and another medium's ISBN both match the query
+- **WHEN** the results are displayed
+- **THEN** the medium with the inventory number appears first
+
+#### Scenario: Exact match hidden by a filter
+- **GIVEN** media numbered "A1" and "a1", of which a filter shows only "a1"
+- **WHEN** a staff member enters "A1"
+- **THEN** "a1" appears first and "A1" is not listed
+
+#### Scenario: Longest unused first
+- **GIVEN** the catalog is ordered by longest unused
+- **WHEN** a staff member enters a query that matches one inventory number, one ISBN and other media
+- **THEN** the inventory number match comes first, the ISBN match second, and the others follow longest unused first
+
+#### Scenario: Loans
+- **WHEN** a staff member enters an exact inventory number in Loans that also matches an earlier due loan
+- **THEN** the loans stay ordered by due date
 
 ### Requirement: Availability filter limits results to available media
 The shared media list SHALL provide an initially-off filter that limits results to media whose status is available.

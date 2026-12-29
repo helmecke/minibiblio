@@ -1,13 +1,28 @@
 import { DatabaseSync } from "node:sqlite";
-import { closeSync, existsSync, fsyncSync, openSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { LibraryError } from "../src/domain";
 
 /** Writes a new copy of the open library. Never overwrites: safety copies must survive. */
 export function snapshot(db: DatabaseSync, path: string): void {
   if (existsSync(path)) throw new Error("A safety copy already exists at the destination; operation aborted.");
   db.exec(`VACUUM INTO '${path.replaceAll("'", "''")}'`);
+}
+
+/** The library and the files SQLite may keep beside it, by what follows the library's name. */
+const libraryFiles = ["", "-journal", "-wal", "-shm"];
+
+/** Where a path leads, in one spelling, whether or not a file is there yet: through links and other names of folders. */
+function destination(path: string, links = 0): string {
+  let full = resolve(path);
+  try { full = realpathSync.native(full); }
+  catch {
+    // A link to a file that is not there yet leads there all the same.
+    try { if (links < 10) return destination(resolve(dirname(full), readlinkSync(full)), links + 1); } catch { /* not a link */ }
+    try { full = join(realpathSync.native(dirname(full)), basename(full)); } catch { /* no such folder */ }
+  }
+  return process.platform === "win32" ? full.toLowerCase() : full;
 }
 
 const requiredColumns: Record<string, string[]> = {
@@ -34,14 +49,28 @@ const acquisitionColumns: Record<string, string[]> = {
 const coverColumns: Record<string, string[]> = {
   item_covers: ["catalog_item_id", "source", "isbn", "image", "updated_at"]
 };
+/** Version 6 adds only columns, to the catalog. */
+const shelvingColumns: Record<string, string[]> = {
+  parity_catalog_items: [...requiredColumns.parity_catalog_items, "call_number", "min_age", "series", "series_volume"]
+};
 /** What each restorable version holds. Listed children first. */
 const versionColumns: Record<number, Record<string, string[]>> = {
   3: requiredColumns,
   4: { ...acquisitionColumns, ...requiredColumns },
-  5: { ...coverColumns, ...acquisitionColumns, ...requiredColumns }
+  5: { ...coverColumns, ...acquisitionColumns, ...requiredColumns },
+  6: { ...coverColumns, ...acquisitionColumns, ...requiredColumns, ...shelvingColumns }
 };
-/** Returns the tables a restorable source holds. */
-function validateSource(path: string): string[] {
+/**
+ * Version 6 details that the application cannot have written: they could not be saved again, or the column of the live
+ * library would refuse them only halfway through the restore. An integrity check passes them.
+ */
+const invalidShelving = `SELECT 1 FROM parity_catalog_items WHERE typeof(call_number) NOT IN ('null', 'text')
+  OR typeof(series) NOT IN ('null', 'text') OR typeof(series_volume) NOT IN ('null', 'text')
+  OR (min_age IS NOT NULL AND (typeof(min_age) <> 'integer' OR min_age NOT BETWEEN 0 AND 99)) LIMIT 1`;
+/** SQLite's codes for a damaged database and for a file that is none. */
+const unreadableSource = [11, 26];
+/** Returns the tables a restorable source holds, with their columns. */
+function validateSource(path: string): Record<string, string[]> {
   const source = new DatabaseSync(path, { readOnly: true });
   const reject = (reason: string) => new LibraryError("ERR_BACKUP_INVALID", reason);
   try {
@@ -56,7 +85,13 @@ function validateSource(path: string): string[] {
       if (found.length !== columns.length || columns.some(column => !found.includes(column))) throw reject("Backup has an unsupported schema.");
     }
     if (source.prepare("PRAGMA foreign_key_check").all().length) throw reject("Backup contains invalid references.");
-    return Object.keys(expected);
+    if (version >= 6 && source.prepare(invalidShelving).get()) throw reject("Backup contains invalid shelving details.");
+    return expected;
+  } catch (error) {
+    // The low byte is the primary code. Anything else, such as a failing disk, stays what it is.
+    const sqlite = (error as { errcode?: number }).errcode;
+    if (sqlite !== undefined && unreadableSource.includes(sqlite & 0xff)) throw reject("Unsupported or damaged backup.");
+    throw error;
   } finally { source.close(); }
 }
 
@@ -74,27 +109,39 @@ export class Backups {
   /** Replaces a confirmed destination only after the new backup is complete. */
   saveTo(path: string): void {
     if (this.isLibrary(path)) throw new LibraryError("ERR_BACKUP_TARGET", "Backup destination must differ from the library.");
-    const temporary = join(dirname(resolve(path)), `.minibiblio-backup-${randomUUID()}.tmp`);
-    try {
-      snapshot(this.db, temporary);
-      const file = openSync(temporary, "r+");
-      try { fsyncSync(file); } finally { closeSync(file); }
-      this.testCheckpoint?.("backup-before-replace");
-      renameSync(temporary, path);
-    } finally { rmSync(temporary, { force: true }); }
+    this.replace(path, temporary => snapshot(this.db, temporary), "backup-before-replace");
   }
   /** Writes an exported file, such as an invoice attachment, anywhere but over the library. */
   writeOutside(path: string, content: Uint8Array): void {
     if (this.isLibrary(path)) throw new LibraryError("ERR_SAVE_TARGET", "Destination must differ from the library.");
-    try { writeFileSync(path, content); }
+    try { this.replace(path, temporary => writeFileSync(temporary, content), "export-before-replace"); }
     catch { throw new LibraryError("ERR_FILE_WRITE", "The destination cannot be written."); }
   }
-  /** Compares file identity, so other spellings, symlinks and hard links count too. */
+  /** Puts a new file at `path` only once it is complete and on disk; whatever stood there stays until then. */
+  private replace(path: string, create: (temporary: string) => void, checkpoint: string): void {
+    const temporary = join(dirname(resolve(path)), `.minibiblio-${randomUUID()}.tmp`);
+    try {
+      create(temporary);
+      const file = openSync(temporary, "r+");
+      try { fsyncSync(file); } finally { closeSync(file); }
+      this.testCheckpoint?.(checkpoint);
+      renameSync(temporary, path);
+    } finally { rmSync(temporary, { force: true }); }
+  }
+  /**
+   * Whether writing to `path` would touch the library or a file beside it, present or not. Compares where the path
+   * leads and file identity, so other spellings, symlinks and hard links count too.
+   */
   private isLibrary(path: string): boolean {
-    if (resolve(path) === resolve(this.path)) return true;
+    const files = libraryFiles.map(suffix => this.path + suffix), wanted = destination(path);
+    if (files.some(file => destination(file) === wanted)) return true;
     if (!existsSync(path)) return false;
-    const target = statSync(path, { bigint: true }), library = statSync(this.path, { bigint: true });
-    return realpathSync.native(path) === realpathSync.native(this.path) || (target.ino !== 0n && target.ino === library.ino && target.dev === library.dev);
+    const target = statSync(path, { bigint: true });
+    return target.ino !== 0n && files.some(file => {
+      if (!existsSync(file)) return false;
+      const own = statSync(file, { bigint: true });
+      return own.ino === target.ino && own.dev === target.dev;
+    });
   }
   restoreFrom(path: string, failAfterClear = false): void {
     const sourcePath = realpathSync(path);
@@ -109,7 +156,11 @@ export class Backups {
         this.db.exec("PRAGMA defer_foreign_keys=ON");
         for (const table of tables) this.db.exec(`DELETE FROM main."${table}"`);
         if (failAfterClear) throw new Error("Injected restore interruption.");
-        for (const table of [...tables].reverse()) if (restored.includes(table)) this.db.exec(`INSERT INTO main."${table}" SELECT * FROM restore_source."${table}"`);
+        // Named columns: an earlier backup fills only the columns it has.
+        for (const table of [...tables].reverse()) {
+          const columns = restored[table]?.map(column => `"${column}"`).join(",");
+          if (columns) this.db.exec(`INSERT INTO main."${table}" (${columns}) SELECT ${columns} FROM restore_source."${table}"`);
+        }
         this.testCheckpoint?.("restore-before-commit");
         this.db.exec("COMMIT");
       } catch (error) { this.db.exec("ROLLBACK"); throw error; }

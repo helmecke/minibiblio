@@ -1,5 +1,7 @@
-import type { Catalog, CatalogInput, CatalogStatus, CoverInfo, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
+import type { Catalog, CatalogInput, CatalogStatus, CatalogType, CoverInfo, CsvExportResult, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
 import type { LookupResult } from "./isbn-lookup";
+import type { LabelRequest } from "./labels";
+import type { EditChanges, EditItem } from "./edit-several";
 import type { Language } from "./i18n";
 import type { DonationChange, DonationInput, InvoiceInput, MoneyInput, Origin, Overview, RetireInput, Retirement } from "./acquisitions";
 
@@ -15,6 +17,16 @@ export type Book = {
   publisher?: string;
   language?: string;
   location?: string;
+  /** Desktop only: the media type. */
+  type?: CatalogType;
+  /** Desktop only, like the three below; empty where not entered. */
+  callNumber?: string;
+  /** The recommended minimum age in years. */
+  minAge?: string;
+  series?: string;
+  seriesVolume?: string;
+  /** Desktop only: when the catalog record was created. */
+  addedAt?: string;
   /** Desktop only; absent while no origin is recorded. */
   origin?: Origin;
   /** Desktop only; present while the copy is retired. */
@@ -43,6 +55,8 @@ export interface DesktopLibraryApi extends LibraryApi {
   parity: ParityBridge;
   acquisitions: AcquisitionsBridge;
   lookup: LookupBridge;
+  /** Makes the PDF of the labels and opens it. */
+  openLabels(request: LabelRequest): Promise<void>;
   chooseLegacyExport(): Promise<ImportSummary | null>;
   commitLegacyExport(): Promise<ImportSummary>;
 }
@@ -77,13 +91,18 @@ export interface LookupBridge {
 /** Management operations across the preload bridge. Save methods create when id is absent and update otherwise. */
 export interface ParityBridge {
   listCatalog(): Promise<Catalog[]>;
-  saveCatalog(item: CatalogInput): Promise<void>;
+  /** Resolves to the record ID. */
+  saveCatalog(item: CatalogInput): Promise<string>;
   deleteCatalog(id: string): Promise<void>;
+  /** Sets or clears the same fields of several copies, all or none; resolves to the number of copies that differed. */
+  editMany(items: EditItem[], changes: EditChanges): Promise<number>;
   listPatrons(): Promise<PatronRecord[]>;
   savePatron(patron: PatronRecord): Promise<void>;
   deletePatron(id: string): Promise<void>;
   previewCsv(bytes: Uint8Array): Promise<CsvPreview>;
   importCsv(bytes: Uint8Array, options: CsvImportOptions): Promise<CsvResult>;
+  /** Asks where to save the catalog as CSV. A file too large to be imported again is saved and reported. */
+  exportCsv(includeRetired: boolean, language: Language): Promise<CsvExportResult>;
   getReport(request: ReportRequest): Promise<Report>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
@@ -91,10 +110,8 @@ export interface ParityBridge {
   backup(language?: Language): Promise<boolean>;
   restore(language?: Language): Promise<boolean>;
 }
-export type CsvImportOptions = { duplicate_handling: DuplicateHandling; default_language: string };
-/** Renderer adapter: the bridge takes CSV bytes, the views hand over the selected File. */
-export interface ParityApi extends Omit<ParityBridge, "previewCsv" | "importCsv"> {
-  previewCsv(file: File): Promise<CsvPreview>;
-  importCsv(file: File, options: CsvImportOptions): Promise<CsvResult>;
-}
+/** Rows of retired copies are skipped unless `import_retired` is true. */
+export type CsvImportOptions = { duplicate_handling: DuplicateHandling; default_language: string; import_retired?: boolean };
+/** What the management screens use. */
+export type ParityApi = ParityBridge;
 declare global { interface Window { library?: DesktopLibraryApi } }

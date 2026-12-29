@@ -14,11 +14,13 @@ const api: DesktopLibraryApi = {
     listCatalog: () => ipcRenderer.invoke("parity:listCatalog"),
     saveCatalog: item => ipcRenderer.invoke("parity:saveCatalog", item),
     deleteCatalog: id => ipcRenderer.invoke("parity:deleteCatalog", id),
+    editMany: (items, changes) => ipcRenderer.invoke("parity:editMany", items, changes),
     listPatrons: () => ipcRenderer.invoke("parity:listPatrons"),
     savePatron: patron => ipcRenderer.invoke("parity:savePatron", patron),
     deletePatron: id => ipcRenderer.invoke("parity:deletePatron", id),
     previewCsv: bytes => ipcRenderer.invoke("parity:previewCsv", bytes),
     importCsv: (bytes, options) => ipcRenderer.invoke("parity:importCsv", bytes, options),
+    exportCsv: (includeRetired, language) => ipcRenderer.invoke("parity:exportCsv", includeRetired, language),
     getReport: request => ipcRenderer.invoke("parity:getReport", request),
     getSettings: () => ipcRenderer.invoke("parity:getSettings"),
     saveSettings: settings => ipcRenderer.invoke("parity:saveSettings", settings),
@@ -48,6 +50,7 @@ const api: DesktopLibraryApi = {
   lookup: {
     find: isbn => ipcRenderer.invoke("lookup:find", isbn)
   },
+  openLabels: request => ipcRenderer.invoke("labels:open", request),
   chooseLegacyExport: () => ipcRenderer.invoke("legacy:choose"),
   commitLegacyExport: () => ipcRenderer.invoke("legacy:commit")
 };

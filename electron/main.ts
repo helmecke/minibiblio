@@ -7,6 +7,8 @@ import { pathToFileURL } from "node:url";
 import { openLibrary } from "./database";
 import { clearFolder, readSelection, suggestedName, writeForOpening } from "./files";
 import { summaryHtml } from "./summary-html";
+import { labelHtml } from "./label-html";
+import { isStart, labelKinds, planLabels, sheetById, type LabelKind } from "../src/labels";
 import { translate } from "../src/i18n";
 import { allowedAddress, createLookup, type Fetch } from "./lookup";
 import { createDnbPictures, pictureType } from "./covers";
@@ -14,7 +16,8 @@ import { lookupSource, recordedAnswers } from "./recorded-lookup";
 import { sessionFetch } from "./session-fetch";
 import { validateLegacy } from "./legacy";
 import { zoomLevel } from "./zoom";
-import { isLoanDays, LibraryError, MAX_COVER_BYTES } from "../src/domain";
+import { editFields, type EditChanges, type EditItem } from "../src/edit-several";
+import { isLoanDays, LibraryError, localDate, MAX_COVER_BYTES, MAX_CSV_BYTES } from "../src/domain";
 import { normalizeIsbn, toIsbn13 } from "../src/isbn-lookup";
 import type { CatalogInput, ErrorCode, Patron, Settings, ReportRequest } from "../src/domain";
 import { MAX_COPIES, MAX_FILE_BYTES, type DonationChange, type DonationInput, type InvoiceInput, type MoneyInput, type RetireInput } from "../src/acquisitions";
@@ -36,10 +39,9 @@ if (testDir) {
 let database: ReturnType<typeof openLibrary> | undefined;
 let window: BrowserWindow | undefined;
 let selectedExport: { bytes: Buffer; hash: string } | undefined;
-/** The summary being printed, served from memory only while its hidden window loads it. */
-let summaryPage: string | undefined;
+/** The page being printed, served from memory only while its hidden window loads it. */
+let printPage: string | undefined;
 const MAX_EXPORT = 64 * 1024 * 1024;
-const MAX_CSV = 16 * 1024 * 1024;
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 function id(value: unknown): asserts value is string {
   if (typeof value !== "string" || !value.trim() || value.length > 100) throw new LibraryError("ERR_INPUT");
@@ -72,7 +74,7 @@ function copyReference(line: Record<string, unknown>): void {
   if (line.copy.cover !== undefined) coverFields(line.copy.cover);
 }
 function bytes(value: unknown): asserts value is Uint8Array {
-  if (!(value instanceof Uint8Array) || value.byteLength > MAX_CSV) throw new LibraryError("ERR_INPUT");
+  if (!(value instanceof Uint8Array) || value.byteLength > MAX_CSV_BYTES) throw new LibraryError("ERR_INPUT");
 }
 function readBounded(path: string, max = MAX_EXPORT, tooLarge: ErrorCode = "ERR_INPUT"): Buffer {
   const fd = openSync(path, "r");
@@ -133,16 +135,31 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   /** Copies written for opening. One folder per profile, so that each run clears only its own. */
   const openedFiles = () => join(app.getPath("temp"), `minibiblio-files-${hash(Buffer.from(app.getPath("userData"))).slice(0, 16)}`);
+  let printing: Promise<unknown> = Promise.resolve();
+  /** One job at a time: they share the address their page is served from. */
+  function printPdf(html: string, margins?: Electron.Margins): Promise<Buffer> {
+    const job = () => print(html, margins);
+    const result = printing.then(job, job);
+    printing = result;
+    return result;
+  }
+  /** Nothing is made or written for a window that staff have closed. */
+  function refuseWhenClosed(): void {
+    if (window?.isDestroyed()) throw new LibraryError("ERR_REQUEST");
+  }
   /** Prints in a window of its own that runs no script and has no bridge. */
-  async function printPdf(html: string): Promise<Buffer> {
-    summaryPage = html;
+  async function print(html: string, margins?: Electron.Margins): Promise<Buffer> {
+    refuseWhenClosed();
+    printPage = html;
     const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
     try {
       await printer.loadURL("minibiblio://app/summary.html");
-      return await printer.webContents.printToPDF({ pageSize: "A4", preferCSSPageSize: true });
-    } finally { summaryPage = undefined; printer.destroy(); }
+      const pdf = await printer.webContents.printToPDF({ pageSize: "A4", preferCSSPageSize: true, ...(margins && { margins }) });
+      refuseWhenClosed();
+      return pdf;
+    } finally { printPage = undefined; printer.destroy(); }
   }
-  app.on("second-instance", () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
+  app.on("second-instance", () => { if (window && !window.isDestroyed()) { if (window.isMinimized()) window.restore(); window.focus(); } });
   app.whenReady().then(async () => {
     const root = resolve(app.getAppPath(), "dist");
     const fetch = lookupFetch();
@@ -164,8 +181,8 @@ else {
       const url = new URL(request.url);
       if (url.hostname !== "app") return new Response("Not found", { status: 404 });
       if (url.pathname === "/summary.html") {
-        return summaryPage === undefined ? new Response("Not found", { status: 404 })
-          : new Response(summaryPage, { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+        return printPage === undefined ? new Response("Not found", { status: 404 })
+          : new Response(printPage, { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
       }
       const picture = /^\/cover\/(item|dnb)\/([^/]+)$/.exec(url.pathname);
       if (picture) return cover(picture[1], decodeURIComponent(picture[2]));
@@ -183,6 +200,8 @@ else {
       webPreferences: { preload: join(__dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false }
     });
     window.setMenu(null);
+    // A hidden print window must not keep the application running.
+    window.on("closed", () => app.quit());
     window.webContents.on("before-input-event", (event, input) => {
       const level = zoomLevel(input, window!.webContents.getZoomLevel());
       if (level === undefined) return;
@@ -230,11 +249,21 @@ else {
     register("parity:listCatalog", 0, () => library.listCatalog());
     register("parity:saveCatalog", 1, item => {
       const fields = ["id", "catalog_id", "title", "author", "isbn", "publisher", "year", "description", "genre", "language", "location", "type", "status"];
-      object(item, [...fields, "cover"]); stringFields(item, fields, ["id", "catalog_id"]); if (item.id !== undefined) id(item.id);
+      // Left out, a shelving detail stays as it is.
+      const shelving = ["call_number", "min_age", "series", "series_volume"];
+      object(item, [...fields, ...shelving, "cover", "coverFrom"]); stringFields(item, [...fields, ...shelving], ["id", "catalog_id", ...shelving]); if (item.id !== undefined) id(item.id);
+      if (item.coverFrom !== undefined) id(item.coverFrom);
       if (item.cover !== undefined && item.cover !== null) coverFields(item.cover);
       return library.saveCatalog(item as unknown as CatalogInput);
     });
     register("parity:deleteCatalog", 1, value => { id(value); return library.deleteCatalog(value); });
+    register("parity:editMany", 2, (items, changes) => {
+      object(changes, [...editFields]);
+      // Without the cap of `list`: a clean-up of the collection must not be split.
+      if (!Array.isArray(items)) throw new LibraryError("ERR_INPUT");
+      for (const item of items) { object(item, ["id", "before"]); id(item.id); object(item.before, [...editFields]); }
+      return library.editMany(items as EditItem[], changes as EditChanges);
+    });
     register("parity:listPatrons", 0, () => library.listPatrons());
     register("parity:savePatron", 1, patron => {
       const fields = ["id", "membership_id", "first_name", "last_name", "email", "phone", "address", "birthdate", "status"];
@@ -244,9 +273,20 @@ else {
     register("parity:deletePatron", 1, value => { id(value); return library.deletePatron(value); });
     register("parity:previewCsv", 1, value => { bytes(value); return library.previewCsv(value); });
     register("parity:importCsv", 2, (value, options) => {
-      bytes(value); object(options, ["duplicate_handling", "default_language"]); stringFields(options, ["duplicate_handling", "default_language"]);
+      bytes(value); object(options, ["duplicate_handling", "default_language", "import_retired"]); stringFields(options, ["duplicate_handling", "default_language"]);
       if (options.duplicate_handling !== "skip" && options.duplicate_handling !== "update") throw new LibraryError("ERR_INPUT");
-      return library.importCsv(value, options.duplicate_handling, options.default_language as string);
+      if (options.import_retired !== undefined && typeof options.import_retired !== "boolean") throw new LibraryError("ERR_INPUT");
+      return library.importCsv(value, options.duplicate_handling, options.default_language as string, options.import_retired);
+    });
+    register("parity:exportCsv", 2, async (includeRetired, language) => {
+      if (typeof includeRetired !== "boolean" || (language !== "de" && language !== "en")) throw new LibraryError("ERR_INPUT");
+      const name = `minibiblio-${language === "de" ? "katalog" : "catalog"}-${localDate(new Date())}.csv`;
+      const result = await dialog.showSaveDialog(window!, { defaultPath: name, filters: [{ name: "CSV", extensions: ["csv"] }] });
+      if (result.canceled || !result.filePath) return "cancelled";
+      const content = library.exportCsv(includeRetired, language);
+      backups.writeOutside(result.filePath, content);
+      // Saved all the same, but staff are told that it cannot come back.
+      return content.length > MAX_CSV_BYTES ? "too_large" : "saved";
     });
     register("parity:getReport", 1, value => {
       object(value, ["type", "patronId", "year"]);
@@ -338,6 +378,29 @@ else {
       if (result.canceled || !result.filePath) return false;
       backups.writeOutside(result.filePath, await printPdf(html)); return true;
     });
+    register("labels:open", 1, async value => {
+      object(value, ["itemIds", "kind", "sheet", "start", "outlines"]);
+      const { itemIds, kind, start, outlines } = value;
+      // Without the cap of `list`: only retiring is limited.
+      if (!Array.isArray(itemIds) || !itemIds.length) throw new LibraryError("ERR_INPUT");
+      for (const itemId of itemIds) id(itemId);
+      if (new Set(itemIds).size !== itemIds.length) throw new LibraryError("ERR_INPUT");
+      const sheet = sheetById(value.sheet as string);
+      if (!labelKinds.includes(kind as LabelKind) || !sheet || !isStart(sheet, start as number) || typeof outlines !== "boolean") throw new LibraryError("ERR_INPUT");
+      // All text on a label comes from the records, so that none is out of date.
+      const records = new Map(library.listBooks().map(book => [book.id, book]));
+      const copies = (itemIds as string[]).map(itemId => {
+        const book = records.get(itemId);
+        if (!book) throw new LibraryError("ERR_NOT_FOUND");
+        if (book.retirement) throw new LibraryError("ERR_RETIRED");
+        return book;
+      });
+      const { labels } = planLabels(copies, kind as LabelKind, sheet);
+      if (!labels.length) throw new LibraryError("ERR_INPUT");
+      const pdf = await printPdf(labelHtml(labels, kind as LabelKind, sheet, start as number, outlines), { top: 0, bottom: 0, left: 0, right: 0 });
+      // openPath reports failure as a non-empty string.
+      if (await shell.openPath(writeForOpening(openedFiles(), "labels.pdf", pdf, "labels"))) throw new LibraryError("ERR_FILE_OPEN");
+    });
     register("acquisitions:closeYear", 1, year => { integer(year); return acquisitions.closeYear(year); });
     register("acquisitions:reopenYear", 1, year => { integer(year); return acquisitions.reopenYear(year); });
     register("legacy:choose", 0, async () => {
@@ -370,5 +433,6 @@ else {
     app.quit();
   });
   app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", () => { database?.close(); clearFolder(openedFiles()); });
+  // Closing the last window and the closed main window both ask to quit; the database closes once.
+  app.on("before-quit", () => { database?.close(); database = undefined; clearFolder(openedFiles()); });
 }
