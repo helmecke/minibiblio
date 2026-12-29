@@ -1,8 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { searchMedia } from "../src/media-search.ts";
-import { matchInventoryNumber } from "../src/inventory-match.ts";
-import { openLoans } from "../src/loans.ts";
+import { build } from "esbuild";
+import { mkdtemp } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const directory = await mkdtemp(join(tmpdir(), "minibiblio-test-search-"));
+async function load(entry) {
+  const outfile = join(directory, `${entry}.cjs`);
+  await build({ entryPoints: [`src/${entry}.ts`], outfile, platform: "node", format: "cjs", bundle: true });
+  return createRequire(import.meta.url)(outfile);
+}
+const { searchMedia } = await load("media-search");
+const { matchInventoryNumber } = await load("inventory-match");
+const { openLoans } = await load("loans");
 
 test("matches every word across the searchable fields in any order", () => {
   const item = { id: "internal-id", catalogId: "MB-22", title: "Pippi Longstocking", author: "Astrid Lindgren", isbn: "978-1-2345", patron: "Anna Beispiel" };
@@ -111,7 +123,7 @@ test("an exact number that a filter hides leaves the listed variant first", () =
 });
 
 test("loans stay ordered by due date, whatever number was entered", () => {
-  const lent = (catalogId, dueDate) => numbered(catalogId, { history: [{ patron: "P", status: "borrowed", checkoutAt: "2020-01-01T10:00:00", dueDate }] });
+  const lent = (catalogId, dueDate) => numbered(catalogId, { history: [{ patron: "P", status: "active", checkoutAt: "2020-01-01T10:00:00", dueDate }] });
   const later = lent("1/2026", "2020-03-01"), earlier = lent("11/2026", "2020-02-01");
   assert.deepEqual(numbers(openLoans([later, earlier], "1/2026")), ["11/2026", "1/2026"]);
 });
