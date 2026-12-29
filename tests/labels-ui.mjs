@@ -289,6 +289,24 @@ async function failures() {
   assert.equal((await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)), 1, "no hidden window stays");
 }
 
+/** Every text of every label lies within its own label, and a spine label holds every character of its call number. */
+async function within(path, sheet, kind) {
+  const calls = await page.evaluate(async () => Object.fromEntries((await window.library.listBooks()).filter(book => book.catalogId.endsWith("/2003")).map(book => [book.catalogId, book.callNumber])));
+  const pages = await readPdf(path);
+  let inSome = 0;
+  for (let slot = 0; slot < pages.length * positions(sheet); slot++) {
+    const where = area(sheet, slot);
+    const texts = pages[where.page].texts.filter(text => inside(where, text.x + text.width / 2, text.y));
+    inSome += texts.length;
+    for (const text of texts) assert.ok(text.x >= where.x && text.x + text.width <= where.x + where.width && text.y - text.size >= where.y && text.y <= where.y + where.height, `${sheet} ${kind}: ${text.text} crosses an edge`);
+    if (kind === "spine" && texts.length) {
+      const shown = texts.map(text => text.text).join("").replace(/\s/g, "");
+      assert.ok(Object.values(calls).some(call => call.replace(/\s/g, "") === shown), `${sheet}: not a whole call number: ${shown}`);
+    }
+  }
+  assert.equal(inSome, pages.flatMap(made => made.texts).length, `${sheet} ${kind}: no text outside the labels`);
+}
+
 /** Draws the first page with pdf.js in Edge, to have a picture of the generated file. */
 async function pictures() {
   const hard = await add([
@@ -305,6 +323,7 @@ async function pictures() {
     const lib = file => pathToFileURL(join(process.cwd(), "node_modules", "pdfjs-dist", "build", file)).href;
     for (const sheet of Object.keys(sheets)) for (const kind of ["spine", "barcode"]) {
       const path = await make(request(hard, kind, sheet, { start: 2, outlines: true }));
+      await within(path, sheet, kind);
       const harness = join(dir, "pdf-page.html");
       await writeFile(harness, `<!doctype html><meta charset="utf-8"><body style="margin:0;background:#fff"><canvas></canvas><script type="module">
         const pdfjs = await import(${JSON.stringify(lib("pdf.mjs"))});
@@ -442,6 +461,8 @@ async function screens() {
   assert.equal(await labelsButton().isDisabled(), true, "nothing is selected");
 
   // A selection with a copy on loan, opened by keyboard: the copies without a label are named before the PDF is made.
+  const records = () => page.evaluate(() => Promise.all([window.library.listBooks(), window.library.parity.listCatalog()]));
+  const before = await records();
   await selectProbes();
   await labelsButton().focus();
   await page.keyboard.press("Enter");
@@ -511,6 +532,8 @@ async function screens() {
   const [sheetPage] = await lastOpened();
   assert.equal(sheetPage.strokes.length, 44, "outlines of every position");
   assert.deepEqual([4, 5, 6].map(slot => scan(sheetPage, area("4272", slot)).text), ["10/2025", "1/2026", "2/2026"], "from position 5, in inventory number order, the copy on loan among them");
+
+  assert.deepEqual(await records(), before, "making labels changes no record");
 
   // Outlines off and start 1 again; a sheet is remembered for each kind, also after a restart.
   await labelsButton().click();

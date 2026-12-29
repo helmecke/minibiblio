@@ -22,7 +22,7 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 ## 4. Documentation and acceptance
 
 - [x] 4.1 Add a "Labels" section to `DESKTOP.md`: the four sheets, printing at 100 % with a plain-paper outline test, copies that get no label, scanning with a phone (same Wi-Fi, cursor in the search, Code 128 support) or a hardware scanner (keyboard layout), the text-editor check for "/", Ctrl+F before the next scan, and `node tests/labels-ui.mjs`; verify each statement against the running application.
-- [ ] 4.2 Run `npm run build`, `npm test`, `npm run test:browser`, `npm run test:behavior`, every Electron UI script touched here, and `openspec validate print-labels --strict`; report any that did not run.
+- [x] 4.2 Run `npm run build`, `npm test`, `npm run test:browser`, `npm run test:behavior`, every Electron UI script touched here, and `openspec validate print-labels --strict`; report any that did not run.
 
 ## Workflow follow-up
 
