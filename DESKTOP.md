@@ -336,6 +336,17 @@ Stocktakes are part of the library and its backups. `npm run test:stocktake`
 checks the rules, and `node tests/stocktake-ui.mjs` the screen in the desktop
 application after a build. A real phone or hardware scanner is checked by hand.
 
+With 5,000 expected copies on the development computer, from the key or click
+until the screen is painted (`node tests/stocktake-speed.mjs` after a build
+measures again and fails above 200 ms for a scan or 1 s for a view):
+
+| Step | Time |
+| --- | --- |
+| Outcome of a scan, slowest of 30, at the start and late in a stocktake | under 0.1 s |
+| Start a stocktake; open Stocktake while one runs | under 0.25 s |
+| "Not yet seen" or the finishing view with 4,470 copies | under 0.7 s |
+| "On loan" with 300 copies, the result with 1,940 missing copies | under 0.5 s |
+
 ## Adding media
 
 The catalog form and the new copies of invoices and donations name the copies
