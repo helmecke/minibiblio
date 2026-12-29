@@ -338,3 +338,126 @@ test("warnings appear and disappear with their reasons, and one outside the stoc
     assert.deepEqual(test.groups().counts, counts(2, 2, 0, 0), "and comes back seen");
   } finally { test.close(); }
 });
+
+const finished = test => test.stocktakes.overview().finished;
+const statusOf = test => Object.fromEntries(test.library.listCatalog().map(entry => [entry.title, entry.status]));
+
+test("finishing marks exactly the chosen copies as lost and keeps counts and the missing copies", () => {
+  const test = library(["Chosen", { location: "Cellar", call_number: "Cal 1", author: "Ann Author" }], ["Also", { status: "damaged" }], ["Kept", { status: "reserved" }], ["Seen"], ["Lent"], ["Untouched"]);
+  try {
+    test.lend("Lent");
+    test.start();
+    const scan = scanner(test);
+    scan(number(test, "Seen"));
+    const { id, startedAt } = test.running();
+    const loansBefore = records(test)[1];
+    test.stocktakes.finish(id, [test.ids.Chosen, test.ids.Also]);
+    assert.deepEqual(statusOf(test), { Chosen: "lost", Also: "lost", Kept: "reserved", Seen: "available", Lent: "borrowed", Untouched: "available" });
+    assert.deepEqual(records(test)[1], loansBefore);
+    assert.deepEqual(records(test)[2], [], "nothing is retired");
+    assert.equal(test.running(), null);
+    const [done, ...more] = finished(test);
+    assert.deepEqual(more, []);
+    assert.equal(done.startedAt, startedAt);
+    assert.ok(Date.parse(done.finishedAt) >= Date.parse(startedAt));
+    const { copies, ...numbers } = done.result;
+    assert.deepEqual(numbers, { expected: 6, seen: 1, onLoan: 1, missing: 4, marked: 2 });
+    assert.deepEqual(copies.map(copy => [copy.title, copy.lost]).sort(), [["Also", "marked"], ["Chosen", "marked"], ["Kept", null], ["Untouched", null]]);
+    assert.deepEqual(copies.find(copy => copy.title === "Chosen"), { number: number(test, "Chosen"), title: "Chosen", author: "Ann Author", location: "Cellar", callNumber: "Cal 1", lost: "marked" });
+    assert.doesNotMatch(sql(test.path, db => db.prepare("SELECT result FROM stocktakes").get().result), /Fictional|Patron|borrower/, "no borrower is kept");
+    assert.equal(sql(test.path, db => db.prepare("SELECT COUNT(*) AS n FROM stocktake_items").get().n), 0);
+    // The result stays as it was.
+    test.change("Chosen", { status: "available", title: "Renamed", location: "Attic" });
+    test.library.deleteCatalog(test.ids.Also);
+    assert.deepEqual(finished(test)[0], done);
+  } finally { test.close(); }
+});
+
+test("finishing without a choice marks nothing", () => {
+  const test = library(["One"], ["Two"]);
+  try {
+    test.start();
+    const before = records(test);
+    test.stocktakes.finish(test.running().id, []);
+    assert.deepEqual(records(test), before);
+    assert.deepEqual([finished(test)[0].result.missing, finished(test)[0].result.marked], [2, 0]);
+  } finally { test.close(); }
+});
+
+test("a copy marked as lost after the start is missing, cannot be chosen and is not counted as marked", () => {
+  const test = library(["Later"], ["Other"]);
+  try {
+    test.start();
+    test.change("Later", { status: "lost" });
+    const id = test.running().id, before = records(test);
+    assert.deepEqual(test.running().notSeen.map(copy => [copy.title, copy.status]).sort(), [["Later", "lost"], ["Other", "available"]]);
+    assert.throws(() => test.stocktakes.finish(id, [test.ids.Later, test.ids.Other]), code("ERR_STOCKTAKE"));
+    assert.deepEqual(records(test), before);
+    test.stocktakes.finish(id, [test.ids.Other]);
+    assert.deepEqual([finished(test)[0].result.missing, finished(test)[0].result.marked], [2, 1]);
+    assert.deepEqual(finished(test)[0].result.copies.map(copy => [copy.title, copy.lost]).sort(), [["Later", "before"], ["Other", "marked"]]);
+  } finally { test.close(); }
+});
+
+test("a repeated, outdated or foreign choice changes nothing", () => {
+  const test = library(["Good"], ["Lent"], ["Seen"], ["Retired"], ["Lost", { status: "lost" }], ["Attic", { location: "Attic" }]);
+  try {
+    test.start();
+    const id = test.running().id;
+    test.lend("Lent");
+    scanner(test)(number(test, "Seen"));
+    test.retire("Retired");
+    const before = records(test), running = test.running();
+    const refused = (ids, expected, run = id) => {
+      assert.throws(() => test.stocktakes.finish(run, ids), code(expected));
+      assert.deepEqual(records(test), before);
+      assert.deepEqual(test.running(), running);
+      assert.deepEqual(finished(test), []);
+    };
+    refused([test.ids.Good, test.ids.Good], "ERR_INPUT");
+    refused("all", "ERR_INPUT");
+    // A repeated id is refused before anything is counted, whatever else is wrong.
+    refused([test.ids.Good, test.ids.Good], "ERR_INPUT", "another");
+    for (const title of ["Lent", "Seen", "Retired", "Lost"]) refused([test.ids.Good, test.ids[title]], "ERR_STOCKTAKE");
+    refused([test.ids.Good, "missing"], "ERR_STOCKTAKE");
+    refused([test.ids.Good], "ERR_STOCKTAKE", "another");
+    test.stocktakes.cancel(id);
+    test.start();
+    const second = test.running();
+    assert.throws(() => test.stocktakes.finish(id, [test.ids.Good]), code("ERR_STOCKTAKE"));
+    assert.deepEqual(test.running(), second);
+    assert.deepEqual(records(test), before);
+  } finally { test.close(); }
+});
+
+test("a failure while marking changes no copy and keeps the stocktake", () => {
+  const test = library(["First"], ["Second"]);
+  try {
+    test.start();
+    const id = test.running().id, before = records(test);
+    sql(test.path, db => db.exec(`CREATE TRIGGER fail_second BEFORE UPDATE ON parity_catalog_items WHEN old.title='Second' BEGIN SELECT RAISE(ABORT, 'injected'); END`));
+    assert.throws(() => test.stocktakes.finish(id, [test.ids.First, test.ids.Second]), /injected/);
+    assert.deepEqual(records(test), before);
+    assert.equal(test.running().id, id);
+    assert.deepEqual(finished(test), []);
+  } finally { test.close(); }
+});
+
+test("more copies than the retiring limit can be marked at once, and the latest result is listed first", () => {
+  const test = library();
+  try {
+    sql(test.path, db => {
+      db.exec("BEGIN");
+      const insert = db.prepare("INSERT INTO parity_catalog_items(id, catalog_id, type, title, language, status, created_at, updated_at) VALUES (?, ?, 'book', 'Many', 'German', 'available', '2025-01-01T00:00:00.000Z', '2025-01-01T00:00:00.000Z')");
+      for (let n = 0; n < 1200; n++) insert.run(`copy-${n}`, `M-${n}`);
+      db.exec("COMMIT");
+    });
+    test.start();
+    test.stocktakes.finish(test.running().id, test.running().notSeen.map(copy => copy.id));
+    assert.equal(finished(test)[0].result.marked, 1200);
+    sql(test.path, db => db.prepare("UPDATE stocktakes SET finished_at='2025-01-01T00:00:00.000Z'").run());
+    test.start();
+    test.stocktakes.finish(test.running().id, []);
+    assert.deepEqual(finished(test).map(entry => entry.result.expected), [0, 1200]);
+  } finally { test.close(); }
+});

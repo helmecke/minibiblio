@@ -15,8 +15,22 @@ export type Outcome = Reason | "alreadySeen" | "seen" | "unknown" | "ambiguous";
 /** What one entry means. `copies` holds the found copy, none for an unknown number, all of them for an ambiguous one. */
 export type ScanResult = { outcome: Outcome; entry: string; copies: StocktakeCopy[]; counts: Counts; warnings: Warning[] };
 export type RunningStocktake = { id: string; startedAt: string; scope: Scope; counts: Counts; notSeen: StocktakeCopy[]; onLoan: LentCopy[]; warnings: Warning[] };
+/** A copy that was not seen when a stocktake ended, as it was then. */
+export type MissingCopy = Pick<StocktakeCopy, "number" | "title" | "author" | "location" | "callNumber"> & {
+  /** Whether finishing marked it as lost, or it already was; neither for one left as it was. */
+  lost: "marked" | "before" | null;
+};
+/** What a finished stocktake keeps. It names no borrower and refers to no record. */
+export type StocktakeResult = Counts & {
+  /** The copies finishing marked as lost. */
+  marked: number;
+  copies: MissingCopy[];
+};
+export type FinishedStocktake = { id: string; startedAt: string; finishedAt: string; scope: Scope; result: StocktakeResult };
 export type StocktakeOverview = {
   running: RunningStocktake | null;
+  /** The latest first. */
+  finished: FinishedStocktake[];
   /** The values a scope can be chosen from. */
   locations: string[];
   categories: string[];

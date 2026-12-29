@@ -4,7 +4,7 @@ import { filterValues, folded } from "../src/catalog-list";
 import { isOpenLoan, LibraryError } from "../src/domain";
 import { matchInventoryNumber } from "../src/inventory-match";
 import type { LoanStatus } from "../src/domain";
-import { scopeKinds, type Counts, type LentCopy, type Outcome, type Reason, type ScanResult, type Scope, type StocktakeCopy, type StocktakeOverview, type Warning } from "../src/stocktake";
+import { scopeKinds, type Counts, type LentCopy, type Outcome, type Reason, type ScanResult, type Scope, type StocktakeCopy, type StocktakeOverview, type StocktakeResult, type Warning } from "../src/stocktake";
 import { now, oneOf, Records, text } from "./records";
 import type { CatalogRecord } from "./records";
 
@@ -36,7 +36,9 @@ export class Stocktakes {
       const lent: LentCopy[] = state.onLoan.map(row => ({ ...copy(row), borrower: state.open.get(row.id)?.borrower ?? "", dueDate: state.open.get(row.id)?.dueDate ?? "" }));
       running = { id: run.id, startedAt: run.started_at, scope: { kind: run.scope_kind, value: run.scope_value }, counts: state.counts, notSeen: state.missing.map(copy), onLoan: lent, warnings: state.warnings };
     }
-    return { running, locations: filterValues(offered, "location", ""), categories: filterValues(offered, "category", "") };
+    const finished = (this.db.prepare("SELECT id, started_at, scope_kind, scope_value, finished_at, result FROM stocktakes WHERE finished_at IS NOT NULL ORDER BY finished_at DESC, rowid DESC").all() as unknown as (Run & { finished_at: string; result: string })[])
+      .map(row => ({ id: row.id, startedAt: row.started_at, finishedAt: row.finished_at, scope: { kind: row.scope_kind, value: row.scope_value }, result: JSON.parse(row.result) as StocktakeResult }));
+    return { running, finished, locations: filterValues(offered, "location", ""), categories: filterValues(offered, "category", "") };
   }
 
   /** Expects the copies now in the chosen part that are neither retired nor marked as lost. */
@@ -85,6 +87,27 @@ export class Stocktakes {
         ON CONFLICT(stocktake_id, catalog_item_id) DO UPDATE SET seen_at=excluded.seen_at`).run(run.id, record.id, now());
       const { counts, warnings } = this.state(run);
       return { outcome, entry, copies: [copy(record)], counts, warnings };
+    });
+  }
+
+  /**
+   * Marks the chosen copies as lost and keeps the result, all or nothing. Each must still be not yet seen and not lost,
+   * so that a list that is out of date changes nothing.
+   */
+  finish(runId: string, itemIds: string[]): void {
+    if (!Array.isArray(itemIds) || new Set(itemIds).size !== itemIds.length) throw new LibraryError("ERR_INPUT", "Invalid list of items");
+    this.records.transaction(() => {
+      const run = this.requireRunning(runId);
+      const { counts, missing } = this.state(run);
+      const eligible = new Set(missing.filter(row => row.status !== "lost").map(row => row.id)), chosen = new Set(itemIds);
+      if (!itemIds.every(itemId => eligible.has(itemId))) throw new LibraryError("ERR_STOCKTAKE", "A chosen copy is no longer missing");
+      for (const itemId of itemIds) this.records.updateCatalogItem(itemId, { status: "lost" });
+      const result: StocktakeResult = { ...counts, marked: itemIds.length, copies: missing.map(row => {
+        const { number, title, author, location, callNumber } = copy(row);
+        return { number, title, author, location, callNumber, lost: chosen.has(row.id) ? "marked" : row.status === "lost" ? "before" : null };
+      }) };
+      this.db.prepare("UPDATE stocktakes SET finished_at=?, result=? WHERE id=?").run(now(), JSON.stringify(result), run.id);
+      this.db.prepare("DELETE FROM stocktake_items WHERE stocktake_id=?").run(run.id);
     });
   }
 
