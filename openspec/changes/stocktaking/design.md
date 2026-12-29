@@ -4,14 +4,16 @@
 
 See `proposal.md` for motivation and dependency. Relevant current state:
 
-- `electron/migrations.ts` brings a library to version 5, with one safety copy per step (`ensureSafetyCopy`). `electron/backup.ts` lists the tables of each restorable version and refuses others. `add-shelving-details` lands first, takes the next version (6) and makes restore name its columns; this change takes version 7.
+- `electron/migrations.ts` brings a library to version 6, with one safety copy per step (`ensureSafetyCopy`). `electron/backup.ts` lists the tables and columns of each restorable version and refuses others. Version 6 (`add-shelving-details`) only added catalog columns; this change takes version 7.
 - A copy is one row of `parity_catalog_items`; retirement is a row in `acq_retirements`. "On loan" means an open loan or the status `borrowed` (`Acquisitions.retire` in `electron/acquisitions.ts`, `canRetire` in `src/main.tsx`).
 - Loans carry `checkout_date` and `return_date` as timestamps; `undoReturn` empties the return date again (`electron/library.ts`). An extension changes only the due date.
 - `saveCatalog` allows the status `lost` for a copy that is neither on loan nor retired (`electron/library.ts`). No action sets it for a list of copies.
 - Inventory numbers are unique but stored untrimmed and compared exactly (`catalog_id UNIQUE`, `Records.catalogItemByNumber`).
-- `print-labels` puts the stored number verbatim into the barcode, spaces included, and adds `matchInventoryNumber(entry, copies)` in `src/inventory-match.ts`. `speed-up-cataloguing` adds `compareInventoryNumbers` in `src/cataloguing.ts`.
-- Administrative tools are the `tools` array in `src/main.tsx`. Every entry is also shown in browser mode, where the tool shows `managementDesktopOnly` (Migration its own message). A tool's state is lost on leaving; `src/screens/Screen.tsx` provides busy, error and notice handling.
-- `export-catalog-csv` renames the CSV entry to "CSV files" first.
+- `print-labels` puts the stored number verbatim into the barcode, spaces included, and added `matchInventoryNumber(entry, copies)` in `src/inventory-match.ts`. `speed-up-cataloguing` added `compareInventoryNumbers` in `src/cataloguing.ts`.
+- While a stocktake runs, copies also change through `editMany` (category, location, age, series, type; never the status) and through a CSV import (adds copies, or updates details of existing ones; never the status).
+- Scanning happens with a phone: an app sends each code to a companion program on the computer, which types it at the cursor and presses Enter if set up so. Characters may arrive one by one or in one burst, and nobody may be looking at the screen.
+- Administrative tools are the `tools` array in `src/main.tsx`, shown in the order of that array. Every entry is also shown in browser mode, where the tool shows `managementDesktopOnly` (Migration its own message). A tool's state is lost on leaving; `src/screens/Screen.tsx` provides busy, error and notice handling.
+- `export-catalog-csv` renamed the CSV entry to "CSV files".
 - Ctrl+F is blocked only for the dialogs that `src/main.tsx` knows; other input is protected by `useUnsaved` (`src/unsaved.ts`).
 - Legacy import deletes every table it does not fill (`Library.replaceLegacy`).
 
@@ -37,7 +39,7 @@ stocktakes(id, started_at, finished_at NULL, scope_kind 'all'|'location'|'catego
 stocktake_items(stocktake_id, catalog_item_id, expected 0|1, seen_at NULL, PRIMARY KEY(both))
 ```
 
-A partial unique index allows one row without `finished_at`. Starting inserts an `expected` row for every copy of the chosen part that is neither retired nor `lost`. Location and category (`genre`) are offered and matched with the value lists and folding of the catalog filters (`src/catalog-list.ts` of `add-shelving-details`: trimmed, ignoring case), over copies that are not retired. Form suggestions are unaffected. Entering a copy sets `seen_at`, adding a row with `expected = 0` for one that was not expected.
+A partial unique index allows one row without `finished_at`. Starting inserts an `expected` row for every copy of the chosen part that is neither retired nor `lost`. Location and category (`genre`) are offered and matched with the value lists and folding of the catalog filters (`filterValues` and the folding in `src/catalog-list.ts`: trimmed, ignoring case), over copies that are not retired. Form suggestions are unaffected. Entering a copy sets `seen_at`, adding a row with `expected = 0` for one that was not expected.
 
 Alternative: derive the expected copies live from the scope. Rejected: renaming a location or category while a stocktake runs would silently empty it, and copies added later would appear as missing.
 
@@ -73,7 +75,9 @@ Cancel deletes the running stocktake and its rows. `scan`, `finish` and `cancel`
 - **Running:** progress, start date and scope, then the views "Scan" (field, latest outcome large, the previous ones below, warnings), "Not yet seen" and "On loan", with "Finish" and "Cancel stocktake".
 - **Finishing:** a view in the page, not a dialog, with checkboxes, "Select all", "Back" and "Finish stocktake". The selection registers with `useUnsaved`, so Ctrl+F asks before dropping it. The confirmation is `window.confirm`, as for other irreversible steps.
 
-The scan field is never disabled. Each Enter takes the value, clears the field and calls `scan`; the main process is synchronous, so entries are handled in order. `scan` returns the outcome, the copy and the counts; the lists are loaded when their view is shown, and the warnings after each scan. The outcome area is a live region and uses the status colours of `src/theme.css`, with a different text and icon per outcome, so colour is not the only signal. The screen reloads when the loan revision of `src/main.tsx` changes. "Not yet seen" orders by location then call number, or by call number, missing values last, then by inventory number with `compareInventoryNumbers`; "On loan" orders by due date like Loans.
+The scan field is never disabled. Each Enter takes the value, clears the field and calls `scan`; the main process is synchronous, so entries are handled in order. `scan` returns the outcome, the copy, the counts and the warnings, so that one entry is one call; the lists of copies not yet seen and on loan are loaded when their view is shown. The outcome area is a live region and uses the status colours of `src/theme.css`, with a different text and icon per outcome, so colour is not the only signal. The screen reloads when the loan revision of `src/main.tsx` changes. "Not yet seen" orders by location then call number, or by call number, missing values last, then by inventory number with `compareInventoryNumbers`; "On loan" orders by due date like Loans.
+
+While the "Scan" view is shown, typed input reaches the field wherever the focus is: a character, or a paste, that would go to a button or to nothing moves the focus to the field first, and a click leaves the focus in the field. Otherwise a code scanned after a click elsewhere would be lost, and its Enter would press whatever button had the focus. Held keys and Tab are left alone, so the view stays usable by keyboard. A confirmation dialog is the operating system's and takes what is typed while it is open.
 
 ### Bridge
 
@@ -109,9 +113,9 @@ Existing labels (`src/i18n.ts`) are reused where the wording is already there.
 
 - [A checkout or return recorded without the copy in hand counts it as seen] → Accepted; this is the rule staff know from comparable programs.
 - [A scanner set to another keyboard layout types `/` wrongly] → Such entries show as unknown with the typed text; `print-labels` documents the setup.
-- [A volunteer does not look at the screen while scanning] → Problems stay in the warnings.
+- [A volunteer does not look at the screen while scanning] → Problems stay in the warnings. Unknown and ambiguous numbers record nothing and are only among the last 20 outcomes.
+- [A code is scanned while a confirmation is open] → Its Enter answers the confirmation. Both confirmations are asked only right after a click at the computer.
 - [A wrong entry counts a copy as seen] → Accepted; only an existing inventory number can be recorded. Cancelling starts over.
-- [`export-catalog-csv` changes its navigation text while being applied] → Reapply only the "Stocktake" insertion to the then canonical requirement.
 
 ## Migration Plan
 

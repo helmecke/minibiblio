@@ -29,6 +29,15 @@ The desktop application SHALL upgrade an existing library to support acquisition
 - **WHEN** the step that adds shelving details fails
 - **THEN** the library is still in that format with unchanged records
 
+#### Scenario: Safety copy cannot be written
+- **WHEN** the safety copy before the step that adds shelving details cannot be written
+- **THEN** the library is unchanged and, once it can be written, the next start finishes the upgrade
+
+#### Scenario: Unusable safety copy from an earlier attempt
+- **GIVEN** a safety copy of a step that cannot be read or does not match the library
+- **WHEN** the new version opens the library
+- **THEN** that copy is kept unchanged, a second one is written and the upgrade completes
+
 #### Scenario: Failure late in a long upgrade
 - **GIVEN** a library from before acquisitions or covers
 - **WHEN** the step that adds shelving details fails

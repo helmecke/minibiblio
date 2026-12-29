@@ -1,6 +1,6 @@
 # Tasks
 
-`speed-up-cataloguing`, `add-shelving-details`, `export-catalog-csv` and `print-labels` are merged; the library is at format 6. Before starting, take the call number field and filter matching from `main`, and reapply the `staff-navigation` delta to the canonical requirement. Every task ends with `npm run build` and `npm test` passing and is committed on its own.
+`speed-up-cataloguing`, `add-shelving-details`, `export-catalog-csv`, `edit-several-media` and `print-labels` are merged; the library is at format 6. Every task ends with `npm run build` and `npm test` passing and is committed on its own.
 
 ## 1. Library format
 
@@ -16,14 +16,14 @@
 ## 3. Screen
 
 - [ ] 3.1 Expose the calls through `electron/main.ts`, `preload.ts` and `src/api.ts`, add the sidebar entry and the start and cancel views; verify in a new `tests/stocktake-ui.mjs` that malformed arguments are refused and a stocktake survives a restart and can be cancelled; update the sidebar assertions in `tests/staff-management.mjs`, `tests/acquisitions-ui.mjs` and `tests/workspace-ui.mjs`, and check the browser-mode message in `tests/browser.mjs`
-- [ ] 3.2 Add the "Scan" view with outcomes, progress and warnings; verify in `tests/stocktake-ui.mjs` by keyboard alone that the field is focused on opening, fast successive entries are all recorded, at most 20 outcomes are shown, every outcome is announced in both languages, the warnings offer no action, and a return made in Loans is reflected on coming back
+- [ ] 3.2 Add the "Scan" view with outcomes, progress and warnings; verify in `tests/stocktake-ui.mjs` by keyboard alone that the field is focused on opening, at least 200 entries typed without pause, as single characters and as bursts, are each recorded once with their outcome, typed input reaches the field after a click or Tab moved the focus, at most 20 outcomes are shown, every outcome is announced in both languages, the warnings offer no action, and a return made in Loans is reflected on coming back
 - [ ] 3.3 Add the "Not yet seen" and "On loan" views with sorting; verify in `tests/stocktake-ui.mjs` the order with empty values last and by `compareInventoryNumbers`, borrower and due date, an update after returning in Loans and reopening Stocktake, and after Undo in the return notice
 - [ ] 3.4 Add the finishing view and the finished stocktakes; verify in `tests/stocktake-ui.mjs` that nothing is selected at first, Ctrl+F asks before dropping a selection, declining the confirmation changes nothing, the confirmation names the number, and the result and its missing list are shown
-- [ ] 3.5 Add the screens to `tests/screenshots-ui.mjs`, verify them by eye in both themes and at 1366 by 768, and that `npm run test:theme` passes
+- [ ] 3.5 Add the screens to `tests/screenshots-ui.mjs`, verify them by eye in both themes and languages at 1366 by 688 and at widths of 1050, 900 and just above 700 pixels, and that `npm run test:theme` passes
 
 ## 4. Documentation and overall check
 
-- [ ] 4.1 Describe the stocktake, what counts as seen, and the upgrade and rollback in `DESKTOP.md`, referring to the scanner setup described for labels, the feature in `README.md`, and the new test commands in `AGENTS.md`; verify that the commands run as written
+- [ ] 4.1 Describe the stocktake, what counts as seen, and the upgrade and rollback in `DESKTOP.md`, referring to the scanner setup described for labels and saying that the scanner must send Enter and how to check it, the feature in `README.md`, and the new test commands in `AGENTS.md`; verify that the commands run as written
 - [ ] 4.2 Measure with 5,000 expected copies; verify that a scan shows its outcome within 200 ms and each view opens within 1 s, and record the figures in `DESKTOP.md`
 - [ ] 4.3 Run `npm run build`, `npm test`, `npm run test:browser` and all affected interface tests; verify that they pass
 

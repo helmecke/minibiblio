@@ -17,7 +17,7 @@ A small library cannot check whether the copies in its records are still on the 
 
 Out of scope: several computers at once, importing files from memory scanners, RFID, entering ISBNs, exporting or printing the lists, deleting or editing finished stocktakes, and sounds.
 
-Depends on four changes that land before this one:
+Builds on four changes that have landed:
 
 - `speed-up-cataloguing`: the order of inventory numbers.
 - `add-shelving-details`: the call number (Signatur), library format 6, on which this change builds format 7, and the matching of locations and categories.
