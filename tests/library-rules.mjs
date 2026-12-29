@@ -1,4 +1,5 @@
 import { build } from "esbuild";
+import { readdirSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -566,6 +567,99 @@ test("a safety copy of the stocktaking step that cannot be written leaves the li
   openLibrary(path).close();
   assert.equal(userVersion(path), 7);
   assert.deepEqual(allRows(path), before);
+});
+
+/** A finished and a running stocktake over two copies, the second not expected, written directly. */
+function seedStocktakes(path, [first, second]) {
+  sql(path, db => {
+    db.prepare("INSERT INTO stocktakes VALUES ('done', '2025-01-02T09:00:00.000Z', '2025-01-09T09:00:00.000Z', 'all', '', ?)").run(JSON.stringify({ expected: 2, seen: 1, onLoan: 0, missing: 1, marked: 1, copies: [] }));
+    db.prepare("INSERT INTO stocktakes VALUES ('running', '2025-06-02T09:00:00.000Z', NULL, 'location', 'Cellar', NULL)").run();
+    db.prepare("INSERT INTO stocktake_items VALUES ('running', ?, 1, '2025-06-03T09:00:00.000Z')").run(first);
+    db.prepare("INSERT INTO stocktake_items VALUES ('running', ?, 0, '2025-06-04T09:00:00.000Z')").run(second);
+  });
+}
+const copyIds = path => catalogRows(path).map(row => row.id);
+const none = { stocktakes: [], stocktake_items: [] };
+
+test("the stocktake tables allow one running stocktake", () => {
+  const { path, close } = library();
+  close();
+  sql(path, db => {
+    const insert = db.prepare("INSERT INTO stocktakes VALUES (?, '2025-01-02T09:00:00.000Z', NULL, 'all', '', NULL)");
+    insert.run("one");
+    assert.throws(() => insert.run("two"), /UNIQUE/);
+  });
+});
+
+test("a backup keeps a finished and a running stocktake, and a failed restore keeps the current ones", () => {
+  const { path, library: rules, backups, close } = library();
+  try {
+    addItem(rules, "Second item");
+    seedStocktakes(path, copyIds(path));
+    const before = stocktakeRows(path);
+    const backup = join(directory, `stocktakes-${sequence}.sqlite`);
+    backups.saveTo(backup);
+    // The stocktake goes on after the backup.
+    sql(path, db => db.exec("UPDATE stocktake_items SET seen_at=NULL; DELETE FROM stocktake_items WHERE expected=0; DELETE FROM stocktakes WHERE id='done'"));
+    const later = stocktakeRows(path);
+    assert.throws(() => backups.restoreFrom(backup, true), /Injected/);
+    assert.deepEqual(stocktakeRows(path), later);
+    backups.restoreFrom(backup);
+    assert.deepEqual(stocktakeRows(path), before);
+  } finally { close(); }
+});
+
+test("restoring a backup from before stocktaking leaves no stocktake, after a safety copy that holds them", async () => {
+  const { path, library: rules, backups, close, bookId, patronId } = library();
+  try {
+    rules.checkout(bookId, patronId);
+    addItem(rules, "Second item");
+    const whole = join(directory, `whole-stocktake-${sequence}.sqlite`);
+    backups.saveTo(whole);
+    for (const [version, drop] of [[6, dropStocktakes], [5, dropShelving], [4, `${dropShelving}; DROP TABLE item_covers`], [3, dropAcquisitions]]) {
+      backups.restoreFrom(whole);
+      seedStocktakes(path, copyIds(path));
+      const running = stocktakeRows(path);
+      const earlier = join(directory, `before-stocktaking${version}-${sequence}.sqlite`);
+      backups.saveTo(earlier);
+      sql(earlier, db => db.exec(`${drop}; PRAGMA user_version=${version}`));
+      const safety = async () => (await readdir(directory)).filter(name => name.startsWith(`${basename(path)}.before-restore-`));
+      const existing = new Set(await safety());
+      backups.restoreFrom(earlier);
+      assert.deepEqual(stocktakeRows(path), none, `version ${version}`);
+      assert.deepEqual(rules.listCatalog().map(entry => entry.title).sort(), ["Fictional item", "Second item"]);
+      assert.equal(loans(path).length, 1);
+      const [copy, ...more] = (await safety()).filter(name => !existing.has(name));
+      assert.deepEqual(more, []);
+      assert.deepEqual(stocktakeRows(join(directory, copy)), running, `version ${version}`);
+    }
+  } finally { close(); }
+});
+
+test("deleting a copy removes its stocktake rows, and legacy import removes every stocktake", () => {
+  const { path, library: rules, backups, close } = library();
+  try {
+    addItem(rules, "Second item");
+    const [first, second] = copyIds(path);
+    seedStocktakes(path, [first, second]);
+    rules.deleteCatalog(second);
+    assert.deepEqual(stocktakeRows(path).stocktake_items.map(row => row.catalog_item_id), [first]);
+    const before = stocktakeRows(path);
+    backups.beforeImport();
+    rules.replaceLegacy({ data: { catalog_items: [], patrons: [], loans: [], app_settings: [] } });
+    assert.deepEqual(stocktakeRows(path), none);
+    const copy = readdirSync(directory).find(name => name.startsWith(`${basename(path)}.before-import-`));
+    assert.deepEqual(stocktakeRows(join(directory, copy)), before);
+  } finally { close(); }
+});
+
+test("a library of a newer format is refused and left as it is", async () => {
+  const { path, close } = library();
+  close();
+  sql(path, db => db.exec("PRAGMA user_version=8"));
+  const bytes = await readFile(path);
+  assert.throws(() => openLibrary(path), /newer version/);
+  assert.deepEqual(await readFile(path), bytes);
 });
 
 test("the age column refuses anything but a whole number from 0 to 99", () => {
