@@ -386,6 +386,7 @@ else {
     });
     // An entry reaches the rules as typed: a number can begin with a space.
     register("stocktake:scan", 2, (runId, entry) => { id(runId); stringFields({ entry }, ["entry"]); return stocktakes.scan(runId, entry as string); });
+    register("stocktake:remove", 2, (runId, entry) => { id(runId); stringFields({ entry }, ["entry"]); return stocktakes.remove(runId, entry as string); });
     register("stocktake:finish", 2, (runId, itemIds) => {
       id(runId);
       // Without the cap of `list`: only retiring is limited, and only copies not yet seen are accepted.

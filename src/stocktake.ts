@@ -14,9 +14,16 @@ export type Counts = { expected: number; seen: number; onLoan: number; missing: 
 export type Reason = "retired" | "lost" | "onLoan" | "outside";
 export type Warning = StocktakeCopy & { reasons: Reason[] };
 export type Outcome = Reason | "alreadySeen" | "seen" | "unknown" | "ambiguous";
+/** No inventory number is longer than 20 characters; a kept entry is cut beyond this and marked, never refused. */
+export const MAX_ENTRY = 200;
+/**
+ * An entry that found no copy, as typed, with the copies it means now: none while it is unknown, several while it is
+ * ambiguous, and one when it should be entered again.
+ */
+export type OpenEntry = { entry: string; copies: StocktakeCopy[] };
 /** What one entry means. `copies` holds the found copy, none for an unknown number, all of them for an ambiguous one. */
-export type ScanResult = { outcome: Outcome; entry: string; copies: StocktakeCopy[]; counts: Counts; warnings: Warning[] };
-export type RunningStocktake = { id: string; startedAt: string; scope: Scope; counts: Counts; notSeen: StocktakeCopy[]; onLoan: LentCopy[]; warnings: Warning[] };
+export type ScanResult = { outcome: Outcome; entry: string; copies: StocktakeCopy[]; counts: Counts; warnings: Warning[]; openEntries: OpenEntry[] };
+export type RunningStocktake = { id: string; startedAt: string; scope: Scope; counts: Counts; notSeen: StocktakeCopy[]; onLoan: LentCopy[]; warnings: Warning[]; openEntries: OpenEntry[] };
 /** A copy that was not seen when a stocktake ended, as it was then. */
 export type MissingCopy = Pick<StocktakeCopy, "number" | "title" | "author" | "location" | "callNumber"> & {
   /** Whether finishing marked it as lost, or it already was; neither for one left as it was. */

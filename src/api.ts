@@ -91,6 +91,8 @@ export interface StocktakeBridge {
   start(scope: Scope): Promise<void>;
   /** What the entry means; null for a blank one, which is ignored. */
   scan(runId: string, entry: string): Promise<ScanResult | null>;
+  /** Removes a kept entry that found no copy. */
+  remove(runId: string, entry: string): Promise<void>;
   /** Marks the chosen copies as lost, all or none, and ends the stocktake. */
   finish(runId: string, itemIds: string[]): Promise<void>;
   cancel(runId: string): Promise<void>;

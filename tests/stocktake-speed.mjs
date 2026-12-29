@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 // Times of the stocktake screen with 5,000 expected copies, in a disposable profile with made-up data.
 // A scan has to show its outcome within 200 ms and each view has to open within 1 s. Requires a current build.
-const COPIES = 5000, ON_LOAN = 500, SCANS = 30;
+const COPIES = 5000, ON_LOAN = 500, SCANS = 30, KEPT = 500;
 const bundles = await mkdtemp(join(tmpdir(), "minibiblio-test-stocktake-build-"));
 const bundled = join(bundles, "database.cjs");
 await build({ entryPoints: ["electron/database.ts"], outfile: bundled, bundle: true, platform: "node", format: "cjs" });
@@ -78,6 +78,14 @@ try {
   views.start = await timed(() => button("Inventur starten").click(), () => document.querySelector(".scan-form input"));
   assert.match(await ui.locator(".stocktake-progress").innerText(), new RegExp(`0 von ${COPIES} gesehen`));
 
+  // Several hundred entries that found no copy, a tenth of them by now matching one, listed under the warnings.
+  sql(db => {
+    const insert = db.prepare("INSERT INTO stocktake_entries SELECT id, ?, started_at FROM stocktakes");
+    db.exec("BEGIN");
+    for (let index = 0; index < KEPT; index++) insert.run(index % 10 ? `U-${index}` : `${number(index)} `);
+    db.exec("COMMIT");
+  });
+
   /** Enters numbers one by one and returns the slowest time until the outcome shows the number. */
   async function scans(from) {
     let slowest = 0;
@@ -87,7 +95,7 @@ try {
     }
     return slowest;
   }
-  const early = await scans(0);
+  const early = await scans(1000);
 
   // Early in a stocktake the lists are at their longest.
   const longest = COPIES - ON_LOAN - SCANS;
@@ -103,10 +111,17 @@ try {
   sql(db => db.prepare("UPDATE stocktake_items SET seen_at=(SELECT started_at FROM stocktakes) WHERE catalog_item_id IN (SELECT id FROM parity_catalog_items WHERE catalog_id>=? AND catalog_id<? OR catalog_id>=?)")
     .run(number(100), number(2600), number(COPIES - 200)));
   const late = await scans(2600);
+  // Numbers that no copy has: each adds a row to the list.
+  let unknown = 0;
+  for (let index = 0; index < SCANS; index++) {
+    await page.keyboard.type(`N-${index}`);
+    unknown = Math.max(unknown, await timed(() => page.keyboard.press("Enter"), count => document.querySelectorAll(".open-entries tbody tr").length === count, KEPT + index + 1));
+  }
+  views.remove = await timed(() => ui.getByRole("button", { name: "Eingabe N-0 entfernen", exact: true }).click(), count => document.querySelectorAll(".open-entries tbody tr").length === count, KEPT + SCANS - 1);
 
   await nav("Katalog").click();
   views.reopen = await timed(() => nav("Inventur").click(), () => document.querySelector(".scan-form input"));
-  const missing = COPIES - ON_LOAN - 2500 - 2 * SCANS;
+  const missing = COPIES - ON_LOAN - 2500 - SCANS; // The early scans lie within the 2,500 marked as seen.
   const remaining = await page.evaluate(() => window.library.stocktake.overview().then(all => [all.running.notSeen.length, all.running.onLoan.length, all.running.warnings.length]));
   assert.equal(remaining[0], missing);
   views.notSeen = await timed(() => button("Noch nicht gesehen").click(), listed, remaining[0]);
@@ -123,9 +138,9 @@ try {
   assert.deepEqual(errors, []);
 
   console.log(`${COPIES} expected copies, ${remaining[1]} on loan, ${remaining[2]} warnings, ${remaining[0]} not yet seen`);
-  console.log(`Scan until its outcome is painted, slowest of ${SCANS}: ${early} ms at the start, ${late} ms late in the stocktake`);
+  console.log(`Scan until its outcome is painted, slowest of ${SCANS}, with ${KEPT} kept entries: ${early} ms at the start, ${late} ms late in the stocktake, ${unknown} ms for an unknown number`);
   console.log(Object.entries(views).map(([name, time]) => `${name} ${time} ms`).join(", "));
-  assert.ok(Math.max(early, late) <= 200, "a scan shows its outcome within 200 ms");
+  assert.ok(Math.max(early, late, unknown) <= 200, "a scan shows its outcome within 200 ms");
   for (const [name, time] of Object.entries(views)) if (name !== "finish") assert.ok(time <= 1000, `${name} opens within 1 s: ${time} ms`);
 } finally {
   await app.close();

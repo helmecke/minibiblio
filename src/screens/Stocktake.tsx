@@ -5,7 +5,7 @@ import { localDate } from "../domain";
 import { translate, type Language, type MessageKey } from "../i18n";
 import { ignoreRepeat } from "../LoanRow";
 import { errorMessage } from "../validation";
-import { compareDue, compareShelf, scopeKinds, shelfOrders, type FinishedStocktake, type LentCopy, type Outcome, type Reason, type RunningStocktake, type ScanResult, type Scope, type ShelfOrder, type StocktakeCopy, type StocktakeOverview, type Warning } from "../stocktake";
+import { compareDue, compareShelf, scopeKinds, shelfOrders, type FinishedStocktake, type LentCopy, type OpenEntry, type Outcome, type Reason, type RunningStocktake, type ScanResult, type Scope, type ShelfOrder, type StocktakeCopy, type StocktakeOverview, type Warning } from "../stocktake";
 import { useUnsaved } from "../unsaved";
 import { Screen, useScreenStatus, type ScreenStatus } from "./Screen";
 
@@ -47,7 +47,7 @@ export default function Stocktake({ api, language, revision }: { api: StocktakeB
   async function scan(runId: string, entry: string): Promise<ScanResult | null> {
     try {
       const result = await api.scan(runId, entry);
-      if (result) setOverview(current => current?.running?.id === runId ? { ...current, running: { ...current.running, counts: result.counts, warnings: result.warnings } } : current);
+      if (result) setOverview(current => current?.running?.id === runId ? { ...current, running: { ...current.running, counts: result.counts, warnings: result.warnings, openEntries: result.openEntries } } : current);
       return result;
     } catch (error) {
       status.setError(errorMessage(error, "failed"));
@@ -55,13 +55,19 @@ export default function Stocktake({ api, language, revision }: { api: StocktakeB
       throw error;
     }
   }
+  /** Without the busy state of an action, which would disable and move what is on screen while scanning goes on. */
+  async function remove(runId: string, entry: string) {
+    try { await api.remove(runId, entry); }
+    catch (error) { status.setError(errorMessage(error, "failed")); }
+    await load().catch(() => status.setError("loadFailed"));
+  }
   /** An action, after which the screen shows how the stocktake is now, also when it was refused. */
   const act = (work: () => Promise<void>) => void status.run(async () => {
     try { await work(); } finally { await load(); }
   });
   return <Screen language={language} status={status}>
     {overview && (overview.running
-      ? <Running key={overview.running.id} run={overview.running} status={status} language={language} onScan={scan} onRefresh={() => load().catch(error => { status.setError("loadFailed"); throw error; })} onCancel={id => act(() => api.cancel(id))}
+      ? <Running key={overview.running.id} run={overview.running} status={status} language={language} onScan={scan} onRemove={(id, entry) => void remove(id, entry)} onRefresh={() => load().catch(error => { status.setError("loadFailed"); throw error; })} onCancel={id => act(() => api.cancel(id))}
           onFinish={(id, itemIds) => act(async () => { await api.finish(id, itemIds); status.setNotice("stocktakeDone"); })}/>
       : <><StartForm overview={overview} status={status} language={language} onStart={scope => act(() => api.start(scope))}/>
           <Finished stocktakes={overview.finished} language={language}/></>)}
@@ -93,9 +99,9 @@ function StartForm({ overview, status, language, onStart }: { overview: Stocktak
   </form></section>;
 }
 
-function Running({ run, status, language, onScan, onRefresh, onCancel, onFinish }: {
+function Running({ run, status, language, onScan, onRemove, onRefresh, onCancel, onFinish }: {
   run: RunningStocktake; status: ScreenStatus; language: Language;
-  onScan: (runId: string, entry: string) => Promise<ScanResult | null>; onRefresh: () => Promise<void>; onCancel: (runId: string) => void;
+  onScan: (runId: string, entry: string) => Promise<ScanResult | null>; onRemove: (runId: string, entry: string) => void; onRefresh: () => Promise<void>; onCancel: (runId: string) => void;
   onFinish: (runId: string, itemIds: string[]) => void;
 }) {
   const t = (key: MessageKey) => translate(language, key);
@@ -144,12 +150,12 @@ function Running({ run, status, language, onScan, onRefresh, onCancel, onFinish 
         <button ref={finishButton} type="button" disabled={status.busy} onKeyDown={ignoreRepeat} onClick={event => { if (event.detail <= 1) void onRefresh().then(() => setFinishing(true), () => {}); }}>{t("stocktakeFinish")}</button>
       </div>}
     </section>
-    {finishing ? <Finishing copies={run.notSeen} order={order} onOrder={setOrder} language={language} busy={status.busy}
+    {finishing ? <Finishing copies={run.notSeen} openEntries={run.openEntries.length} order={order} onOrder={setOrder} language={language} busy={status.busy}
       onBack={() => { left.current = true; setFinishing(false); }} onFinish={itemIds => onFinish(run.id, itemIds)}/> : <>
     <div className="parity-tabs" role="group" aria-label={t("stocktakeViews")}>
       {views.map(([key, label]) => <button key={key} type="button" aria-pressed={view === key} onClick={() => open(key)}>{t(label)}</button>)}
     </div>
-    {view === "scan" ? <ScanView entries={entries} warnings={run.warnings} language={language} onEnter={enter}/>
+    {view === "scan" ? <ScanView entries={entries} warnings={run.warnings} openEntries={run.openEntries} language={language} onEnter={enter} onRemove={entry => onRemove(run.id, entry)}/>
       : view === "notSeen" ? <NotSeen copies={run.notSeen} order={order} onOrder={setOrder} language={language}/>
         : <OnLoan copies={run.onLoan} language={language}/>}
     </>}
@@ -197,8 +203,8 @@ function useKeepTyping(field: { current: HTMLInputElement | null }) {
     const elsewhere = (target: EventTarget | null) => target instanceof Element && target !== input && !target.closest("input, textarea, select, [role=dialog]");
     function redirect(event: KeyboardEvent) {
       if (!elsewhere(event.target)) return;
-      // Space presses a focused button.
-      const space = event.key === " " && (event.target as Element).closest("button, a, summary");
+      // Space presses a focused button, but not one that removes an entry: a code can begin with a space.
+      const space = event.key === " " && (event.target as Element).closest("button:not([data-remove]), a, summary");
       if ((types(event) && !space) || pastes(event)) input.focus();
     }
     function back(event: MouseEvent) {
@@ -211,7 +217,9 @@ function useKeepTyping(field: { current: HTMLInputElement | null }) {
   }, []);
 }
 
-function ScanView({ entries, warnings, language, onEnter }: { entries: Entry[]; warnings: Warning[]; language: Language; onEnter: (entry: string) => void }) {
+function ScanView({ entries, warnings, openEntries, language, onEnter, onRemove }: {
+  entries: Entry[]; warnings: Warning[]; openEntries: OpenEntry[]; language: Language; onEnter: (entry: string) => void; onRemove: (entry: string) => void;
+}) {
   const t = (key: MessageKey) => translate(language, key);
   const field = useRef<HTMLInputElement>(null);
   useKeepTyping(field);
@@ -239,10 +247,27 @@ function ScanView({ entries, warnings, language, onEnter }: { entries: Entry[]; 
     </section>
     <section className="parity-panel" aria-labelledby="stocktake-warnings">
       <h2 id="stocktake-warnings">{t("stocktakeWarnings")}</h2>
-      {warnings.length ? <div className="parity-table stocktake-table"><table>
+      {!warnings.length && !openEntries.length && <p>{t("stocktakeNoWarnings")}</p>}
+      {warnings.length > 0 && <div className="parity-table stocktake-table"><table>
         <thead><tr><th>{t("itemColumn")}</th><th>{t("location")}</th><th>{t("stocktakeNotes")}</th></tr></thead>
         <tbody>{warnings.map(copy => <tr key={copy.id}><Medium title={copy.title} number={copy.number}/><td>{copy.location}</td><td className="words">{copy.reasons.map(reason => t(reasonLabels[reason])).join(", ")}</td></tr>)}</tbody>
-      </table></div> : <p>{t("stocktakeNoWarnings")}</p>}
+      </table></div>}
+      {openEntries.length > 0 && <div className="parity-table stocktake-table open-entries"><table>
+        <thead><tr><th>{t("stocktakeEntry")}</th><th>{t("stocktakeNotes")}</th><th><span className="sr-only">{t("removeCopy")}</span></th></tr></thead>
+        <tbody>{openEntries.map(({ entry, copies }) => <tr key={entry}>
+          <td className="entry">{entry}</td>
+          <td>{copies.length === 0 ? t("outcomeUnknown")
+            : copies.length === 1 ? translate(language, "stocktakeEntryNow", { title: copies[0].title, number: copies[0].number })
+              : `${t("outcomeAmbiguous")}: ${copies.map(copy => `${copy.title} · ${copy.number}`).join(", ")}`}</td>
+          <td className="buttons"><button type="button" data-remove aria-label={translate(language, "stocktakeEntryRemove", { entry })} onKeyDown={ignoreRepeat}
+            onClick={event => {
+              // A second click of a double click would hit the entry that moved up.
+              if (event.detail > 1) return;
+              field.current!.focus({ preventScroll: true });
+              onRemove(entry);
+            }}>{t("removeCopy")}</button></td>
+        </tr>)}</tbody>
+      </table></div>}
     </section>
   </>;
 }
@@ -276,8 +301,8 @@ function OnLoan({ copies, language }: { copies: LentCopy[]; language: Language }
  * The last look before the stocktake ends: the copies not yet seen, none chosen. It is a view in the page and not a
  * dialog, so that a long list has the whole workspace.
  */
-function Finishing({ copies, order, onOrder, language, busy, onBack, onFinish }: {
-  copies: StocktakeCopy[]; order: ShelfOrder; onOrder: (order: ShelfOrder) => void; language: Language; busy: boolean;
+function Finishing({ copies, openEntries, order, onOrder, language, busy, onBack, onFinish }: {
+  copies: StocktakeCopy[]; openEntries: number; order: ShelfOrder; onOrder: (order: ShelfOrder) => void; language: Language; busy: boolean;
   onBack: () => void; onFinish: (itemIds: string[]) => void;
 }) {
   const t = (key: MessageKey) => translate(language, key);
@@ -297,6 +322,7 @@ function Finishing({ copies, order, onOrder, language, busy, onBack, onFinish }:
   return <section className="parity-panel" aria-labelledby="stocktake-finish">
     <h2 id="stocktake-finish" ref={heading} tabIndex={-1}>{t("stocktakeFinishTitle")}</h2>
     <p>{t(sorted.length ? "stocktakeFinishHint" : "stocktakeAllSeen")}</p>
+    {openEntries > 0 && <p>{openEntries === 1 ? t("stocktakeOpenOne") : translate(language, "stocktakeOpenMany", { count: String(openEntries) })}</p>}
     {sorted.length > 0 && <>
       <div className="stocktake-bar">
         <label className="stocktake-sort">{t("sortBy")}<select value={order} onChange={event => onOrder(event.target.value as ShelfOrder)}>

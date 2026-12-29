@@ -36,7 +36,7 @@ const acquisitionTables = ["acq_invoices", "acq_invoice_items", "acq_donations",
 /** Removes what versions 4 and 5 added, to simulate a version 3 library. */
 const shelvingColumns = ["call_number", "min_age", "series", "series_volume"];
 /** Removes what versions 4 and later added. */
-const dropAll = ["DROP TABLE stocktake_items", "DROP TABLE stocktakes", ...shelvingColumns.map(column => `ALTER TABLE parity_catalog_items DROP COLUMN ${column}`), ...["item_covers", "acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`)].join("; ");
+const dropAll = ["DROP TABLE stocktake_entries", "DROP TABLE stocktake_items", "DROP TABLE stocktakes", ...shelvingColumns.map(column => `ALTER TABLE parity_catalog_items DROP COLUMN ${column}`), ...["item_covers", "acq_files", "acq_invoice_items", "acq_invoices", "acq_donations", "acq_money", "acq_retirements", "acq_closed_years"].map(table => `DROP TABLE ${table}`)].join("; ");
 /** An empty column added by a later version counts as absent; a filled one still shows. */
 const rows = (path, tables) => sql(path, db => Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all()
   .map(row => Object.fromEntries(Object.entries(row).filter(([column, value]) => !(value === null && shelvingColumns.includes(column)))))])));

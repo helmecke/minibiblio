@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { filterValues, folded } from "../src/catalog-list";
 import { isOpenLoan, LibraryError } from "../src/domain";
-import { matchInventoryNumber } from "../src/inventory-match";
+import { foldedNumber, matchInventoryNumber } from "../src/inventory-match";
 import type { LoanStatus } from "../src/domain";
-import { scopeKinds, type Counts, type LentCopy, type Outcome, type Reason, type ScanResult, type Scope, type StocktakeCopy, type StocktakeOverview, type StocktakeResult, type Warning } from "../src/stocktake";
+import { MAX_ENTRY, scopeKinds, type Counts, type LentCopy, type OpenEntry, type Outcome, type Reason, type ScanResult, type Scope, type StocktakeCopy, type StocktakeOverview, type StocktakeResult, type Warning } from "../src/stocktake";
 import { now, oneOf, Records, text } from "./records";
 import type { CatalogRecord } from "./records";
 
@@ -13,11 +13,18 @@ type Run = { id: string; started_at: string; scope_kind: Scope["kind"]; scope_va
 type Row = CatalogRecord & { expected: number; seen_at: string | null; retired: number };
 type OpenLoan = { borrower: string; dueDate: string };
 
+/** An entry as it is kept. */
+function kept(entry: string): string {
+  if (entry.length <= MAX_ENTRY) return entry;
+  const characters = Array.from(entry);
+  return characters.length <= MAX_ENTRY ? entry : `${characters.slice(0, MAX_ENTRY).join("")}…`;
+}
+
 const copy = (row: CatalogRecord): StocktakeCopy => ({ id: row.id, number: row.catalog_id, title: row.title, author: row.author ?? "", location: row.location ?? "", category: row.genre ?? "", callNumber: row.call_number ?? "", status: row.status });
 
 /**
- * The stocktakes of one open library. Only which copies are expected and which were entered is stored; what that means
- * is read from the records as they are, so that lending, returning and editing need to know nothing of stocktakes.
+ * The stocktakes of one open library. Only which copies are expected and which were entered is stored, and the entries
+ * that found none; what that means is read from the records as they are, so that lending, returning and editing need to know nothing of stocktakes.
  */
 export class Stocktakes {
   private readonly db: DatabaseSync;
@@ -34,7 +41,7 @@ export class Stocktakes {
     if (run) {
       const state = this.state(run);
       const lent: LentCopy[] = state.onLoan.map(row => ({ ...copy(row), borrower: state.open.get(row.id)?.borrower ?? "", dueDate: state.open.get(row.id)?.dueDate ?? "" }));
-      running = { id: run.id, startedAt: run.started_at, scope: { kind: run.scope_kind, value: run.scope_value }, counts: state.counts, notSeen: state.missing.map(copy), onLoan: lent, warnings: state.warnings };
+      running = { id: run.id, startedAt: run.started_at, scope: { kind: run.scope_kind, value: run.scope_value }, counts: state.counts, notSeen: state.missing.map(copy), onLoan: lent, warnings: state.warnings, openEntries: state.openEntries };
     }
     const finished = (this.db.prepare("SELECT id, started_at, scope_kind, scope_value, finished_at, result FROM stocktakes WHERE finished_at IS NOT NULL ORDER BY finished_at DESC, rowid DESC").all() as unknown as (Run & { finished_at: string; result: string })[])
       .map(row => ({ id: row.id, startedAt: row.started_at, finishedAt: row.finished_at, scope: { kind: row.scope_kind, value: row.scope_value }, result: JSON.parse(row.result) as StocktakeResult }));
@@ -69,24 +76,32 @@ export class Stocktakes {
     return this.records.transaction(() => {
       const run = this.requireRunning(runId);
       if (!entry.trim()) return null;
-      const numbers = this.db.prepare("SELECT id, catalog_id AS catalogId FROM parity_catalog_items ORDER BY catalog_id").all() as { id: string; catalogId: string }[];
-      const match = matchInventoryNumber(entry, numbers);
+      const find = this.matcher();
+      const match = find(entry);
       if (match.kind !== "one") {
+        // Once per text: the same entry again only moves to the front.
+        this.db.prepare(`INSERT INTO stocktake_entries VALUES (?, ?, ?)
+          ON CONFLICT(stocktake_id, entry) DO UPDATE SET entered_at=excluded.entered_at`).run(run.id, kept(entry), now());
         const copies = match.kind === "several" ? match.copies.map(found => copy(this.records.catalogItem(found.id)!)) : [];
-        const { counts, warnings } = this.state(run);
-        return { outcome: match.kind === "several" ? "ambiguous" : "unknown", entry, copies, counts, warnings };
+        const { counts, warnings, openEntries } = this.state(run);
+        return { outcome: match.kind === "several" ? "ambiguous" : "unknown", entry, copies, counts, warnings, openEntries };
       }
       const record = this.records.catalogItem(match.copy.id)!;
       const before = this.db.prepare("SELECT expected, seen_at FROM stocktake_items WHERE stocktake_id=? AND catalog_item_id=?").get(run.id, record.id) as { expected: number; seen_at: string | null } | undefined;
       this.db.prepare(`INSERT INTO stocktake_items VALUES (?, ?, 0, ?)
         ON CONFLICT(stocktake_id, catalog_item_id) DO UPDATE SET seen_at=excluded.seen_at`).run(run.id, record.id, now());
-      const { counts, warnings, moved, isLent } = this.state(run);
+      // What was kept and now means this copy has been dealt with.
+      for (const stored of this.entries(run)) {
+        const meant = find(stored);
+        if (meant.kind === "one" && meant.copy.id === record.id) this.drop(run, stored);
+      }
+      const { counts, warnings, openEntries, moved, isLent } = this.state(run);
       const outcome: Outcome = this.records.retiredOn(record.id) ? "retired"
         : record.status === "lost" ? "lost"
         : isLent(record) ? "onLoan"
         : !before?.expected ? "outside"
         : before.seen_at !== null || moved.has(record.id) ? "alreadySeen" : "seen";
-      return { outcome, entry, copies: [copy(record)], counts, warnings };
+      return { outcome, entry, copies: [copy(record)], counts, warnings, openEntries };
     });
   }
 
@@ -108,7 +123,14 @@ export class Stocktakes {
       }) };
       this.db.prepare("UPDATE stocktakes SET finished_at=?, result=? WHERE id=?").run(now(), JSON.stringify(result), run.id);
       this.db.prepare("DELETE FROM stocktake_items WHERE stocktake_id=?").run(run.id);
+      this.db.prepare("DELETE FROM stocktake_entries WHERE stocktake_id=?").run(run.id);
     });
+  }
+
+  /** Removes a kept entry that staff have dealt with; it changes no copy. */
+  remove(runId: string, entry: string): void {
+    if (typeof entry !== "string") throw new LibraryError("ERR_INPUT", "Invalid entry");
+    this.records.transaction(() => { this.drop(this.requireRunning(runId), entry); });
   }
 
   /** Drops the running stocktake without a trace. */
@@ -116,8 +138,30 @@ export class Stocktakes {
     this.records.transaction(() => {
       this.requireRunning(runId);
       this.db.prepare("DELETE FROM stocktake_items WHERE stocktake_id=?").run(runId);
+      this.db.prepare("DELETE FROM stocktake_entries WHERE stocktake_id=?").run(runId);
       this.db.prepare("DELETE FROM stocktakes WHERE id=?").run(runId);
     });
+  }
+
+  /** The kept entries, the latest first. */
+  private entries(run: Run): string[] {
+    return (this.db.prepare("SELECT entry FROM stocktake_entries WHERE stocktake_id=? ORDER BY entered_at DESC, rowid DESC").all(run.id) as { entry: string }[]).map(row => row.entry);
+  }
+  private drop(run: Run, entry: string): void {
+    this.db.prepare("DELETE FROM stocktake_entries WHERE stocktake_id=? AND entry=?").run(run.id, entry);
+  }
+
+  /**
+   * Finds the copies an entry means, retired ones included. The numbers are grouped once, so that hundreds of kept
+   * entries do not each go through thousands of copies.
+   */
+  private matcher() {
+    const groups = new Map<string, { id: string; catalogId: string }[]>();
+    for (const number of this.db.prepare("SELECT id, catalog_id AS catalogId FROM parity_catalog_items ORDER BY catalog_id").all() as { id: string; catalogId: string }[]) {
+      const key = foldedNumber(number.catalogId), group = groups.get(key);
+      if (group) group.push(number); else groups.set(key, [number]);
+    }
+    return (entry: string) => matchInventoryNumber(entry, groups.get(foldedNumber(entry)) ?? []);
   }
 
   /** In the order of the media list, so that a value is offered in the same spelling as by its filters. */
@@ -166,6 +210,12 @@ export class Stocktakes {
       if (!row.expected) reasons.push("outside");
       if (reasons.length) warnings.push({ ...copy(row), reasons });
     }
-    return { open, moved, isLent, counts, onLoan, missing, warnings };
+    const stored = this.entries(run), find = stored.length ? this.matcher() : undefined;
+    const openEntries: OpenEntry[] = stored.map(entry => {
+      const match = find!(entry);
+      const found = match.kind === "one" ? [match.copy] : match.kind === "several" ? match.copies : [];
+      return { entry, copies: found.map(({ id }) => copy(this.records.catalogItem(id)!)) };
+    });
+    return { open, moved, isLent, counts, onLoan, missing, warnings, openEntries };
   }
 }

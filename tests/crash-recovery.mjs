@@ -187,7 +187,7 @@ const earlier = new DatabaseSync(migrationDbPath);
 earlier.exec(`VACUUM INTO '${stocktakeDbPath.replaceAll("'", "''")}'`);
 earlier.close();
 const downgrade = new DatabaseSync(stocktakeDbPath);
-downgrade.exec("DROP TABLE stocktake_items; DROP TABLE stocktakes; PRAGMA user_version=6");
+downgrade.exec("DROP TABLE stocktake_entries; DROP TABLE stocktake_items; DROP TABLE stocktakes; PRAGMA user_version=6");
 downgrade.close();
 const beforeStocktakes = snapshot(stocktakeDbPath);
 let stocktakeWorker;

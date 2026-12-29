@@ -31,7 +31,7 @@ const sql = (path, work) => {
 };
 const shelvingColumns = ["call_number", "min_age", "series", "series_volume"];
 /** Removes what version 7 added, to simulate an earlier library. */
-const dropStocktakes = "DROP TABLE stocktake_items; DROP TABLE stocktakes";
+const dropStocktakes = "DROP TABLE stocktake_entries; DROP TABLE stocktake_items; DROP TABLE stocktakes";
 /** Removes what versions 6 and later added. */
 const dropShelving = [dropStocktakes, ...shelvingColumns.map(column => `ALTER TABLE parity_catalog_items DROP COLUMN ${column}`)].join("; ");
 /** Removes what versions 4 and later added. */
@@ -490,7 +490,7 @@ const version6Tables = version5Tables;
 /** Every record of a library of version 6 or later, column by column, and the contents of files and covers with them. */
 const allRows = path => tableRows(path, version6Tables);
 const stocktakeTables = path => sql(path, db => db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'stocktake%' ORDER BY name").all().map(row => row.name));
-const stocktakeRows = path => tableRows(path, ["stocktakes", "stocktake_items"]);
+const stocktakeRows = path => tableRows(path, ["stocktakes", "stocktake_items", "stocktake_entries"]);
 
 /** A library from before stocktaking: a loan, acquisitions data, a cover and shelving details. */
 async function version6Library() {
@@ -507,7 +507,7 @@ test("a library from before stocktaking upgrades with every record unchanged, be
   openLibrary(path).close();
   assert.equal(userVersion(path), 7);
   assert.deepEqual(allRows(path), before);
-  assert.deepEqual(stocktakeRows(path), { stocktakes: [], stocktake_items: [] });
+  assert.deepEqual(stocktakeRows(path), { stocktakes: [], stocktake_items: [], stocktake_entries: [] });
   assert.deepEqual(await copiesOf(path, 7), [`${basename(path)}.before-v7.bak`]);
   assert.equal(userVersion(`${path}.before-v7.bak`), 6);
   assert.deepEqual(allRows(`${path}.before-v7.bak`), before);
@@ -576,10 +576,11 @@ function seedStocktakes(path, [first, second]) {
     db.prepare("INSERT INTO stocktakes VALUES ('running', '2025-06-02T09:00:00.000Z', NULL, 'location', 'Cellar', NULL)").run();
     db.prepare("INSERT INTO stocktake_items VALUES ('running', ?, 1, '2025-06-03T09:00:00.000Z')").run(first);
     db.prepare("INSERT INTO stocktake_items VALUES ('running', ?, 0, '2025-06-04T09:00:00.000Z')").run(second);
+    db.prepare("INSERT INTO stocktake_entries VALUES ('running', ' 9/99', '2025-06-05T09:00:00.000Z')").run();
   });
 }
 const copyIds = path => catalogRows(path).map(row => row.id);
-const none = { stocktakes: [], stocktake_items: [] };
+const none = { stocktakes: [], stocktake_items: [], stocktake_entries: [] };
 
 test("the stocktake tables allow one running stocktake", () => {
   const { path, close } = library();
@@ -600,7 +601,7 @@ test("a backup keeps a finished and a running stocktake, and a failed restore ke
     const backup = join(directory, `stocktakes-${sequence}.sqlite`);
     backups.saveTo(backup);
     // The stocktake goes on after the backup.
-    sql(path, db => db.exec("UPDATE stocktake_items SET seen_at=NULL; DELETE FROM stocktake_items WHERE expected=0; DELETE FROM stocktakes WHERE id='done'"));
+    sql(path, db => db.exec("UPDATE stocktake_items SET seen_at=NULL; DELETE FROM stocktake_entries; DELETE FROM stocktake_items WHERE expected=0; DELETE FROM stocktakes WHERE id='done'"));
     const later = stocktakeRows(path);
     assert.throws(() => backups.restoreFrom(backup, true), /Injected/);
     assert.deepEqual(stocktakeRows(path), later);

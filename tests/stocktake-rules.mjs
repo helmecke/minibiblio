@@ -294,6 +294,98 @@ test("an exact stored number wins, otherwise case and surrounding spaces do not 
   } finally { test.close(); }
 });
 
+const open = test => test.running().openEntries.map(({ entry, copies }) => [entry, copies.map(copy => copy.title).sort()]);
+
+test("unknown and ambiguous entries are kept once each, as typed, beyond a restart, until the stocktake ends", () => {
+  const test = library(["Ab"], ["aB"], ["One"]);
+  try {
+    renumber(test, "Ab", "Ab1");
+    renumber(test, "aB", "aB1");
+    test.start();
+    const scan = scanner(test), before = records(test);
+    scan(" X-1");
+    scan("ab1");
+    const last = scan("X-1");
+    assert.deepEqual(last.openEntries.map(entry => entry.entry), ["X-1", "ab1", " X-1"], "the latest first, spaces kept");
+    for (let index = 0; index < 25; index++) scan(number(test, "One"));
+    assert.deepEqual(scan(" X-1").openEntries.map(entry => entry.entry), [" X-1", "X-1", "ab1"], "once, moved to the front");
+    assert.deepEqual(open(test), [[" X-1", []], ["X-1", []], ["ab1", ["Ab", "aB"]]]);
+    assert.deepEqual(records(test), before);
+    test.close();
+    const again = openLibrary(test.path);
+    try {
+      assert.equal(again.stocktakes.overview().running.openEntries.length, 3);
+      again.stocktakes.finish(again.stocktakes.overview().running.id, []);
+      assert.deepEqual(sql(test.path, db => db.prepare("SELECT * FROM stocktake_entries").all()), []);
+      assert.doesNotMatch(JSON.stringify(again.stocktakes.overview().finished), /X-1|ab1/, "the result does not keep them");
+      again.stocktakes.start({ kind: "all", value: "" });
+      const run = again.stocktakes.overview().running;
+      again.stocktakes.scan(run.id, "X-2");
+      again.stocktakes.cancel(run.id);
+      assert.deepEqual(sql(test.path, db => db.prepare("SELECT * FROM stocktake_entries").all()), []);
+    } finally { again.close(); }
+  } finally { try { test.close(); } catch { /* closed before reopening */ } }
+});
+
+test("a kept entry follows the records, never counts a copy by itself, and goes when the copy it means is entered", () => {
+  const test = library(["Old"], ["First"], ["Second"], ["Other"]);
+  try {
+    test.start();
+    const scan = scanner(test);
+    for (const entry of ["n-1 ", "N-1", "T2", "zz"]) scan(entry);
+    renumber(test, "Old", "N-1");
+    renumber(test, "First", "t2");
+    assert.deepEqual(open(test), [["zz", []], ["T2", ["First"]], ["N-1", ["Old"]], ["n-1 ", ["Old"]]]);
+    assert.deepEqual(test.groups().counts, counts(4, 0, 0, 4), "nothing is seen without an entry");
+    renumber(test, "Second", "T2");
+    renumber(test, "First", "t2");
+    assert.deepEqual(open(test)[1], ["T2", ["Second"]], "the exact number wins");
+    renumber(test, "Second", " t2");
+    assert.deepEqual(open(test)[1], ["T2", ["First", "Second"]]);
+    const result = scan("N-1");
+    assert.equal(result.outcome, "seen");
+    assert.deepEqual(result.openEntries.map(entry => entry.entry), ["zz", "T2"], "both spellings of that copy are dealt with");
+    assert.deepEqual(scan("t2").openEntries.map(entry => entry.entry), ["zz", "T2"], "one that still matches several stays");
+    assert.deepEqual(test.groups().counts, counts(4, 2, 0, 2));
+  } finally { test.close(); }
+});
+
+test("an overlong entry is kept shortened and marked, and can be removed", () => {
+  const test = library(["One"]);
+  try {
+    test.start();
+    const scan = scanner(test), long = "x".repeat(199) + "😀".repeat(3000);
+    const result = scan(long);
+    assert.equal(result.entry, long);
+    assert.deepEqual(result.openEntries.map(entry => entry.entry), ["x".repeat(199) + "😀…"]);
+    assert.equal(scan(long).openEntries.length, 1);
+    assert.equal(scan("y".repeat(200)).openEntries[0].entry, "y".repeat(200), "200 characters are not cut");
+    test.stocktakes.remove(test.running().id, "x".repeat(199) + "😀…");
+    assert.deepEqual(open(test).map(([entry]) => entry), ["y".repeat(200)]);
+  } finally { test.close(); }
+});
+
+test("removing an entry changes no copy and is refused for another stocktake", () => {
+  const test = library(["One"]);
+  try {
+    test.start();
+    const id = test.running().id, scan = scanner(test), before = records(test);
+    scan("U-1");
+    scan("U-2");
+    test.stocktakes.remove(id, "U-1");
+    test.stocktakes.remove(id, "U-1");
+    assert.deepEqual(open(test), [["U-2", []]]);
+    assert.deepEqual(records(test), before);
+    assert.throws(() => test.stocktakes.remove("other", "U-2"), code("ERR_STOCKTAKE"));
+    assert.throws(() => test.stocktakes.remove(id, 5), code("ERR_INPUT"));
+    test.stocktakes.cancel(id);
+    test.start();
+    scanner(test)("U-2");
+    assert.throws(() => test.stocktakes.remove(id, "U-2"), code("ERR_STOCKTAKE"));
+    assert.deepEqual(open(test), [["U-2", []]]);
+  } finally { test.close(); }
+});
+
 test("an entry for an earlier stocktake is refused and records nothing", () => {
   const test = library(["One"]);
   try {

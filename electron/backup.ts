@@ -55,6 +55,7 @@ const shelvingColumns: Record<string, string[]> = {
 };
 /** Added by version 7, listed children first. */
 const stocktakeColumns: Record<string, string[]> = {
+  stocktake_entries: ["stocktake_id", "entry", "entered_at"],
   stocktake_items: ["stocktake_id", "catalog_item_id", "expected", "seen_at"],
   stocktakes: ["id", "started_at", "finished_at", "scope_kind", "scope_value", "result"]
 };

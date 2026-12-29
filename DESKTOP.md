@@ -309,9 +309,17 @@ matches several copies, or a copy that the records show as retired, lost, on
 loan or not part of this stocktake. MiniBiblio plays no sounds. The problems of
 copies that were entered stay under "Warnings" until they are resolved, so
 nobody has to watch the screen; a copy outside the stocktake stays listed until
-it ends. An unknown or ambiguous number records nothing and appears only among
-the last 20 outcomes. The stocktake only hints: it never returns a loan or
-changes a status; do that in Loans or in the item's edit form.
+it ends. The stocktake only hints: it never returns a loan or changes a status;
+do that in Loans or in the item's edit form.
+
+**Unknown and ambiguous numbers** record no copy but stay under "Warnings", once
+per text and exactly as typed, until the stocktake ends or somebody presses
+"Remove". Each says what it means now: still unknown, matching several copies, or
+matching one, because it was catalogued or a number was corrected meanwhile. Then
+scan that copy again; it does not count as seen by itself. "Remove" asks nothing
+and changes no copy; by keyboard, reach it with Tab and press Enter. Entries over
+200 characters are kept shortened, ending in "…". "Finish" says how many are
+still open; the finished stocktake does not keep them.
 
 Typed input reaches the scan field after a click elsewhere in the window too.
 It does not while a confirmation question is open (the question takes it, and
@@ -343,8 +351,9 @@ measures again and fails above 200 ms for a scan or 1 s for a view):
 
 | Step | Time |
 | --- | --- |
-| Outcome of a scan, slowest of 30, at the start and late in a stocktake | under 0.1 s |
-| Start a stocktake; open Stocktake while one runs | under 0.25 s |
+| Outcome of a scan with 500 kept entries, slowest of 30 | under 0.15 s |
+| Removing one of the 500 kept entries | under 0.15 s |
+| Start a stocktake; open Stocktake while one runs | under 0.3 s |
 | "Not yet seen" or the finishing view with 4,470 copies | under 0.7 s |
 | "On loan" with 300 copies, the result with 1,940 missing copies | under 0.5 s |
 
@@ -400,8 +409,8 @@ profile, manual).
 
 ### Upgrade and rollback
 
-This version uses library format 7 (the schema version), which only adds the two
-tables for stocktakes to format 6. Records are not changed. At first start it
+This version uses library format 7 (the schema version), which only adds the
+three tables for stocktakes to format 6. Records are not changed. At first start it
 copies a format 6 library to `MiniBiblio.sqlite.before-v7.bak` beside it and
 then upgrades. If that file already exists and no longer matches the library, a
 second copy named `.before-v7-<id>.bak` is written; no copy is overwritten. A

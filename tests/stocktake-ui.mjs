@@ -84,6 +84,10 @@ async function bridge() {
   for (const args of [["", []], [run, "all"], [run, [1]], [run, [""]], [run, [ids.Eins, ids.Eins]]]) {
     await rejected([([id, items]) => window.library.stocktake.finish(id, items), args], "ERR_INPUT", JSON.stringify(args).slice(0, 40));
   }
+  for (const args of [["", "1"], [run, 5], [run, null]]) {
+    await rejected([([id, entry]) => window.library.stocktake.remove(id, entry), args], "ERR_INPUT", JSON.stringify(args));
+  }
+  await rejected([id => window.library.stocktake.remove(id, "1"), "other"], "ERR_STOCKTAKE", "remove from another");
   await rejected([id => window.library.stocktake.cancel(id), ""], "ERR_INPUT", "cancel without id");
   await rejected([id => window.library.stocktake.cancel(id), "other"], "ERR_STOCKTAKE", "cancel another");
   await rejected([([id, items]) => window.library.stocktake.finish(id, items), ["other", []]], "ERR_STOCKTAKE", "finish another");
@@ -182,7 +186,7 @@ async function scanView() {
   await page.waitForFunction(() => document.querySelector(".latest-outcome").textContent.includes("Medium 24"));
   assert.equal((await earlier()).length, 19);
 
-  const warnings = ui().locator("section", { hasText: "Hinweise" }).locator("tbody tr");
+  const warnings = ui().locator("section", { hasText: "Hinweise" }).locator(".stocktake-table:not(.open-entries) tbody tr");
   assert.deepEqual((await warnings.locator("td:first-child > strong").allInnerTexts()).sort(), ["Ausgesondert", "Draussen", "Verliehen", "Verloren"]);
   assert.equal(await warnings.locator("button, a, input, select").count(), 0, "the warnings offer no action");
   assert.deepEqual(records(), before, "entries change no copy, loan or retirement");
@@ -427,6 +431,104 @@ async function failures() {
   page.removeAllListeners("dialog");
 }
 
+const kept = () => ui().locator(".open-entries tbody tr").evaluateAll(rows => rows.map(row => [row.cells[0].textContent, row.cells[1].textContent]));
+const removeButton = entry => ui().getByRole("button", { name: `Eingabe ${entry} entfernen`, exact: true });
+const rowsLeft = count => page.waitForFunction(count => document.querySelectorAll(".open-entries tbody tr").length === count, count);
+
+/** Unknown and ambiguous entries stay until the stocktake ends or staff remove them. */
+async function keptEntries() {
+  await open();
+  const ids = await add([{ title: "Eins" }, { title: "Zwei" }, { title: "Drei" }, { title: "Vier" }]);
+  await renumber(ids.Zwei, "Ab1");
+  await renumber(ids.Drei, "aB1");
+  const n = await numbers();
+  await nav("Inventur");
+  await button("Inventur starten").click();
+  await field().waitFor();
+  await scan("N-1", "Unbekannte Nummer");
+  await scan("ab1", "Nummer passt zu mehreren Medien");
+  await scan(" X 9", "Unbekannte Nummer");
+  await scan("N-1", "Unbekannte Nummer");
+  for (let index = 0; index < 21; index++) await scan(n.Eins, "Eins");
+  assert.ok(!(await earlier()).some(text => text.includes("N-1")), "no longer among the last outcomes");
+  const several = "Nummer passt zu mehreren Medien: Zwei · Ab1, Drei · aB1";
+  const expected = [["N-1", "Unbekannte Nummer"], [" X 9", "Unbekannte Nummer"], ["ab1", several]];
+  assert.deepEqual(await kept(), expected, "once each, the latest first, as typed");
+  assert.equal(await ui().getByText("Keine Hinweise.").count(), 0);
+
+  await nav("Katalog");
+  await close();
+  await launch();
+  await nav("Inventur");
+  await field().waitFor();
+  assert.deepEqual(await kept(), expected, "after leaving the tool and a restart");
+  await button("Abschließen").click();
+  await ui().getByText("3 unbekannte oder mehrdeutige Eingaben sind noch offen.", { exact: true }).waitFor();
+  await button("Zurück").click();
+
+  // Catalogued meanwhile: the entry says so, and nothing counts as seen until it is entered again.
+  await renumber(ids.Vier, "N-1");
+  await show("Noch nicht gesehen");
+  await show("Erfassen");
+  assert.deepEqual((await kept())[0], ["N-1", "Passt jetzt zu Vier · N-1. Bitte noch einmal scannen."]);
+  assert.equal(await progress(), "1 von 4 gesehen");
+  await scan("N-1", "Gesehen");
+  await rowsLeft(2);
+  assert.equal(await progress(), "2 von 4 gesehen");
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  assert.deepEqual(await kept(), [[" X 9", "Unknown number"], ["ab1", "Number matches several copies: Zwei · Ab1, Drei · aB1"]]);
+  await ui().getByRole("button", { name: "Remove entry ab1", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Deutsch", exact: true }).click();
+
+  // With a remove button focused, a code is entered, also one beginning with a space, and removes nothing.
+  const before = records();
+  await removeButton("ab1").focus();
+  await scan(" Y 1", "Unbekannte Nummer");
+  await removeButton("ab1").focus();
+  await scan("Y2", "Unbekannte Nummer");
+  assert.deepEqual((await kept()).map(([entry]) => entry), ["Y2", " Y 1", " X 9", "ab1"]);
+  // Removed by keyboard; the focus returns to the field.
+  await removeButton(" Y 1").focus();
+  await page.keyboard.press("Enter");
+  await rowsLeft(3);
+  assert.ok(await atField());
+  // A double click and a held Enter remove one entry only.
+  await removeButton("Y2").dblclick();
+  await rowsLeft(2);
+  await removeButton("ab1").focus();
+  for (let repeat = 0; repeat < 5; repeat++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await rowsLeft(1);
+  assert.deepEqual((await kept()).map(([entry]) => entry), [" X 9"]);
+  assert.ok(await atField());
+  assert.deepEqual(records(), before);
+
+  await scan("z".repeat(3000), "Unbekannte Nummer");
+  assert.equal((await kept())[0][0], "z".repeat(200) + "…");
+  await removeButton("z".repeat(200) + "…").click();
+  await rowsLeft(1);
+
+  // Replaced beneath the screen: the removal is refused and the current stocktake is shown.
+  await page.evaluate(async () => {
+    const { running } = await window.library.stocktake.overview();
+    await window.library.stocktake.cancel(running.id);
+    await window.library.stocktake.start({ kind: "all", value: "" });
+    const next = (await window.library.stocktake.overview()).running;
+    await window.library.stocktake.scan(next.id, " X 9");
+  });
+  await removeButton(" X 9").click();
+  await ui().getByRole("alert").filter({ hasText: "Nichts wurde geändert" }).waitFor();
+  assert.equal((await overview()).running.openEntries.length, 1);
+
+  ask(true);
+  await button("Abschließen").click();
+  await ui().getByText("1 unbekannte oder mehrdeutige Eingabe ist noch offen.", { exact: true }).waitFor();
+  await button("Inventur abschließen").click();
+  await button("Inventur starten").waitFor();
+  assert.equal(sql(db => db.prepare("SELECT COUNT(*) AS n FROM stocktake_entries").get().n), 0);
+  page.removeAllListeners("dialog");
+}
+
 const tab = name => ui().locator(".parity-tabs").getByRole("button", { name, exact: true });
 /** Opens a view and waits until it is shown: a list is read first. */
 async function show(name) {
@@ -659,6 +761,8 @@ async function narrow() {
       await nav(w.nav);
       await button(w.start).click();
       await field().waitFor();
+      await scan("99/99", "99/99");
+      await check("scan");
       for (const name of w.tabs.slice(1)) { await show(name); await check(name); }
       await button(w.finish).click();
       await check("finishing");
@@ -762,6 +866,8 @@ try {
   console.log("Finishing: nothing chosen at first, Ctrl+F asks, declined and stale finishes change nothing, the question names the number, results kept");
   await failures();
   console.log("Failures: a failed entry is named, a replaced stocktake refuses it, held Enter and a slow call act once");
+  await keptEntries();
+  console.log("Kept entries: beyond the last twenty and a restart, following the records, removed by keyboard but by no scanned code");
   await narrow();
   console.log("Narrow windows with short values: no word broken in either language");
   const views = await layout();

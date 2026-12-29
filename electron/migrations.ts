@@ -76,7 +76,10 @@ export function migrate(db: DatabaseSync, path: string, existing: boolean, { tes
   }
 }
 
-/** Version 7 only adds tables. The index allows one running stocktake; `result` is what a finished one keeps, as JSON. */
+/**
+ * Version 7 only adds tables. The index allows one running stocktake; `result` is what a finished one keeps, as JSON.
+ * `stocktake_entries` holds the entries of a running one that found no copy, and refers to none.
+ */
 function createStocktakes(db: DatabaseSync): void {
   db.exec(`CREATE TABLE stocktakes (
     id TEXT PRIMARY KEY NOT NULL, started_at TEXT NOT NULL, finished_at TEXT,
@@ -84,6 +87,10 @@ function createStocktakes(db: DatabaseSync): void {
     result TEXT, CHECK ((finished_at IS NULL) = (result IS NULL))
   );
   CREATE UNIQUE INDEX stocktakes_one_running ON stocktakes((finished_at IS NULL)) WHERE finished_at IS NULL;
+  CREATE TABLE stocktake_entries (
+    stocktake_id TEXT NOT NULL REFERENCES stocktakes(id), entry TEXT NOT NULL, entered_at TEXT NOT NULL,
+    PRIMARY KEY (stocktake_id, entry)
+  );
   CREATE TABLE stocktake_items (
     stocktake_id TEXT NOT NULL REFERENCES stocktakes(id), catalog_item_id TEXT NOT NULL REFERENCES parity_catalog_items(id),
     expected INTEGER NOT NULL CHECK (expected IN (0, 1)), seen_at TEXT,
