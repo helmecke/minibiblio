@@ -618,6 +618,16 @@ const faults = () => page.evaluate(() => {
     if (element.matches("input, select, option, svg, svg *")) continue;
     if (getComputedStyle(element).overflowX === "hidden" && element.scrollWidth > element.clientWidth + 1) found.push(`clipped: ${name(element)}`);
   }
+  // A word of ordinary length stays on one line: "Verfügbar" or an inventory number is not read in two halves.
+  const range = document.createRange(), texts = document.createTreeWalker(document.querySelector(".parity"), NodeFilter.SHOW_TEXT);
+  for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+    if (node.parentElement.closest(".sr-only, option")) continue;
+    for (const word of node.textContent.matchAll(/(?<!\S)\S{2,20}(?!\S)/g)) {
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      if (new Set([...range.getClientRects()].filter(box => box.width > 0).map(box => Math.round(box.top))).size > 1) found.push(`broken word: ${word[0]}`);
+    }
+  }
   const top = main.scrollTop;
   for (const element of document.querySelectorAll(".parity button, .parity input, .parity select, .sidebar button")) {
     element.scrollIntoView({ block: "center", inline: "nearest" });
@@ -629,6 +639,43 @@ const faults = () => page.evaluate(() => {
   main.scrollTop = top;
   return found;
 });
+
+/** Short values, which leave the columns to their headings and so squeeze the last one. */
+async function narrow() {
+  await open();
+  const ids = await add([
+    { title: "Sterne", author: "Test", location: "Regal 3", call_number: "Sig Fik" }, { title: "Haus am Meer", author: "Lukas Sommer" },
+    { title: "Wolken", author: "Test", status: "damaged" }, { title: "Weg", author: "Test" }, { title: "Eine fiktive Neuerwerbung mit einem Titel mittlerer Länge", author: "Test" }
+  ]);
+  await renumber(ids.Weg, "MB-00119");
+  const report = [];
+  for (const language of ["de", "en"]) {
+    const w = words[language];
+    await page.setViewportSize({ width: 1366, height: 688 });
+    if (await page.locator("html").getAttribute("lang") !== language) await page.locator("button.theme").nth(1).click();
+    for (const width of [1050, 900, 701]) {
+      await page.setViewportSize({ width, height: 688 });
+      const check = async view => { for (const fault of await faults()) report.push(`${language} ${width} ${view}: ${fault}`); };
+      await nav(w.nav);
+      await button(w.start).click();
+      await field().waitFor();
+      for (const name of w.tabs.slice(1)) { await show(name); await check(name); }
+      await button(w.finish).click();
+      await check("finishing");
+      ask(true);
+      await button(w.finishNow).click();
+      await button(w.start).waitFor();
+      await check("finished stocktakes");
+      await ui().getByRole("button", { name: w.view }).first().click();
+      await ui().getByRole("heading", { level: 2 }).nth(1).waitFor();
+      await check("result");
+      await button(w.back).click();
+      page.removeAllListeners("dialog");
+    }
+  }
+  assert.deepEqual(report, []);
+  await page.locator("button.theme").nth(1).click();
+}
 
 /** Every view with long values and long lists, in both languages and themes, at each width, worked by pointer. */
 async function layout() {
@@ -715,6 +762,8 @@ try {
   console.log("Finishing: nothing chosen at first, Ctrl+F asks, declined and stale finishes change nothing, the question names the number, results kept");
   await failures();
   console.log("Failures: a failed entry is named, a replaced stocktake refuses it, held Enter and a slow call act once");
+  await narrow();
+  console.log("Narrow windows with short values: no word broken in either language");
   const views = await layout();
   console.log(`Layout: ${views} views with long values at 1366, 1050, 900 and 701 pixels, in both languages and themes, without sideways scrolling, clipping or covered controls`);
   assert.deepEqual(errors, []);

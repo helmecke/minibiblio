@@ -241,7 +241,7 @@ function ScanView({ entries, warnings, language, onEnter }: { entries: Entry[]; 
       <h2 id="stocktake-warnings">{t("stocktakeWarnings")}</h2>
       {warnings.length ? <div className="parity-table stocktake-table"><table>
         <thead><tr><th>{t("itemColumn")}</th><th>{t("location")}</th><th>{t("stocktakeNotes")}</th></tr></thead>
-        <tbody>{warnings.map(copy => <tr key={copy.id}><Medium title={copy.title} number={copy.number}/><td>{copy.location}</td><td>{copy.reasons.map(reason => t(reasonLabels[reason])).join(", ")}</td></tr>)}</tbody>
+        <tbody>{warnings.map(copy => <tr key={copy.id}><Medium title={copy.title} number={copy.number}/><td>{copy.location}</td><td className="words">{copy.reasons.map(reason => t(reasonLabels[reason])).join(", ")}</td></tr>)}</tbody>
       </table></div> : <p>{t("stocktakeNoWarnings")}</p>}
     </section>
   </>;
@@ -257,7 +257,7 @@ function NotSeen({ copies, order, onOrder, language }: { copies: StocktakeCopy[]
     </select></label>
     {sorted.length ? <div className="parity-table stocktake-table"><table>
       <thead><tr><th>{t("itemColumn")}</th><th>{t("location")}</th><th>{t("call_number")}</th><th>{t("status")}</th></tr></thead>
-      <tbody>{sorted.map(copy => <tr key={copy.id}><Medium title={copy.title} author={copy.author} number={copy.number}/><td>{copy.location}</td><td>{copy.callNumber}</td><td>{t(copy.status)}</td></tr>)}</tbody>
+      <tbody>{sorted.map(copy => <tr key={copy.id}><Medium title={copy.title} author={copy.author} number={copy.number}/><td>{copy.location}</td><td>{copy.callNumber}</td><td className="words">{t(copy.status)}</td></tr>)}</tbody>
     </table></div> : <p>{t("stocktakeAllSeen")}</p>}
   </section>;
 }
@@ -267,7 +267,7 @@ function OnLoan({ copies, language }: { copies: LentCopy[]; language: Language }
   return <section className="parity-panel">
     {copies.length ? <div className="parity-table stocktake-table"><table>
       <thead><tr><th>{t("itemColumn")}</th><th>{t("borrower")}</th><th>{t("due")}</th></tr></thead>
-      <tbody>{[...copies].sort(compareDue).map(copy => <tr key={copy.id}><Medium title={copy.title} number={copy.number}/><td>{copy.borrower}</td><td>{copy.dueDate && localDate(copy.dueDate)}</td></tr>)}</tbody>
+      <tbody>{[...copies].sort(compareDue).map(copy => <tr key={copy.id}><Medium title={copy.title} number={copy.number}/><td>{copy.borrower}</td><td className="date">{copy.dueDate && localDate(copy.dueDate)}</td></tr>)}</tbody>
     </table></div> : <p>{t("stocktakeNoLoans")}</p>}
   </section>;
 }
@@ -309,7 +309,7 @@ function Finishing({ copies, order, onOrder, language, busy, onBack, onFinish }:
         <thead><tr><th className="pick"><span className="sr-only">{t("stocktakeMarkLost")}</span></th><th>{t("itemColumn")}</th><th>{t("location")}</th><th>{t("call_number")}</th><th>{t("status")}</th></tr></thead>
         <tbody>{sorted.map(copy => <tr key={copy.id}>
           <td className="pick"><input type="checkbox" aria-label={translate(language, "selectCopy", { title: copy.title, number: copy.number })} disabled={copy.status === "lost"} checked={copy.status !== "lost" && selected.has(copy.id)} onChange={() => toggle(copy.id)}/></td>
-          <Medium title={copy.title} author={copy.author} number={copy.number}/><td>{copy.location}</td><td>{copy.callNumber}</td><td>{t(copy.status === "lost" ? "outcomeLost" : copy.status)}</td></tr>)}</tbody>
+          <Medium title={copy.title} author={copy.author} number={copy.number}/><td>{copy.location}</td><td>{copy.callNumber}</td><td className="words">{t(copy.status === "lost" ? "outcomeLost" : copy.status)}</td></tr>)}</tbody>
       </table></div>
     </>}
     <div className="parity-actions">
@@ -343,7 +343,7 @@ function Finished({ stocktakes, language }: { stocktakes: FinishedStocktake[]; l
       {stocktake.result.copies.length ? <div className="parity-table stocktake-table"><table>
         <thead><tr><th>{t("itemColumn")}</th><th>{t("location")}</th><th>{t("call_number")}</th><th>{t("stocktakeNotes")}</th></tr></thead>
         <tbody>{[...stocktake.result.copies].sort(compareShelf("location")).map(copy => <tr key={copy.number}><Medium title={copy.title} author={copy.author} number={copy.number}/><td>{copy.location}</td><td>{copy.callNumber}</td>
-          <td>{copy.lost === "marked" ? t("stocktakeMarked") : copy.lost === "before" ? t("outcomeLost") : ""}</td></tr>)}</tbody>
+          <td className="words">{copy.lost === "marked" ? t("stocktakeMarked") : copy.lost === "before" ? t("outcomeLost") : ""}</td></tr>)}</tbody>
       </table></div> : <p>{t("stocktakeNoneMissing")}</p>}
       <div className="parity-actions"><button type="button" onClick={() => { closed.current = stocktake.id; setShown(null); }}>{t("stocktakeBack")}</button></div>
     </section>;

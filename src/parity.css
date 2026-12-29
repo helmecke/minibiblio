@@ -138,6 +138,8 @@
 .stocktake-counts { display: flex; flex-wrap: wrap; gap: 0 16px; }
 /* A date never breaks at its hyphens. */
 .stocktake-table .date { white-space: nowrap; }
+/* Translated words, such as a status, break only between words; values typed by staff may break anywhere. */
+.parity .stocktake-table td.words { overflow-wrap: normal; }
 
 @media (max-width: 700px) {
   .parity { display: block; }
