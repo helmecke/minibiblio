@@ -6,26 +6,25 @@ See `proposal.md` for motivation and dependency. Current state:
 
 - `electron/main.ts` has `printPdf(html)`: a hidden, sandboxed window without JavaScript loads `minibiblio://app/summary.html` from memory (CSP `default-src 'none'; style-src 'unsafe-inline'`) and calls `printToPDF` with A4 and `preferCSSPageSize`. `electron/summary-html.ts` builds the page and escapes every value.
 - Invoice files are opened by `writeForOpening` (`electron/files.ts`), which writes a copy into a per-profile temporary folder, then `shell.openPath`. The folder is cleared at start and quit. `ERR_FILE_OPEN` reports a failure.
-- `src/main.tsx` holds the selection. `canRetire` (not retired, no open loan, status not `borrowed`) disables the checkbox, prunes the selection when `books` changes, filters `chosen`, and disables Retire on the item page. The selection bar exists for the view of all media when `window.library` is present. Edit, Retire and Delete on the item page are offered only when `screen === "catalog"`.
-- `electron/acquisitions.ts` `retire` already refuses a copy on loan (`ERR_RETIRE_ON_LOAN`) and retires all or nothing.
+- `src/main.tsx` holds the selection. Since `edit-several-media` every copy that is not retired can be selected, also with "Select all shown", without a limit; only retiring is limited to 500 and refused while a chosen copy is on loan. The selection bar (`.selection-actions`: Select all shown, Edit, Retire, Clear selection) exists for the view of all media when `window.library` is present. Edit, Add another copy, Retire and Delete on the item page are offered only when `screen === "catalog"`.
 - Inventory numbers are free text of up to 20 characters (`electron/records.ts`). The default format is `{number}/{year}`; a format such as `{number:5d}` pads with spaces (`src/domain.ts`).
 - `src/media-search.ts` trims and lowercases the query, and puts inventory number and ISBN matches in one first tier, ignoring case. Inventory numbers are unique only byte for byte (`catalog_id TEXT NOT NULL UNIQUE`, `electron/migrations.ts`), so "A1", "a1" and " A1" can all exist. A book without `catalogId` (browser mode) is matched by its record id. `openLoans` in `src/loans.ts` sorts the search result again, by due date and title.
 - `printPdf` hands its page to the hidden window through one variable, `summaryPage`, across `await`s.
-- `add-shelving-details` adds an optional call number of at most 50 characters to copies; its field names are taken from its code when applying.
+- Copies have an optional call number of at most 50 characters (`call_number` in the records, `callNumber` in `Book`).
 
 ## Goals / Non-Goals
 
 **Goals:** labels that line up and scan, from the existing PDF path, with one shared rule for which copy gets a label.
 
-**Non-Goals:** sheets of other makers until a library asks and their measurements are verified, custom sheet measurements, printer offset calibration, several copies of one label, both kinds in one PDF, a print preview in the application.
+**Non-Goals:** scanning, a server or network access in the application, sheets of other makers until a library asks and their measurements are verified, custom sheet measurements, printer offset calibration, several copies of one label, both kinds in one PDF, a print preview in the application.
 
 ## Decisions
 
 ### One pure label module for dialog and main process
 
-`src/labels.ts` holds the sheet presets, the module arithmetic, the spine line breaking, and `planLabels(copies, kind, sheet)`, which returns the printable labels in inventory number order (`compareInventoryNumbers` from `src/cataloguing.ts`, added by `speed-up-cataloguing`: number/year by year then number, ahead of all other numbers in natural text order) and the skipped copies with a reason. The dialog uses it for counts and named copies; the main process runs it again on the stored records. So the page cannot differ from what the dialog said, and the rules are testable without Electron.
+`src/labels.ts` holds the sheet presets, the module arithmetic, the spine line breaking, and `planLabels(copies, kind, sheet)`, which returns the printable labels in inventory number order (`compareInventoryNumbers` from `src/cataloguing.ts`, from `speed-up-cataloguing`: number/year by year then number, ahead of all other numbers in natural text order) and the skipped copies with a reason. The dialog uses it for counts and named copies; the main process runs it again on the stored records. So the page cannot differ from what the dialog said, and the rules are testable without Electron.
 
-The IPC operation `labels:open` takes `{ itemIds, kind, sheet, start, outlines }`; all label text comes from the database. `itemIds` must be a non-empty array of distinct ids, each checked like other ids. The handler refuses an unknown or retired copy (`ERR_NOT_FOUND`, `ERR_RETIRED`), an unknown kind or sheet, a start outside the sheet, and a plan without labels (`ERR_INPUT`). It does not apply the `MAX_COPIES` cap of the `list` helper: selecting, editing and labels have no limit, only retiring does.
+The IPC operation `labels:open` takes `{ itemIds, kind, sheet, start, outlines }`; all label text comes from the database. `itemIds` must be a non-empty array of distinct ids, each checked like other ids. The handler refuses an unknown or retired copy (`ERR_NOT_FOUND`, `ERR_RETIRED`), an unknown kind or sheet, a start outside the sheet, and a plan without labels (`ERR_INPUT`). It does not apply the `MAX_COPIES` cap of the `list` helper: selecting, editing and labels have no limit, only retiring does. "Select all shown" makes selections of the whole collection easy, and labelling a whole collection once is a real use, so there is still no limit: the dialog states labels and sheets before the PDF is made, its lists of skipped copies scroll, and the button is disabled while the PDF is made.
 
 ### The PDF is opened, not saved through a dialog
 
@@ -62,7 +61,7 @@ A symbol of n characters is 11n + 35 modules, plus quiet zones of 10 modules eac
 
 ### Scanning and the "/"
 
-A scanner in keyboard mode sends key positions, by default those of a US keyboard. On a German Windows layout the US "/" arrives as "-", so "123/2026" becomes "123-2026" and finds nothing. The barcode keeps the exact inventory number, and the scanner is set to the German keyboard layout with the configuration barcode in its manual; `DESKTOP.md` says so, with the check: scan a label into a text editor and compare it with the printed number. The check with real hardware is manual.
+Two ways of scanning type a number at the cursor. A phone: a third-party scanner app sends each code over Wi-Fi to a companion program on the computer, which types it; both must be in the same network, and the app must read Code 128. A hardware scanner in keyboard mode sends key positions, by default those of a US keyboard. On a German Windows layout the US "/" arrives as "-", so "123/2026" becomes "123-2026" and finds nothing. The barcode keeps the exact inventory number; a hardware scanner is set to the German keyboard layout with the configuration barcode in its manual. A search with an ISBN was tried with a phone; a number with "/" was not. `DESKTOP.md` says how to check either way: scan a label into a text editor and compare it with the printed number. It names no particular app or scanner. The check with real hardware is manual, and MiniBiblio itself scans nothing and opens no connection.
 
 Alternatives: encode a layout-proof substitute instead of "/" (no longer the inventory number, and "-" and "y" move too); let the search treat "-" as "/" (covers only this one character, and blurs exact matching). No Enter handling is added: Ctrl+F selects the search text, and the next scan replaces it.
 
@@ -81,11 +80,9 @@ The caller applies view, filters and eligibility first. `searchMedia` passes the
 
 The barcode therefore holds the stored number verbatim. Trimming it would drop the only difference between "A1" and " A1", also for a number added after the label was printed. The text under the bars is trimmed. The price: space padding (`{number:5d}`) counts towards the width limit.
 
-### Selection and retiring
+### Where labels are offered
 
-`canRetire` stays as the rule for retiring. Selecting, pruning, and `chosen` use "not retired" instead. In the bar, Retire is disabled while any chosen copy fails `canRetire`, with the text "{count} on loan – unselect to retire". Alternative: retire the others and skip copies on loan. Rejected: it silently differs from what was selected, and retiring is all or nothing. The library rule is unchanged.
-
-"Labels" stands in the bar before Retire. On the item page it stands with Edit and Retire, under the same condition (`screen === "catalog"`), so media opened from Loans or a person page offer no labels.
+"Labels" stands in `.selection-actions` before Retire and is disabled only with an empty selection; copies on loan get labels too. On the item page it stands with Edit and Retire, under the same condition (`screen === "catalog"`, not retired), so media opened from Loans or a person page offer no labels.
 
 ### Dialog and remembered choices
 
@@ -111,14 +108,13 @@ The barcode therefore holds the stored number verbatim. Trimming it would drop t
 | Skipped | Nummer nicht als Barcode darstellbar: | Number cannot be shown as a barcode: |
 | Confirm | PDF öffnen | Open PDF |
 | Failure | Das PDF konnte nicht geöffnet werden. | The PDF could not be opened. |
-| Bar hint | {count} ausgeliehen – zum Aussondern abwählen | {count} on loan – unselect to retire |
 
 Singular forms follow the existing `…One` / `…Many` keys.
 
 ## Risks / Trade-offs
 
 - [Printer scaling or feed offset shifts labels] → Print hint, outline test print, insets. There is no offset setting; a printer that stays off by more than the inset cannot use the small sheets.
-- [A scanner left on a US layout finds nothing] → Documented setup and check.
-- [Barcodes at 0.25 mm on small labels read poorly on weak printers] → Barcode labels default to 4677; hardware check by hand.
+- [A hardware scanner left on a US layout finds nothing; a phone's companion program may type "/" differently] → Documented setup and text-editor check.
+- [Barcodes at 0.25 mm on small labels read poorly on weak printers or with a phone camera] → The floor of 0.25 mm is the smallest X-dimension GS1 allows for GS1-128 in general distribution (https://www.gs1uk.org/knowledge-hub/barcodes/how-big-should-a-gs1-128-barcode-used-in-general-distribution-be); the quiet zones of 10 modules are those of Code 128 (ISO/IEC 15417); a phone needs about 2 image pixels per module (https://developers.google.com/ml-kit/vision/barcode-scanning/android), so a 1920 pixel wide picture may span 240 mm at 0.25 mm. HERMA 4270 near its limit of 8 characters has no reserve. Barcode labels default to 4677, where "123/2026" has 0.43 mm; the check with phone and label is by hand.
 - [A wrong bar pattern in the table] → Tests check all 107 patterns against the structure of the standard; a scan by hand confirms print and reader.
 - [The temporary PDF is removed when the application closes] → The viewer can save a copy; labels are made again in seconds.
