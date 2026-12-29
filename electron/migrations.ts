@@ -77,14 +77,15 @@ export function migrate(db: DatabaseSync, path: string, existing: boolean, { tes
 }
 
 /**
- * Version 7 only adds tables. The index allows one running stocktake; `result` is what a finished one keeps, as JSON.
+ * Version 7 only adds tables. The index allows one running stocktake; `result` and `missing` are what a finished one
+ * keeps, as JSON: its counts and, last and apart so that they are read only when asked for, its missing copies.
  * `stocktake_entries` holds the entries of a running one that found no copy, and refers to none.
  */
 function createStocktakes(db: DatabaseSync): void {
   db.exec(`CREATE TABLE stocktakes (
     id TEXT PRIMARY KEY NOT NULL, started_at TEXT NOT NULL, finished_at TEXT,
     scope_kind TEXT NOT NULL CHECK (scope_kind IN ('all', 'location', 'category')), scope_value TEXT NOT NULL,
-    result TEXT, CHECK ((finished_at IS NULL) = (result IS NULL))
+    result TEXT, missing TEXT, CHECK ((finished_at IS NULL) = (result IS NULL) AND (finished_at IS NULL) = (missing IS NULL))
   );
   CREATE UNIQUE INDEX stocktakes_one_running ON stocktakes((finished_at IS NULL)) WHERE finished_at IS NULL;
   CREATE TABLE stocktake_entries (

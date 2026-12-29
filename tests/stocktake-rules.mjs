@@ -431,7 +431,8 @@ test("warnings appear and disappear with their reasons, and one outside the stoc
   } finally { test.close(); }
 });
 
-const finished = test => test.stocktakes.overview().finished;
+/** The finished stocktakes, each with its missing copies, which are read apart. */
+const finished = test => test.stocktakes.overview().finished.map(entry => ({ ...entry, result: { ...entry.result, copies: test.stocktakes.missing(entry.id) } }));
 const statusOf = test => Object.fromEntries(test.library.listCatalog().map(entry => [entry.title, entry.status]));
 
 test("finishing marks exactly the chosen copies as lost and keeps counts and the missing copies", () => {
@@ -462,6 +463,19 @@ test("finishing marks exactly the chosen copies as lost and keeps counts and the
     test.change("Chosen", { status: "available", title: "Renamed", location: "Attic" });
     test.library.deleteCatalog(test.ids.Also);
     assert.deepEqual(finished(test)[0], done);
+  } finally { test.close(); }
+});
+
+test("the overview carries no missing copies; they are read for one finished stocktake", () => {
+  const test = library(["One"], ["Two"]);
+  try {
+    test.start();
+    const id = test.running().id;
+    assert.throws(() => test.stocktakes.missing(id), code("ERR_STOCKTAKE"), "a running one has none");
+    test.stocktakes.finish(id, []);
+    assert.deepEqual(Object.keys(test.stocktakes.overview().finished[0].result).sort(), ["expected", "marked", "missing", "onLoan", "seen"]);
+    assert.deepEqual(test.stocktakes.missing(id).map(copy => copy.title).sort(), ["One", "Two"]);
+    assert.throws(() => test.stocktakes.missing("other"), code("ERR_STOCKTAKE"));
   } finally { test.close(); }
 });
 

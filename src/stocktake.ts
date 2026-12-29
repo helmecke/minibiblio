@@ -29,11 +29,10 @@ export type MissingCopy = Pick<StocktakeCopy, "number" | "title" | "author" | "l
   /** Whether finishing marked it as lost, or it already was; neither for one left as it was. */
   lost: "marked" | "before" | null;
 };
-/** What a finished stocktake keeps. It names no borrower and refers to no record. */
+/** The counts a finished stocktake keeps, beside its missing copies. It names no borrower and refers to no record. */
 export type StocktakeResult = Counts & {
   /** The copies finishing marked as lost. */
   marked: number;
-  copies: MissingCopy[];
 };
 export type FinishedStocktake = { id: string; startedAt: string; finishedAt: string; scope: Scope; result: StocktakeResult };
 export type StocktakeOverview = {

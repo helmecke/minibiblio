@@ -66,6 +66,21 @@ const button = name => ui().getByRole("button", { name, exact: true });
 const focused = () => page.evaluate(() => document.activeElement?.outerHTML.slice(0, 200));
 const rejected = async (call, code, label) => assert.rejects(page.evaluate(call[0], call[1]), error => new RegExp(`\\b${code}\\b`).test(error.message), label);
 
+/** The question asked before a step that cannot be taken back. */
+const question = () => page.getByRole("dialog");
+/** A finished stocktake's list is read when it is opened. */
+const read = () => page.getByText(/^(Wird geladen|Loading)…$/).waitFor({ state: "detached" });
+/** Waits until the question is shown and has given the declining button the focus. */
+const asked = () => page.waitForFunction(() => document.activeElement?.matches('[role="dialog"] button.primary'));
+/** Reads the question, answers it with the pointer and returns what it said. */
+async function answer(yes) {
+  await question().waitFor();
+  const text = await question().innerText();
+  await question().locator(yes ? "button.secondary" : "button.primary").click();
+  await question().waitFor({ state: "detached" });
+  return text;
+}
+
 /** Malformed arguments are refused without a change. */
 async function bridge() {
   await open();
@@ -88,6 +103,8 @@ async function bridge() {
     await rejected([([id, entry]) => window.library.stocktake.remove(id, entry), args], "ERR_INPUT", JSON.stringify(args));
   }
   await rejected([id => window.library.stocktake.remove(id, "1"), "other"], "ERR_STOCKTAKE", "remove from another");
+  await rejected([id => window.library.stocktake.missing(id), ""], "ERR_INPUT", "list without id");
+  await rejected([id => window.library.stocktake.missing(id), run], "ERR_STOCKTAKE", "list of the running one");
   await rejected([id => window.library.stocktake.cancel(id), ""], "ERR_INPUT", "cancel without id");
   await rejected([id => window.library.stocktake.cancel(id), "other"], "ERR_STOCKTAKE", "cancel another");
   await rejected([([id, items]) => window.library.stocktake.finish(id, items), ["other", []]], "ERR_STOCKTAKE", "finish another");
@@ -119,11 +136,14 @@ async function startAndCancel() {
   await ui().getByRole("heading", { name: "Standort: Keller" }).waitFor();
   assert.deepEqual((await overview()).running, run);
 
-  page.once("dialog", dialog => { assert.match(dialog.message(), /^Inventur abbrechen\?/); void dialog.dismiss(); });
   await button("Inventur abbrechen").click();
+  await asked();
+  assert.deepEqual(await question().getByRole("button").allInnerTexts(), ["Inventur verwerfen", "Inventur behalten"], "the buttons name what they do");
+  assert.match(await focused(), />Inventur behalten</, "declining is the default");
+  assert.match(await answer(false), /^Inventur abbrechen\?\s+Alle erfassten Nummern/);
   assert.equal(runs(), 1, "declined");
-  page.once("dialog", dialog => void dialog.accept());
   await button("Inventur abbrechen").click();
+  await answer(true);
   await button("Inventur starten").waitFor();
   assert.equal(runs(), 0);
   assert.deepEqual(records(), before);
@@ -249,8 +269,6 @@ async function focusKept() {
   await nav("Inventur");
   await button("Inventur starten").click();
   await field().waitFor();
-  let asked = 0;
-  page.on("dialog", dialog => { asked++; void dialog.dismiss(); });
 
   // Pointer clicks on buttons, on text and on empty space.
   for (const target of [page.getByRole("button", { name: "Dunkles Design" }), ui().locator("h2").first(), ui().locator(".stocktake-progress"), page.locator(".topbar")]) {
@@ -259,8 +277,8 @@ async function focusKept() {
   }
   // Declining the cancel question leaves the field focused.
   await button("Inventur abbrechen").click();
-  assert.equal(asked, 1);
-  assert.ok(await atField(), "after a declined confirmation");
+  await answer(false);
+  await page.waitForFunction(() => document.activeElement?.closest(".scan-form"));
 
   // By keyboard the focus can be on a button; what is typed then goes to the field, not to the button.
   await button("Inventur abbrechen").focus();
@@ -271,7 +289,10 @@ async function focusKept() {
   await scan(n["Medium 3"], "Medium 3");
   await page.evaluate(() => document.activeElement.blur());
   await scan(n["Medium 4"], "Medium 4");
-  assert.equal(asked, 1, "no button was pressed");
+  // Also a code that begins with a space.
+  await button("Inventur abbrechen").focus();
+  await scan(" " + n["Medium 4"], "Schon gesehen");
+  assert.equal(await question().count(), 0, "no button was pressed");
   // Half an entry typed, a click elsewhere, the rest: one entry.
   await page.keyboard.type(n["Medium 5"].slice(0, 1));
   await ui().locator("h2").first().click();
@@ -282,18 +303,180 @@ async function focusKept() {
   await page.keyboard.press("Control+v");
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => document.querySelector(".latest-outcome").textContent.includes("Medium 6"));
-  assert.equal(asked, 1);
-
-  // The keyboard still works the buttons.
-  await button("Inventur abbrechen").focus();
-  await page.keyboard.press("Space");
-  assert.equal(asked, 2, "Space presses the focused button");
-  await page.keyboard.press("Enter");
-  assert.equal(asked, 3, "Enter presses the focused button");
-  await page.keyboard.press("Tab");
-  assert.ok(!(await atField()) || await focused(), "Tab moves on");
-  page.removeAllListeners("dialog");
+  assert.equal(await question().count(), 0);
   assert.equal(scans().length, 6);
+}
+
+/**
+ * Keys as a keyboard sends them, through Chromium's input handling: a key down, the character and a key up for each.
+ * A line feed is Ctrl+Enter, which is what Windows makes of it for programs that type a text.
+ */
+const type = async text => {
+  await app.evaluate(({ BrowserWindow }, text) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents;
+    for (const character of text) {
+      const key = character === "\r" || character === "\n" ? "Enter" : character === "\t" ? "Tab" : character === " " ? "Space" : character;
+      const modifiers = character === "\n" ? ["control"] : [];
+      contents.sendInputEvent({ type: "keyDown", keyCode: key, modifiers });
+      if (key !== "Tab") contents.sendInputEvent({ type: "char", keyCode: character === "\n" ? "\r" : character, modifiers });
+      contents.sendInputEvent({ type: "keyUp", keyCode: key, modifiers });
+    }
+  }, text);
+  // The events are handled once the window has answered and painted twice.
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100)))));
+};
+/** What a scanner can send: codes with spaces, access letters of the buttons, Enter, CR+LF, Tab, and any after any. */
+const scanned = ["MB 7\r", " A1\r", "MB-7\r\n", "ivbzdkm\r", "IVBZDKM \r", "S1\t", "MB 7\r", " \r", "\r\r", "\n", "S2\t\t MB 7\r\n"];
+
+/** No scanned input presses a control or confirms a question; the keyboard reaches every one with Tab and Alt+Enter. */
+async function scannedNeverActs() {
+  await open();
+  await add([{ title: "Eins" }, { title: "Zwei" }]);
+  await nav("Inventur");
+  await button("Inventur starten").click();
+  await field().waitFor();
+  await scan("99/99", "99/99");
+  const before = records();
+  const untouched = async label => {
+    assert.deepEqual(records(), before, label);
+    assert.equal(runs(), 1, label);
+    assert.equal(await ui().locator(".stocktake-head").count(), 1, `still on the stocktake: ${label}`);
+  };
+
+  // With the question open, asked anew whenever a code declined it.
+  async function against(open, label) {
+    // Nor is anything of a code recorded, so that no part of one counts as another number.
+    const taken = () => sql(db => ["stocktake_items", "stocktake_entries"].map(table => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()));
+    const entered = taken();
+    for (const keys of scanned) {
+      if (!(await question().count())) { await open(); await asked(); }
+      await type(keys);
+      assert.ok(await question().count() <= 1, `one question at most: ${label} ${JSON.stringify(keys)}`);
+      await untouched(`${label} ${JSON.stringify(keys)}`);
+      assert.deepEqual(taken(), entered, `recorded from ${JSON.stringify(keys)}`);
+    }
+    // Two codes one right after the other, the first with a Tab: the focus is then on the confirming button.
+    if (await question().count()) { await page.keyboard.press("Escape"); await question().waitFor({ state: "detached" }); }
+    await open();
+    await asked();
+    await type("\t");
+    assert.equal(await question().locator("button.secondary").evaluate(button => button === document.activeElement), true, "Tab reaches the other button");
+    await type("MB 7\rMB 7\r\n \n");
+    assert.equal(await question().count(), 1, "where a code can only be ignored");
+    await untouched(label);
+    await page.keyboard.press("Escape");
+    await question().waitFor({ state: "detached" });
+  }
+  await against(() => button("Inventur abbrechen").click(), "cancel");
+
+  // Default and cancel: Enter and Escape decline, Space does nothing.
+  await button("Inventur abbrechen").click();
+  await asked();
+  await page.keyboard.press("Space");
+  assert.equal(await question().count(), 1, "Space");
+  await page.keyboard.press("Escape");
+  await question().waitFor({ state: "detached" });
+  for (const key of ["Enter", "Escape"]) {
+    await button("Inventur abbrechen").click();
+    await asked();
+
+    assert.match(await focused(), />Inventur behalten</);
+    await page.keyboard.press(key);
+    await question().waitFor({ state: "detached" });
+    await untouched(key);
+  }
+  // The confirming button takes neither Enter nor Space, nor with Ctrl or Shift.
+  await button("Inventur abbrechen").click();
+  await asked();
+  await question().locator("button.secondary").focus();
+  for (const key of ["Enter", "Space", "Control+Enter", "Shift+Enter", "Control+Space"]) await page.keyboard.press(key);
+  assert.equal(await question().count(), 1);
+  await untouched("keys on the confirming button");
+  // Ctrl+F does not leave with the question open.
+  await page.keyboard.press("Control+f");
+  assert.equal(await question().count(), 1);
+  // Closing the window meanwhile does no harm.
+  await close();
+  await launch();
+  await nav("Inventur");
+  await field().waitFor();
+  await untouched("closed with the question open");
+
+  // Every control, focused as after Tab or a click: nothing a code holds acts on it.
+  async function inert(control, label, state) {
+    const was = await state();
+    for (const keys of [" \r", "MB 7\r\n", "\n", " A1\r"]) {
+      await control.focus();
+      await type(keys);
+      assert.equal(await question().count(), 0, label);
+      assert.deepEqual(await state(), was, `${label} ${JSON.stringify(keys)}`);
+      await untouched(label);
+    }
+  }
+  const view = () => ui().locator('.parity-tabs button[aria-pressed="true"]').innerText();
+  const entries = () => ui().locator(".open-entries tbody tr").count();
+  // In the scan view the code goes to the field instead: only the controls must stay as they are.
+  for (const [label, control] of [["sidebar", sidebar().getByRole("button", { name: "Berichte", exact: true })], ["theme", page.locator("button.theme").first()],
+    ["tab", tab("Ausgeliehen")], ["finish", button("Abschließen")], ["cancel", button("Inventur abbrechen")]]) {
+    await inert(control, label, async () => [await view(), await page.locator(".app").getAttribute("data-theme"), await ui().locator(".parity-tabs").count()]);
+  }
+  await inert(ui().locator(".open-entries button").first(), "remove", async () => (await entries()) > 0);
+  await inert(ui().locator(".open-entries button").first(), "remove", view);
+  assert.ok((await kept()).some(([entry]) => entry === "99/99"), "nothing was removed");
+
+  await show("Noch nicht gesehen");
+  for (const [label, control] of [["sidebar", sidebar().getByRole("button", { name: "Berichte", exact: true })], ["tab", tab("Erfassen")], ["finish", button("Abschließen")],
+    ["cancel", button("Inventur abbrechen")], ["sort", ui().getByRole("combobox")]]) {
+    await inert(control, `list: ${label}`, view);
+  }
+
+  // By keyboard: Alt+Enter presses, ticks and confirms.
+  await tab("Erfassen").focus();
+  await page.keyboard.press("Alt+Enter");
+  await field().waitFor();
+  await button("Abschließen").focus();
+  await page.keyboard.press("Alt+Enter");
+  await ui().getByRole("heading", { name: "Inventur abschließen" }).waitFor();
+  const ticked = () => ui().getByRole("checkbox", { checked: true }).count();
+  await box("Eins").focus();
+  await page.keyboard.press("Alt+Enter");
+  assert.equal(await ticked(), 1);
+  for (const [label, control] of [["checkbox", box("Zwei")], ["ticked checkbox", box("Eins")], ["select all", button("Alle auswählen")], ["back", button("Zurück")], ["finish", button("Inventur abschließen")], ["sidebar", sidebar().getByRole("button", { name: "Berichte", exact: true })]]) {
+    await inert(control, `finishing: ${label}`, async () => [await ticked(), await ui().locator("#stocktake-finish").count()]);
+  }
+  await button("Alle auswählen").focus();
+  await page.keyboard.press("Alt+Enter");
+  assert.equal(await ticked(), 2);
+  const openQuestion = async () => { await button("Inventur abschließen").click(); };
+  await against(openQuestion, "finish");
+  assert.equal(await ticked(), 2);
+  await button("Inventur abschließen").focus();
+  await page.keyboard.press("Alt+Enter");
+  await asked();
+
+  assert.match(await focused(), />Zurück zur Auswahl</);
+  assert.deepEqual(await question().getByRole("button").allInnerTexts(), ["2 als verloren markieren und abschließen", "Zurück zur Auswahl"]);
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Alt+Enter");
+  await button("Inventur starten").waitFor();
+  assert.equal((await overview()).finished[0].result.marked, 2);
+  // In English the buttons name the step too.
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  await button("Start stocktake").click();
+  await button("Cancel stocktake").click();
+  await question().waitFor();
+  assert.deepEqual(await question().getByRole("button").allInnerTexts(), ["Discard stocktake", "Keep stocktake"]);
+  // Asked for one stocktake, confirmed after another took its place.
+  await page.evaluate(async () => {
+    const { running } = await window.library.stocktake.overview();
+    await window.library.stocktake.cancel(running.id);
+    await window.library.stocktake.start({ kind: "all", value: "" });
+  });
+  const current = (await overview()).running.id;
+  await answer(true);
+  await ui().getByRole("alert").filter({ hasText: "Nothing was changed" }).waitFor();
+  assert.equal((await overview()).running.id, current);
+  await page.getByRole("button", { name: "Deutsch", exact: true }).click();
 }
 
 /** 200 entries without pause, as single characters and in bursts, each recorded once with its outcome. */
@@ -369,6 +552,19 @@ async function failures() {
   await standIn("stocktake:scan", null);
   await scan(n.Eins, "Gesehen");
   assert.equal(scans().length, 1);
+  // The message goes with the next entry that works; the failed one stays listed, also beyond the last twenty.
+  assert.equal(await ui().getByRole("alert").count(), 0);
+  for (let index = 0; index < 22; index++) await scan(n.Zwei, "Zwei");
+  assert.match((await earlier()).at(-1), /^Nicht erfasst/);
+  assert.equal((await earlier()).length, 20, "nineteen of the last entries and the failed one");
+  await page.evaluate(async () => {
+    const { running } = await window.library.stocktake.overview();
+    await window.library.stocktake.cancel(running.id);
+    await window.library.stocktake.start({ kind: "all", value: "" });
+  });
+  await nav("Katalog");
+  await nav("Inventur");
+  await field().waitFor();
 
   // Replaced beneath the screen: the entry for the earlier one is refused and the current one is shown.
   await page.evaluate(async () => {
@@ -382,53 +578,26 @@ async function failures() {
   assert.equal(scans().length, 0);
   assert.ok(await atField());
 
-  // A held Enter presses a button once.
-  let questions = ask(false);
+  // A held Alt+Enter asks once.
   await button("Inventur abbrechen").focus();
+  await page.keyboard.down("Alt");
   for (let repeat = 0; repeat < 5; repeat++) await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
-  assert.equal(questions.length, 1, "held Enter on Cancel");
-  await button("Abschließen").click();
-  await button("Alle auswählen").click();
-  await button("Inventur abschließen").focus();
-  for (let repeat = 0; repeat < 5; repeat++) await page.keyboard.down("Enter");
-  await page.keyboard.up("Enter");
-  assert.equal(questions.length, 2, "held Enter on Finish");
+  await page.keyboard.up("Alt");
+  assert.equal(await question().count(), 1);
+  await answer(false);
   assert.deepEqual(records(), before);
-
-  // Codes scanned away from the scan view press no button, so they can neither ask a question nor answer it.
-  questions = ask(true);
-  await button("Inventur abschließen").focus();
-  await page.keyboard.type("S 1\nMB 7\n");
-  await page.keyboard.press("Control+v");
-  await page.keyboard.press("Enter");
-  assert.equal(questions.length, 0, "codes on Finish");
-  await button("Zurück").click();
-  await show("Noch nicht gesehen");
-  await button("Inventur abbrechen").focus();
-  await page.keyboard.type("S 1\nMB 7\n");
-  assert.equal(questions.length, 0, "codes on Cancel");
-  assert.deepEqual(records(), before);
-  assert.equal(runs(), 1);
-  // The keyboard still presses it: Tab away and back, then Enter.
-  questions = ask(false);
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Enter");
-  assert.equal(questions.length, 1, "Enter after Tab");
   await button("Abschließen").click();
   await button("Alle auswählen").click();
 
   // A slow finish cannot be asked for twice.
   await standIn("stocktake:finish", "return new Promise(done => setTimeout(done, 1500)).then(() => original(event, ...args));");
-  questions = ask(true);
   await button("Inventur abschließen").click();
+  await answer(true);
   assert.ok(await button("Inventur abschließen").isDisabled(), "disabled while the call runs");
   await button("Inventur starten").waitFor();
-  assert.equal(questions.length, 1);
   assert.equal((await overview()).finished[0].result.marked, 2);
   await standIn("stocktake:finish", null);
-  page.removeAllListeners("dialog");
 }
 
 const kept = () => ui().locator(".open-entries tbody tr").evaluateAll(rows => rows.map(row => [row.cells[0].textContent, row.cells[1].textContent]));
@@ -489,15 +658,17 @@ async function keptEntries() {
   assert.deepEqual((await kept()).map(([entry]) => entry), ["Y2", " Y 1", " X 9", "ab1"]);
   // Removed by keyboard; the focus returns to the field.
   await removeButton(" Y 1").focus();
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Alt+Enter");
   await rowsLeft(3);
   assert.ok(await atField());
   // A double click and a held Enter remove one entry only.
   await removeButton("Y2").dblclick();
   await rowsLeft(2);
   await removeButton("ab1").focus();
+  await page.keyboard.down("Alt");
   for (let repeat = 0; repeat < 5; repeat++) await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
+  await page.keyboard.up("Alt");
   await rowsLeft(1);
   assert.deepEqual((await kept()).map(([entry]) => entry), [" X 9"]);
   assert.ok(await atField());
@@ -520,13 +691,12 @@ async function keptEntries() {
   await ui().getByRole("alert").filter({ hasText: "Nichts wurde geändert" }).waitFor();
   assert.equal((await overview()).running.openEntries.length, 1);
 
-  ask(true);
   await button("Abschließen").click();
   await ui().getByText("1 unbekannte oder mehrdeutige Eingabe ist noch offen.", { exact: true }).waitFor();
   await button("Inventur abschließen").click();
+  await answer(true);
   await button("Inventur starten").waitFor();
   assert.equal(sql(db => db.prepare("SELECT COUNT(*) AS n FROM stocktake_entries").get().n), 0);
-  page.removeAllListeners("dialog");
 }
 
 const tab = name => ui().locator(".parity-tabs").getByRole("button", { name, exact: true });
@@ -591,13 +761,6 @@ async function lists() {
   assert.equal(await progress(), "2 von 10 gesehen");
 }
 
-/** Questions asked by the page, each answered as `answer` says. */
-function ask(answer) {
-  const questions = [];
-  page.removeAllListeners("dialog");
-  page.on("dialog", dialog => { questions.push(dialog.message()); void (answer ? dialog.accept() : dialog.dismiss()); });
-  return questions;
-}
 const box = title => ui().getByRole("checkbox", { name: new RegExp(`^${title} \\(.*auswählen$`) });
 const finishNow = () => button("Inventur abschließen").click();
 
@@ -642,13 +805,13 @@ async function finishing() {
   await ui().getByRole("button", { name: "Alle auswählen" }).click();
   assert.equal(await ui().getByRole("checkbox", { checked: true }).count(), 3);
   await box("Drittes").focus();
-  await page.keyboard.press("Space");
+  await page.keyboard.press("Alt+Enter");
   assert.equal(await ui().getByRole("checkbox", { checked: true }).count(), 2);
 
-  // Declined: nothing changes and the stocktake keeps running. A double click asks once.
-  let questions = ask(false);
+  // Declined: nothing changes and the stocktake keeps running. A double click asks once and confirms nothing.
   await button("Inventur abschließen").dblclick();
-  assert.deepEqual(questions, ["2 Medien werden als verloren markiert. Inventur abschließen?"]);
+  assert.equal(await question().count(), 1);
+  assert.match(await answer(false), /2 Medien werden als verloren markiert\./);
   assert.deepEqual(records(), before);
   assert.ok((await overview()).running);
   assert.equal(await ui().getByRole("checkbox", { checked: true }).count(), 2);
@@ -656,8 +819,8 @@ async function finishing() {
   // A chosen copy lent meanwhile, unknown to the screen: nothing is marked and the list is shown as it is now.
   await lend([ids.Erstes]);
   const lent = records();
-  questions = ask(true);
   await finishNow();
+  await answer(true);
   await ui().getByRole("alert").waitFor();
   assert.match(await ui().getByRole("alert").innerText(), /^Nichts wurde geändert/);
   assert.deepEqual(records(), lent);
@@ -665,10 +828,9 @@ async function finishing() {
   await page.waitForFunction(() => document.querySelectorAll(".stocktake-table tbody tr").length === 3);
   assert.equal(await ui().getByRole("checkbox", { checked: true }).count(), 1);
 
-  questions = ask(true);
   await finishNow();
+  assert.match(await answer(true), /1 Medium wird als verloren markiert\./);
   await button("Inventur starten").waitFor();
-  assert.deepEqual(questions, ["1 Medium wird als verloren markiert. Inventur abschließen?"]);
   assert.deepEqual(statusOf(), { Erstes: "borrowed", Zweites: "lost", Drittes: "available", "Später verloren": "lost", Verliehen: "borrowed", Gesehen: "available" });
   await ui().getByText("Inventur abgeschlossen.", { exact: true }).waitFor();
 
@@ -684,6 +846,7 @@ async function finishing() {
   await view.press("Enter");
   await ui().getByRole("heading", { name: /^Inventur vom \d{4}-\d\d-\d\d$/ }).waitFor();
   assert.match(await focused(), /^<h2/);
+  await read();
   assert.deepEqual(await listed(), ["Zweites", "Drittes", "Später verloren"], "as they were, by inventory number");
   assert.deepEqual((await column(4)).map(text => text.trim()), ["Als verloren markiert", "", "Bereits als verloren geführt"]);
   assert.doesNotMatch(await ui().innerText(), /Fiktiv|Person/, "no borrower is kept");
@@ -695,13 +858,11 @@ async function finishing() {
   await field().waitFor();
   await button("Abschließen").click();
   const unchanged = records();
-  questions = ask(true);
   await finishNow();
+  assert.match(await answer(true), /Kein Medium wird als verloren markiert\.[\s\S]*Abschließen ohne Markieren/);
   await button("Inventur starten").waitFor();
-  assert.deepEqual(questions, ["Kein Medium wird als verloren markiert. Inventur abschließen?"]);
   assert.deepEqual(records(), unchanged);
   assert.equal(await ui().locator(".stocktake-table tbody tr").count(), 2);
-  page.removeAllListeners("dialog");
 }
 
 const words = {
@@ -766,15 +927,15 @@ async function narrow() {
       for (const name of w.tabs.slice(1)) { await show(name); await check(name); }
       await button(w.finish).click();
       await check("finishing");
-      ask(true);
       await button(w.finishNow).click();
+      await answer(true);
       await button(w.start).waitFor();
       await check("finished stocktakes");
       await ui().getByRole("button", { name: w.view }).first().click();
       await ui().getByRole("heading", { level: 2 }).nth(1).waitFor();
+      await read();
       await check("result");
       await button(w.back).click();
-      page.removeAllListeners("dialog");
     }
   }
   assert.deepEqual(report, []);
@@ -829,19 +990,22 @@ async function layout() {
         await button(w.finish).click();
         await ui().getByRole("button", { name: w.all, exact: true }).click();
         await check("finishing");
-        ask(false);
         await button(w.finishNow).click();
-        ask(true);
+        // The question fits the window, its buttons included.
+        await question().waitFor();
+        assert.ok(await question().evaluate(box => box.getBoundingClientRect().bottom <= innerHeight && box.getBoundingClientRect().right <= innerWidth && box.scrollWidth <= box.clientWidth), `question ${language} ${width}`);
+        await answer(false);
         await button(w.back).click();
         await button(w.finish).click();
         await button(w.finishNow).click();
+        await answer(true);
         await button(w.start).waitFor();
         await check("finished stocktakes");
         await ui().getByRole("button", { name: w.view }).first().click();
         await ui().getByRole("heading", { level: 2 }).nth(1).waitFor();
+        await read();
         await check("result");
         await button(w.back).click();
-        page.removeAllListeners("dialog");
       }
     }
   }
@@ -858,6 +1022,8 @@ try {
   console.log("Scan view: outcomes in both languages, at most 20 kept, warnings without actions, a return and its undo reflected");
   await focusKept();
   console.log("Scan field: typed and pasted input reaches it after clicks and focus moves, without pressing buttons");
+  await scannedNeverActs();
+  console.log("Scanned keys: none presses a control or confirms a question; Enter and Escape decline; Alt+Enter works by keyboard");
   await rapid();
   console.log("Rapid entry: 200 entries, key by key and in bursts, each recorded once with its outcome");
   await lists();

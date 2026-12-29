@@ -3,6 +3,7 @@ import { closeSync, existsSync, fsyncSync, openSync, readlinkSync, realpathSync,
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { LibraryError } from "../src/domain";
+import { damagedStocktakes } from "./stocktake";
 
 /** Writes a new copy of the open library. Never overwrites: safety copies must survive. */
 export function snapshot(db: DatabaseSync, path: string): void {
@@ -57,7 +58,7 @@ const shelvingColumns: Record<string, string[]> = {
 const stocktakeColumns: Record<string, string[]> = {
   stocktake_entries: ["stocktake_id", "entry", "entered_at"],
   stocktake_items: ["stocktake_id", "catalog_item_id", "expected", "seen_at"],
-  stocktakes: ["id", "started_at", "finished_at", "scope_kind", "scope_value", "result"]
+  stocktakes: ["id", "started_at", "finished_at", "scope_kind", "scope_value", "result", "missing"]
 };
 /** What each restorable version holds. Listed children first. */
 const versionColumns: Record<number, Record<string, string[]>> = {
@@ -93,6 +94,7 @@ function validateSource(path: string): Record<string, string[]> {
     }
     if (source.prepare("PRAGMA foreign_key_check").all().length) throw reject("Backup contains invalid references.");
     if (version >= 6 && source.prepare(invalidShelving).get()) throw reject("Backup contains invalid shelving details.");
+    if (version >= 7 && damagedStocktakes(source)) throw reject("Backup contains invalid stocktakes.");
     return expected;
   } catch (error) {
     // The low byte is the primary code. Anything else, such as a failing disk, stays what it is.

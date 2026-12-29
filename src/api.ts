@@ -1,6 +1,6 @@
 import type { Catalog, CatalogInput, CatalogStatus, CatalogType, CoverInfo, CsvExportResult, CsvPreview, CsvResult, DuplicateHandling, ErrorCode, ImportSummary, LoanStatus, Patron as PatronRecord, PatronLoan, Report, ReportRequest, Settings } from "./domain";
 import type { LookupResult } from "./isbn-lookup";
-import type { ScanResult, Scope, StocktakeOverview } from "./stocktake";
+import type { MissingCopy, ScanResult, Scope, StocktakeOverview } from "./stocktake";
 import type { LabelRequest } from "./labels";
 import type { EditChanges, EditItem } from "./edit-several";
 import type { Language } from "./i18n";
@@ -91,6 +91,8 @@ export interface StocktakeBridge {
   start(scope: Scope): Promise<void>;
   /** What the entry means; null for a blank one, which is ignored. */
   scan(runId: string, entry: string): Promise<ScanResult | null>;
+  /** The copies that were missing when a finished stocktake ended. */
+  missing(id: string): Promise<MissingCopy[]>;
   /** Removes a kept entry that found no copy. */
   remove(runId: string, entry: string): Promise<void>;
   /** Marks the chosen copies as lost, all or none, and ends the stocktake. */

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 // Times of the stocktake screen with 5,000 expected copies, in a disposable profile with made-up data.
 // A scan has to show its outcome within 200 ms and each view has to open within 1 s. Requires a current build.
-const COPIES = 5000, ON_LOAN = 500, SCANS = 30, KEPT = 500;
+const COPIES = 5000, ON_LOAN = 500, SCANS = 30, KEPT = 500, PAST = 30, PAST_MISSING = 3000;
 const bundles = await mkdtemp(join(tmpdir(), "minibiblio-test-stocktake-build-"));
 const bundled = join(bundles, "database.cjs");
 await build({ entryPoints: ["electron/database.ts"], outfile: bundled, bundle: true, platform: "node", format: "cjs" });
@@ -27,7 +27,6 @@ try {
   page.setDefaultTimeout(60000);
   const errors = [];
   page.on("pageerror", error => errors.push(error));
-  page.on("dialog", dialog => void dialog.accept());
   await page.locator(".search input").waitFor();
   await page.setViewportSize({ width: 1366, height: 688 });
 
@@ -56,6 +55,18 @@ try {
   // Loans made before the start, so that they do not count as seen.
   sql(db => db.prepare("UPDATE parity_loans SET checkout_date='2000-01-01T00:00:00.000Z'").run());
 
+  // Years of history: finished stocktakes, each with thousands of missing copies.
+  sql(db => {
+    const missing = JSON.stringify(Array.from({ length: PAST_MISSING }, (_, index) => ({ number: number(index), title: `Fiktiver Band ${index}`, author: "Fiktive Autorin", location: `Regal ${index % 40}`, callNumber: `Fik ${index % 700}`, lost: null })));
+    const insert = db.prepare("INSERT INTO stocktakes VALUES (?, ?, ?, 'all', '', ?, ?)");
+    db.exec("BEGIN");
+    for (let index = 0; index < PAST; index++) {
+      const day = new Date(Date.UTC(1990 + index, 0, 2)).toISOString();
+      insert.run(`past-${index}`, day, day, JSON.stringify({ expected: COPIES, seen: COPIES - PAST_MISSING, onLoan: 0, missing: PAST_MISSING, marked: 0 }), missing);
+    }
+    db.exec("COMMIT");
+  });
+
   /** From the click or Enter until the view shows `ready` and has been painted, in milliseconds. */
   async function timed(act, ready, argument) {
     await page.evaluate(() => {
@@ -80,7 +91,7 @@ try {
 
   // Several hundred entries that found no copy, a tenth of them by now matching one, listed under the warnings.
   sql(db => {
-    const insert = db.prepare("INSERT INTO stocktake_entries SELECT id, ?, started_at FROM stocktakes");
+    const insert = db.prepare("INSERT INTO stocktake_entries SELECT id, ?, started_at FROM stocktakes WHERE finished_at IS NULL");
     db.exec("BEGIN");
     for (let index = 0; index < KEPT; index++) insert.run(index % 10 ? `U-${index}` : `${number(index)} `);
     db.exec("COMMIT");
@@ -108,7 +119,7 @@ try {
   await page.locator(".scan-form input").waitFor();
 
   // Late in a stocktake: most copies seen, and many warnings (on loan) on screen.
-  sql(db => db.prepare("UPDATE stocktake_items SET seen_at=(SELECT started_at FROM stocktakes) WHERE catalog_item_id IN (SELECT id FROM parity_catalog_items WHERE catalog_id>=? AND catalog_id<? OR catalog_id>=?)")
+  sql(db => db.prepare("UPDATE stocktake_items SET seen_at=(SELECT started_at FROM stocktakes WHERE finished_at IS NULL) WHERE catalog_item_id IN (SELECT id FROM parity_catalog_items WHERE catalog_id>=? AND catalog_id<? OR catalog_id>=?)")
     .run(number(100), number(2600), number(COPIES - 200)));
   const late = await scans(2600);
   // Numbers that no copy has: each adds a row to the list.
@@ -131,12 +142,14 @@ try {
   views.selectAll = await timed(() => button("Alle auswählen").click(), count => document.querySelectorAll(".stocktake-table input:checked").length === count, remaining[0]);
   const box = ui.locator(".stocktake-table input").first();
   views.oneBox = await timed(() => box.click(), count => document.querySelectorAll(".stocktake-table input:checked").length === count, remaining[0] - 1);
-  views.finish = await timed(() => button("Inventur abschließen").click(), () => [...document.querySelectorAll(".parity button")].some(entry => entry.textContent === "Inventur starten"));
+  await button("Inventur abschließen").click();
+  views.finish = await timed(() => page.getByRole("dialog").locator("button.secondary").click(), () => [...document.querySelectorAll(".parity button")].some(entry => entry.textContent === "Inventur starten"));
   await nav("Katalog").click();
   views.finishedList = await timed(() => nav("Inventur").click(), () => document.querySelector(".stocktake-table tbody tr"));
-  views.result = await timed(() => ui.getByRole("button", { name: /ansehen$/ }).click(), count => document.querySelectorAll(".stocktake-table tbody tr").length === count, remaining[0]);
+  views.result = await timed(() => ui.getByRole("button", { name: /ansehen$/ }).first().click(), count => document.querySelectorAll(".stocktake-table tbody tr").length === count, remaining[0]);
   assert.deepEqual(errors, []);
 
+  console.log(`${PAST} finished stocktakes of ${PAST_MISSING} missing copies before this one`);
   console.log(`${COPIES} expected copies, ${remaining[1]} on loan, ${remaining[2]} warnings, ${remaining[0]} not yet seen`);
   console.log(`Scan until its outcome is painted, slowest of ${SCANS}, with ${KEPT} kept entries: ${early} ms at the start, ${late} ms late in the stocktake, ${unknown} ms for an unknown number`);
   console.log(Object.entries(views).map(([name, time]) => `${name} ${time} ms`).join(", "));

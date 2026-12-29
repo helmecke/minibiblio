@@ -317,15 +317,28 @@ per text and exactly as typed, until the stocktake ends or somebody presses
 "Remove". Each says what it means now: still unknown, matching several copies, or
 matching one, because it was catalogued or a number was corrected meanwhile. Then
 scan that copy again; it does not count as seen by itself. "Remove" asks nothing
-and changes no copy; by keyboard, reach it with Tab and press Enter. Entries over
+and changes no copy. Entries over
 200 characters are kept shortened, ending in "…". "Finish" says how many are
 still open; the finished stocktake does not keep them.
 
 Typed input reaches the scan field after a click elsewhere in the window too.
-It does not while a confirmation question is open (the question takes it, and
-Enter answers it), in another view, or in another program. Ctrl+F goes to the
+It does not while a question is open, in another view, or in another program;
+a code scanned then is not recorded, so scan it again. Ctrl+F goes to the
 catalog search, so codes scanned afterwards are searched for and not recorded.
-In the other views a scanned code records nothing and presses no button.
+If an entry could not be recorded, it stays in the list as "Not recorded" until
+the stocktake screen is left, even after later entries succeed.
+
+**Keyboard.** While a stocktake runs, Enter and Space press no button and tick
+no box anywhere in the window, so that no scanned code can, not even with a Tab
+in it. To operate a control by keyboard, reach it with Tab and press
+**Alt+Enter**. The screen says so. A sorting list is changed with the arrow keys
+as usual. The one exception is the button that declines a question: Enter
+presses it too.
+
+**Questions.** Cancelling and finishing ask first, in buttons that name the step.
+The declining button has the focus; Enter and Escape decline, and Space does
+nothing, as a code can contain one. A scanner cannot confirm: click the other
+button, or Tab to it and press Alt+Enter.
 
 **The scanner must send Enter** after each code; set it in the companion program
 or the scanner (see [Scanning a barcode label](#scanning-a-barcode-label), also
@@ -341,11 +354,13 @@ stocktake keeps its counts and the list of the copies missing at its end
 (inventory number, title, author, location and call number, no borrowers), also
 when those copies are later edited or deleted.
 
-Stocktakes are part of the library and its backups. `npm run test:stocktake`
+Stocktakes are part of the library and its backups. A backup whose stocktake
+data is damaged is refused before anything is replaced. `npm run test:stocktake`
 checks the rules, and `node tests/stocktake-ui.mjs` the screen in the desktop
 application after a build. A real phone or hardware scanner is checked by hand.
 
-With 5,000 expected copies on the development computer, from the key or click
+With 5,000 expected copies, after 30 finished stocktakes of 3,000 missing copies
+each, on the development computer, from the key or click
 until the screen is painted (`node tests/stocktake-speed.mjs` after a build
 measures again and fails above 200 ms for a scan or 1 s for a view):
 
@@ -354,7 +369,7 @@ measures again and fails above 200 ms for a scan or 1 s for a view):
 | Outcome of a scan with 500 kept entries, slowest of 30 | under 0.15 s |
 | Removing one of the 500 kept entries | under 0.15 s |
 | Start a stocktake; open Stocktake while one runs | under 0.3 s |
-| "Not yet seen" or the finishing view with 4,470 copies | under 0.7 s |
+| "Not yet seen" or the finishing view with 4,470 copies | under 0.8 s |
 | "On loan" with 300 copies, the result with 1,940 missing copies | under 0.5 s |
 
 ## Adding media

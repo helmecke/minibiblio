@@ -33,6 +33,14 @@
 - [x] 5.2 List them in the warnings with a remove button and name their number in the finishing view; verify in `tests/stocktake-ui.mjs` what each means, restart, removal by keyboard, focus, that no scanned code removes one, and scans within 200 ms with several hundred of them in `tests/stocktake-speed.mjs`
 - [x] 5.3 Keep status and other translated words unbroken at 701 pixels in both languages; verify in `tests/stocktake-ui.mjs`, and describe the behaviour in `DESKTOP.md`
 
+## 6. Review corrections
+
+- [x] 6.1 Ask before cancelling and finishing in a dialog that no typed input can confirm; verify in `tests/stocktake-ui.mjs` with key events through Chromium, and once with Windows key messages
+- [x] 6.2 Let no scanned code activate any control of a running stocktake, with Alt+Enter for the keyboard; verify in `tests/stocktake-ui.mjs`
+- [x] 6.3 Refuse a backup with damaged stocktake data; verify in `tests/library-rules.mjs`
+- [x] 6.4 Read a finished stocktake's missing copies only when it is opened; verify in `tests/stocktake-rules.mjs` and measure with 30 finished stocktakes in `tests/stocktake-speed.mjs`
+- [x] 6.5 Clear the message of a failed entry with the next success and keep the entry listed; verify in `tests/stocktake-ui.mjs`
+
 ## Workflow follow-up
 
 - Archive the change on its branch with the canonical specs synced, after review.

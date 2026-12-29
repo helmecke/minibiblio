@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { readdirSync } from "node:fs";
+import { copyFileSync, readdirSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -572,8 +572,9 @@ test("a safety copy of the stocktaking step that cannot be written leaves the li
 /** A finished and a running stocktake over two copies, the second not expected, written directly. */
 function seedStocktakes(path, [first, second]) {
   sql(path, db => {
-    db.prepare("INSERT INTO stocktakes VALUES ('done', '2025-01-02T09:00:00.000Z', '2025-01-09T09:00:00.000Z', 'all', '', ?)").run(JSON.stringify({ expected: 2, seen: 1, onLoan: 0, missing: 1, marked: 1, copies: [] }));
-    db.prepare("INSERT INTO stocktakes VALUES ('running', '2025-06-02T09:00:00.000Z', NULL, 'location', 'Cellar', NULL)").run();
+    db.prepare("INSERT INTO stocktakes VALUES ('done', '2025-01-02T09:00:00.000Z', '2025-01-09T09:00:00.000Z', 'all', '', ?, ?)")
+      .run(JSON.stringify({ expected: 2, seen: 1, onLoan: 0, missing: 1, marked: 1 }), JSON.stringify([{ number: "7", title: "Gone", author: "", location: "", callNumber: "", lost: "marked" }]));
+    db.prepare("INSERT INTO stocktakes VALUES ('running', '2025-06-02T09:00:00.000Z', NULL, 'location', 'Cellar', NULL, NULL)").run();
     db.prepare("INSERT INTO stocktake_items VALUES ('running', ?, 1, '2025-06-03T09:00:00.000Z')").run(first);
     db.prepare("INSERT INTO stocktake_items VALUES ('running', ?, 0, '2025-06-04T09:00:00.000Z')").run(second);
     db.prepare("INSERT INTO stocktake_entries VALUES ('running', ' 9/99', '2025-06-05T09:00:00.000Z')").run();
@@ -586,7 +587,7 @@ test("the stocktake tables allow one running stocktake", () => {
   const { path, close } = library();
   close();
   sql(path, db => {
-    const insert = db.prepare("INSERT INTO stocktakes VALUES (?, '2025-01-02T09:00:00.000Z', NULL, 'all', '', NULL)");
+    const insert = db.prepare("INSERT INTO stocktakes VALUES (?, '2025-01-02T09:00:00.000Z', NULL, 'all', '', NULL, NULL)");
     insert.run("one");
     assert.throws(() => insert.run("two"), /UNIQUE/);
   });
@@ -634,6 +635,42 @@ test("restoring a backup from before stocktaking leaves no stocktake, after a sa
       assert.deepEqual(more, []);
       assert.deepEqual(stocktakeRows(join(directory, copy)), running, `version ${version}`);
     }
+  } finally { close(); }
+});
+
+test("a backup with a damaged stocktake is refused before anything changes", () => {
+  const { path, library: rules, backups, close } = library();
+  try {
+    addItem(rules, "Second item");
+    seedStocktakes(path, copyIds(path));
+    const whole = join(directory, `sound-stocktake-${sequence}.sqlite`);
+    backups.saveTo(whole);
+    const copy = { number: "7", title: "Gone", author: "", location: "", callNumber: "", lost: null };
+    const result = { expected: 1, seen: 0, onLoan: 0, missing: 1, marked: 0 };
+    const set = (table, column, value) => db => db.prepare(`UPDATE ${table} SET ${column}=?`).run(value);
+    const done = (column, value) => db => db.prepare(`UPDATE stocktakes SET ${column}=? WHERE id='done'`).run(value);
+    const damages = [
+      ...[null, "{}", "not JSON", Buffer.from("x"), "null", "[]", JSON.stringify({ ...result, seen: "0" }), JSON.stringify({ ...result, marked: -1 })].map(value => done("result", value)),
+      ...[null, "{}", "not JSON", Buffer.from("x"), "null", "[null]", "[{}]", JSON.stringify([{ ...copy, title: 7 }]), JSON.stringify([{ ...copy, lost: "maybe" }]), JSON.stringify([{ ...copy, callNumber: undefined }])].map(value => done("missing", value)),
+      ...["started_at", "finished_at"].flatMap(column => [7, "yesterday", Buffer.from("x")].map(value => done(column, value))),
+      set("stocktakes", "started_at", "soon"),
+      done("scope_value", Buffer.from("x")), done("scope_kind", "shelf"),
+      set("stocktake_items", "seen_at", 7), set("stocktake_items", "seen_at", "later"), set("stocktake_items", "seen_at", Buffer.from("x")), set("stocktake_items", "expected", "yes"),
+      set("stocktake_entries", "entered_at", "later"), set("stocktake_entries", "entered_at", 7), set("stocktake_entries", "entry", Buffer.from("x"))
+    ];
+    const current = () => [catalogRows(path), stocktakeRows(path)];
+    const before = current(), files = () => readdirSync(directory).filter(name => name.startsWith(`${basename(path)}.before-restore-`)).length, copies = files();
+    for (const [index, damage] of damages.entries()) {
+      const damaged = join(directory, `damaged-stocktake-${sequence}-${index}.sqlite`);
+      copyFileSync(whole, damaged);
+      // Columns and constraints hold whatever another program, or none, has put into the file.
+      sql(damaged, db => { db.exec("PRAGMA ignore_check_constraints=ON"); damage(db); });
+      assert.throws(() => backups.restoreFrom(damaged), { code: "ERR_BACKUP_INVALID" }, `damage ${index}`);
+    }
+    assert.deepEqual(current(), before);
+    assert.equal(files(), copies, "nothing was begun");
+    backups.restoreFrom(whole);
+    assert.deepEqual(current(), before);
   } finally { close(); }
 });
 

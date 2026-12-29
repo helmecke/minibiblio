@@ -279,7 +279,7 @@ try {
 
   // Stocktaking: every view, at the usual window and at narrow ones.
   const numbers = await page.evaluate(async () => Object.fromEntries((await window.library.parity.listCatalog()).map(entry => [entry.title, entry.catalog_id])));
-  page.on("dialog", dialog => void dialog.accept());
+  const question = () => page.getByRole("dialog");
   for (theme of ["light", "dark"]) {
     if (await page.locator(".app").getAttribute("data-theme") !== theme) await page.locator("button.theme").first().click();
     for (const [language, words, other] of [
@@ -314,10 +314,14 @@ try {
         await button(words.back);
         await button(words.finish);
         await button(words.finishNow);
+        await question().waitFor();
+        await pages(`38-stocktake-question-${suffix}`);
+        await question().locator("button.secondary").click();
         await page.getByRole("button", { name: words.start, exact: true }).waitFor();
         await pages(`39-stocktake-start-${suffix}`);
         await page.getByRole("button", { name: words.view }).first().click();
         await page.locator(".totals").waitFor();
+        await page.getByText(/^(Wird geladen|Loading)…$/).waitFor({ state: "detached" });
         await pages(`40-stocktake-result-${suffix}`);
         await button(words.back);
       }
@@ -325,7 +329,6 @@ try {
       await button(other);
     }
   }
-  page.removeAllListeners("dialog");
 
   // Last, because of the clock: four years ahead, so that today's media count as not borrowed for three.
   const later = new Date();

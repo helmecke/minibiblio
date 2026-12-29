@@ -54,7 +54,7 @@ A stocktake SHALL expect the copies that are in the chosen part when it starts a
 - **THEN** that copy is not expected
 
 ### Requirement: Staff record copies by inventory number
-The running stocktake SHALL offer one field, focused when the stocktake opens, that takes an inventory number followed by Enter. After each entry the field SHALL be empty and focused, and further entries SHALL be accepted without waiting or clicking. While that field is shown, typed input SHALL reach it even after a click or a key press has moved the focus elsewhere in the application. While a running stocktake shows no such field, a typed code followed by Enter SHALL press no button.
+The running stocktake SHALL offer one field, focused when the stocktake opens, that takes an inventory number followed by Enter. After each entry the field SHALL be empty and focused, and further entries SHALL be accepted without waiting or clicking. While that field is shown, typed input SHALL reach it even after a click or a key press has moved the focus elsewhere in the application.
 
 #### Scenario: Scan several copies
 - **WHEN** a scanner types three inventory numbers, each followed by Enter, one right after another
@@ -65,10 +65,21 @@ The running stocktake SHALL offer one field, focused when the stocktake opens, t
 - **WHEN** a scanner types an inventory number followed by Enter
 - **THEN** that number is entered and no button is pressed
 
+### Requirement: Scanned input activates no control
+While a running stocktake is shown, typed input, including Space, Tab, Enter and line feed, SHALL activate no control. Every control SHALL stay usable by keyboard with Alt+Enter, and the screen SHALL say so.
+
 #### Scenario: Scan while another view is shown
 - **GIVEN** the focus is on the button that finishes or cancels the stocktake and the field is not shown
 - **WHEN** a scanner types two inventory numbers, each followed by Enter
-- **THEN** no confirmation is asked and nothing changes
+- **THEN** no question is asked and nothing changes
+
+### Requirement: A failed entry stays visible
+If an entry cannot be recorded, the application SHALL say so and keep the entry listed; the message SHALL go with the next entry that is recorded.
+
+#### Scenario: A failed entry
+- **GIVEN** an entry that could not be recorded
+- **WHEN** a later entry is recorded
+- **THEN** the error message is gone and the failed entry is still listed
 
 ### Requirement: An entry finds the copy by its inventory number
 An entry SHALL find the copy whose stored inventory number equals it exactly, otherwise the one copy whose number matches it after trimming and ignoring case. If several match only that way, the application SHALL name them all, choose none and record no copy.
@@ -208,7 +219,7 @@ The running stocktake SHALL show how many of the expected copies are seen, on lo
 - **THEN** copies are ordered by location and within it by call number, those without a value last
 
 ### Requirement: Finishing marks nothing without confirmation
-To finish, staff SHALL see the counts and the not-yet-seen copies, none selected, and be able to select those not already lost to mark as lost. The confirmation SHALL name how many will be marked. Only these SHALL be marked, all or none. The view SHALL say how many kept entries are still open and SHALL NOT block finishing for them. Copies on loan SHALL NOT be offered, and no copy SHALL be retired.
+To finish, staff SHALL see the counts and the not-yet-seen copies, none selected, and be able to select those not already lost to mark as lost. The confirmation SHALL name how many will be marked, and its buttons SHALL name the step. Only these SHALL be marked, all or none. The view SHALL say how many kept entries are still open and SHALL NOT block finishing for them. Copies on loan SHALL NOT be offered, and no copy SHALL be retired.
 
 #### Scenario: Finish and mark
 - **GIVEN** three copies not yet seen
@@ -238,6 +249,13 @@ To finish, staff SHALL see the counts and the not-yet-seen copies, none selected
 - **WHEN** finishing is confirmed
 - **THEN** nothing is marked, the stocktake keeps running and the list is shown as it is now
 
+### Requirement: No typed input confirms a finish
+No typed or scanned input SHALL confirm the finishing question or be recorded in part while that question is open; declining SHALL be the default of the question.
+
+#### Scenario: Scan while the confirmation is open
+- **WHEN** a scanner types codes with spaces, Tab, Enter or line feed
+- **THEN** nothing is confirmed, no copy changes and no part of a code is recorded
+
 ### Requirement: Finished stocktakes keep their result
 The application SHALL list finished stocktakes with start and end date, scope, and the numbers expected, seen, on loan, missing and marked as lost, where marked as lost counts only the copies changed by finishing, and SHALL keep for each the missing copies as they were at the end. The result SHALL NOT change when copies change later, and SHALL NOT contain borrowers.
 
@@ -255,7 +273,7 @@ An entry, removing a kept entry, finishing and cancelling SHALL apply only to th
 - **THEN** it is refused and the running stocktake is unchanged
 
 ### Requirement: A running stocktake can be cancelled
-The application SHALL let staff cancel a running stocktake after confirmation. A cancelled stocktake SHALL leave no result and SHALL NOT change any copy or loan.
+The application SHALL let staff cancel a running stocktake after a confirmation that, like that of finishing, no typed or scanned input can give. A cancelled stocktake SHALL leave no result and SHALL NOT change any copy or loan.
 
 #### Scenario: Cancel
 - **WHEN** a staff member cancels the stocktake and confirms

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Dialog } from "@base-ui/react/dialog";
 import { Archive, BookUp, CheckCheck, CircleCheck, CircleQuestionMark, Files, MapPinOff, SearchX, TriangleAlert } from "lucide-react";
 import type { StocktakeBridge } from "../api";
 import { localDate } from "../domain";
 import { translate, type Language, type MessageKey } from "../i18n";
 import { ignoreRepeat } from "../LoanRow";
 import { errorMessage } from "../validation";
-import { compareDue, compareShelf, scopeKinds, shelfOrders, type FinishedStocktake, type LentCopy, type OpenEntry, type Outcome, type Reason, type RunningStocktake, type ScanResult, type Scope, type ShelfOrder, type StocktakeCopy, type StocktakeOverview, type Warning } from "../stocktake";
+import { compareDue, compareShelf, scopeKinds, shelfOrders, type FinishedStocktake, type LentCopy, type MissingCopy, type OpenEntry, type Outcome, type Reason, type RunningStocktake, type ScanResult, type Scope, type ShelfOrder, type StocktakeCopy, type StocktakeOverview, type Warning } from "../stocktake";
 import { useUnsaved } from "../unsaved";
 import { Screen, useScreenStatus, type ScreenStatus } from "./Screen";
 
@@ -43,13 +44,17 @@ export default function Stocktake({ api, language, revision }: { api: StocktakeB
   const load = () => api.overview().then(setOverview);
   // Again after every change to loans, such as an undone return.
   useEffect(() => { load().catch(() => status.setError("loadFailed")); }, [api, revision]);
+  /** Set while the message shown is that of an entry that could not be recorded. */
+  const failed = useRef(false);
   /** One entry. The counts and warnings it returns are shown at once; the lists are read when they are opened. */
   async function scan(runId: string, entry: string): Promise<ScanResult | null> {
     try {
       const result = await api.scan(runId, entry);
+      if (failed.current) { failed.current = false; status.setError(null); }
       if (result) setOverview(current => current?.running?.id === runId ? { ...current, running: { ...current.running, counts: result.counts, warnings: result.warnings, openEntries: result.openEntries } } : current);
       return result;
     } catch (error) {
+      failed.current = true;
       status.setError(errorMessage(error, "failed"));
       void load().catch(() => status.setError("loadFailed"));
       throw error;
@@ -70,7 +75,7 @@ export default function Stocktake({ api, language, revision }: { api: StocktakeB
       ? <Running key={overview.running.id} run={overview.running} status={status} language={language} onScan={scan} onRemove={(id, entry) => void remove(id, entry)} onRefresh={() => load().catch(error => { status.setError("loadFailed"); throw error; })} onCancel={id => act(() => api.cancel(id))}
           onFinish={(id, itemIds) => act(async () => { await api.finish(id, itemIds); status.setNotice("stocktakeDone"); })}/>
       : <><StartForm overview={overview} status={status} language={language} onStart={scope => act(() => api.start(scope))}/>
-          <Finished stocktakes={overview.finished} language={language}/></>)}
+          <Finished api={api} stocktakes={overview.finished} status={status} language={language}/></>)}
   </Screen>;
 }
 
@@ -110,6 +115,13 @@ function Running({ run, status, language, onScan, onRemove, onRefresh, onCancel,
   const [view, setView] = useState<View>("scan");
   const [order, setOrder] = useState<ShelfOrder>("location");
   const [finishing, setFinishing] = useState(false);
+  const [question, setQuestion] = useState<Question | null>(null);
+  /** Where the focus goes when a question closes: back to the scan field, or to the button that asked. */
+  const asker = useRef<HTMLElement | null>(null);
+  function ask(next: Question) {
+    asker.current = document.querySelector<HTMLInputElement>(".scan-form input") ?? document.activeElement as HTMLElement | null;
+    setQuestion(next);
+  }
   const finishButton = useRef<HTMLButtonElement>(null);
   /** Set when the finishing view was left, so that the focus returns to where it was opened. */
   const left = useRef(false);
@@ -130,7 +142,8 @@ function Running({ run, status, language, onScan, onRemove, onRefresh, onCancel,
   /** The latest first, kept while the stocktake is on screen. */
   const [entries, setEntries] = useState<Entry[]>([]);
   const sequence = useRef(0);
-  const show = (entry: Omit<Entry, "key">) => setEntries(current => [{ ...entry, key: ++sequence.current }, ...current].slice(0, KEPT));
+  // One that could not be recorded stays beyond the last twenty: nothing else holds it.
+  const show = (entry: Omit<Entry, "key">) => setEntries(current => [{ ...entry, key: ++sequence.current }, ...current].filter((one, index) => index < KEPT || one.outcome === "failed"));
   // Calls are answered in the order they were made, so the list keeps the order of the entries.
   const enter = (entry: string) => void onScan(run.id, entry).then(result => { if (result) show(result); }, () => show({ outcome: "failed", entry, copies: [] }));
   return <div className="stocktake">
@@ -143,15 +156,16 @@ function Running({ run, status, language, onScan, onRemove, onRefresh, onCancel,
           <span>{translate(language, "stocktakeOnLoanCount", { count: String(counts.onLoan) })}</span>
           <span>{translate(language, "stocktakeMissingCount", { count: String(counts.missing) })}</span>
         </p>
+        <p className="stocktake-keys">{t("stocktakeKeys")}</p>
         <progress value={counts.seen} max={counts.expected || 1} aria-label={translate(language, "stocktakeSeenOf", { seen: String(counts.seen), expected: String(counts.expected) })}/>
       </div>
       {!finishing && <div className="parity-actions">
-        <button type="button" disabled={status.busy} onKeyDown={ignoreRepeat} onClick={event => { if (event.detail <= 1 && window.confirm(t("stocktakeCancelConfirm"))) onCancel(run.id); }}>{t("stocktakeCancel")}</button>
+        <button type="button" disabled={status.busy} onClick={event => { if (event.detail <= 1) ask({ title: t("stocktakeCancelTitle"), text: t("stocktakeCancelConfirm"), keep: t("stocktakeKeep"), act: t("stocktakeDiscard"), onAct: () => onCancel(run.id) }); }}>{t("stocktakeCancel")}</button>
         <button ref={finishButton} type="button" disabled={status.busy} onKeyDown={ignoreRepeat} onClick={event => { if (event.detail <= 1) void onRefresh().then(() => setFinishing(true), () => {}); }}>{t("stocktakeFinish")}</button>
       </div>}
     </section>
     {finishing ? <Finishing copies={run.notSeen} openEntries={run.openEntries.length} order={order} onOrder={setOrder} language={language} busy={status.busy}
-      onBack={() => { left.current = true; setFinishing(false); }} onFinish={itemIds => onFinish(run.id, itemIds)}/> : <>
+      onBack={() => { left.current = true; setFinishing(false); }} onAsk={ask} onFinish={itemIds => onFinish(run.id, itemIds)}/> : <>
     <div className="parity-tabs" role="group" aria-label={t("stocktakeViews")}>
       {views.map(([key, label]) => <button key={key} type="button" aria-pressed={view === key} onClick={() => open(key)}>{t(label)}</button>)}
     </div>
@@ -159,6 +173,7 @@ function Running({ run, status, language, onScan, onRemove, onRefresh, onCancel,
       : view === "notSeen" ? <NotSeen copies={run.notSeen} order={order} onOrder={setOrder} language={language}/>
         : <OnLoan copies={run.onLoan} language={language}/>}
     </>}
+    {question && <Ask question={question} language={language} focus={asker} onClose={() => setQuestion(null)}/>}
   </div>;
 }
 
@@ -170,26 +185,60 @@ function types(event: KeyboardEvent): boolean {
 }
 const pastes = (event: KeyboardEvent) => (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v";
 
+/** What Enter or Space would activate. */
+const CONTROLS = "button, a, summary, select, input[type=checkbox], input[type=radio]";
+
 /**
- * Keeps a code scanned away from the field from pressing a button, so that it can neither ask a question nor, with the
- * next code, answer it: Enter and Space press no button directly after typed characters. Whoever works by keyboard
- * reaches a button with Tab, and a click resets it too.
+ * While a stocktake is shown, a scanned code activates nothing: neither Enter nor Space, alone or with Ctrl or Shift,
+ * presses a control, as a scanner can send them with any code, also after a Tab, and a program that types for one sends
+ * a line feed as Ctrl+Enter. No typed text produces Alt, so Alt+Enter presses the focused control. The one exception is
+ * Enter on `data-plain`, the declining button of a question, where a code can only say no. Not Space: one inside a code
+ * would close the question and leave the rest of the code to be recorded as another number.
  */
 function useNoScannedPresses() {
   useEffect(() => {
-    let typed = false;
+    // Not in the capture phase: the scan view's listener there has to move the focus first.
     function guard(event: KeyboardEvent) {
-      const onButton = event.target instanceof Element && Boolean(event.target.closest("button, a, summary"));
-      if (typed && onButton && (event.key === "Enter" || event.key === " ")) event.preventDefault();
-      if (event.key === " " && !typed) return;
-      if (types(event) || pastes(event)) typed = true;
-      else if (!["Shift", "Control", "Alt", "AltGraph", "CapsLock"].includes(event.key)) typed = false;
+      if (event.key !== "Enter" && event.key !== " ") return;
+      const control = event.target instanceof Element ? event.target.closest<HTMLElement>(CONTROLS) : null;
+      // A space typed in the scan view has moved the focus to the field by now and belongs to the entry there.
+      if (!control || !control.contains(document.activeElement)) return;
+      const modified = event.ctrlKey || event.shiftKey || event.metaKey;
+      if (event.key === "Enter" && !modified && !event.altKey && !event.repeat && control.dataset.plain !== undefined) return;
+      event.preventDefault();
+      if (event.type === "keydown" && event.key === "Enter" && event.altKey && !modified && !event.repeat) control.click();
     }
-    const reset = () => { typed = false; };
-    window.addEventListener("keydown", guard, true);
-    window.addEventListener("mousedown", reset, true);
-    return () => { window.removeEventListener("keydown", guard, true); window.removeEventListener("mousedown", reset, true); };
+    window.addEventListener("keydown", guard);
+    window.addEventListener("keyup", guard);
+    return () => { window.removeEventListener("keydown", guard); window.removeEventListener("keyup", guard); };
   }, []);
+}
+
+/** A step that cannot be taken back, asked before it is taken. Only the pointer or Alt+Enter confirms it. */
+type Question = { title: string; text: string; keep: string; act: string; onAct: () => void };
+
+/** In the page and not the system's box, whose other button a Tab from a scanner would reach and its Enter press. */
+function Ask({ question, language, focus, onClose }: { question: Question; language: Language; focus: { current: HTMLElement | null }; onClose: () => void }) {
+  const keep = useRef<HTMLButtonElement>(null);
+  return <Dialog.Root open disablePointerDismissal onOpenChange={open => { if (!open) onClose(); }}>
+    <Dialog.Portal container={document.querySelector<HTMLElement>(".app")}>
+      <Dialog.Backdrop className="fixed inset-0 z-10 bg-[var(--backdrop)]" />
+      <Dialog.Viewport className="fixed inset-0 z-10 grid place-items-center overflow-y-auto p-5">
+        {/* Ctrl+F would leave with the question open. */}
+        <Dialog.Popup initialFocus={keep} finalFocus={focus} className="dialog" lang={language}
+          onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") { event.preventDefault(); event.stopPropagation(); } }}>
+          <div className="dialog-icon"><TriangleAlert size={20}/></div>
+          <Dialog.Title>{question.title}</Dialog.Title><Dialog.Description>{question.text}</Dialog.Description>
+          <p className="stocktake-keys">{translate(language, "stocktakeConfirmKeys")}</p>
+          <div className="dialog-actions">
+            {/* A second click of a double click on the button that asked would land here. */}
+            <button type="button" className="secondary" onClick={event => { if (event.detail <= 1) { onClose(); question.onAct(); } }}>{question.act}</button>
+            <button ref={keep} data-plain type="button" className="primary" onClick={onClose}>{question.keep}</button>
+          </div>
+        </Dialog.Popup>
+      </Dialog.Viewport>
+    </Dialog.Portal>
+  </Dialog.Root>;
 }
 
 /**
@@ -202,10 +251,11 @@ function useKeepTyping(field: { current: HTMLInputElement | null }) {
     input.focus({ preventScroll: true });
     const elsewhere = (target: EventTarget | null) => target instanceof Element && target !== input && !target.closest("input, textarea, select, [role=dialog]");
     function redirect(event: KeyboardEvent) {
-      if (!elsewhere(event.target)) return;
-      // Space presses a focused button, but not one that removes an entry: a code can begin with a space.
-      const space = event.key === " " && (event.target as Element).closest("button:not([data-remove]), a, summary");
-      if ((types(event) && !space) || pastes(event)) input.focus();
+      // Not while a question is open: after a Tab the focus is for a moment outside it, and what is typed then would
+      // be recorded behind it.
+      if (!elsewhere(event.target) || document.querySelector("[role=dialog]")) return;
+      // A space too: it presses no button here, and a code can begin with one.
+      if (types(event) || pastes(event)) input.focus();
     }
     function back(event: MouseEvent) {
       // A button pressed by keyboard keeps the focus; the next character brings it back.
@@ -259,7 +309,7 @@ function ScanView({ entries, warnings, openEntries, language, onEnter, onRemove 
           <td>{copies.length === 0 ? t("outcomeUnknown")
             : copies.length === 1 ? translate(language, "stocktakeEntryNow", { title: copies[0].title, number: copies[0].number })
               : `${t("outcomeAmbiguous")}: ${copies.map(copy => `${copy.title} · ${copy.number}`).join(", ")}`}</td>
-          <td className="buttons"><button type="button" data-remove aria-label={translate(language, "stocktakeEntryRemove", { entry })} onKeyDown={ignoreRepeat}
+          <td className="buttons"><button type="button" aria-label={translate(language, "stocktakeEntryRemove", { entry })} onKeyDown={ignoreRepeat}
             onClick={event => {
               // A second click of a double click would hit the entry that moved up.
               if (event.detail > 1) return;
@@ -301,9 +351,9 @@ function OnLoan({ copies, language }: { copies: LentCopy[]; language: Language }
  * The last look before the stocktake ends: the copies not yet seen, none chosen. It is a view in the page and not a
  * dialog, so that a long list has the whole workspace.
  */
-function Finishing({ copies, openEntries, order, onOrder, language, busy, onBack, onFinish }: {
+function Finishing({ copies, openEntries, order, onOrder, language, busy, onBack, onAsk, onFinish }: {
   copies: StocktakeCopy[]; openEntries: number; order: ShelfOrder; onOrder: (order: ShelfOrder) => void; language: Language; busy: boolean;
-  onBack: () => void; onFinish: (itemIds: string[]) => void;
+  onBack: () => void; onAsk: (question: Question) => void; onFinish: (itemIds: string[]) => void;
 }) {
   const t = (key: MessageKey) => translate(language, key);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set<string>());
@@ -316,8 +366,14 @@ function Finishing({ copies, openEntries, order, onOrder, language, busy, onBack
   const chosen = eligible.filter(copy => selected.has(copy.id));
   const toggle = (id: string) => setSelected(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
   function finish() {
-    const question = chosen.length === 0 ? t("stocktakeConfirmNone") : chosen.length === 1 ? t("stocktakeConfirmOne") : translate(language, "stocktakeConfirmMany", { count: String(chosen.length) });
-    if (window.confirm(question)) onFinish(chosen.map(copy => copy.id));
+    const count = String(chosen.length), ids = chosen.map(copy => copy.id);
+    onAsk({
+      title: t("stocktakeFinishQuestion"),
+      text: chosen.length === 0 ? t("stocktakeConfirmNone") : chosen.length === 1 ? t("stocktakeConfirmOne") : translate(language, "stocktakeConfirmMany", { count }),
+      keep: t("stocktakeKeepChoosing"),
+      act: chosen.length === 0 ? t("stocktakeFinishUnmarked") : translate(language, "stocktakeFinishMarking", { count }),
+      onAct: () => onFinish(ids)
+    });
   }
   return <section className="parity-panel" aria-labelledby="stocktake-finish">
     <h2 id="stocktake-finish" ref={heading} tabIndex={-1}>{t("stocktakeFinishTitle")}</h2>
@@ -340,15 +396,22 @@ function Finishing({ copies, openEntries, order, onOrder, language, busy, onBack
     </>}
     <div className="parity-actions">
       <button type="button" onClick={onBack}>{t("stocktakeBack")}</button>
-      <button type="button" disabled={busy} onKeyDown={ignoreRepeat} onClick={event => { if (event.detail <= 1) finish(); }}>{t("stocktakeFinishTitle")}</button>
+      <button type="button" disabled={busy} onClick={event => { if (event.detail <= 1) finish(); }}>{t("stocktakeFinishTitle")}</button>
     </div>
   </section>;
 }
 
 /** The finished stocktakes and, of the one chosen, its counts and what was missing when it ended. */
-function Finished({ stocktakes, language }: { stocktakes: FinishedStocktake[]; language: Language }) {
+function Finished({ api, stocktakes, status, language }: { api: StocktakeBridge; stocktakes: FinishedStocktake[]; status: ScreenStatus; language: Language }) {
   const t = (key: MessageKey) => translate(language, key);
   const [shown, setShown] = useState<string | null>(null);
+  const [missing, setMissing] = useState<{ id: string; copies: MissingCopy[] } | null>(null);
+  useEffect(() => {
+    if (!shown) return;
+    let active = true;
+    api.missing(shown).then(copies => { if (active) setMissing({ id: shown, copies }); }, () => { if (active) status.setError("loadFailed"); });
+    return () => { active = false; };
+  }, [shown]);
   const heading = useRef<HTMLHeadingElement>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   /** The row to give the focus back to after a result was closed. */
@@ -366,9 +429,9 @@ function Finished({ stocktakes, language }: { stocktakes: FinishedStocktake[]; l
       <p className="stocktake-scope">{scopeText(stocktake.scope, language)} · {t("stocktakeEnded")}: {localDate(stocktake.finishedAt)}</p>
       <dl className="totals">{counts(stocktake).map(([label, value]) => <div key={label} className="contents"><dt>{t(label)}</dt><dd>{value}</dd></div>)}</dl>
       <h2>{t("stocktakeMissingList")}</h2>
-      {stocktake.result.copies.length ? <div className="parity-table stocktake-table"><table>
+      {missing?.id !== stocktake.id ? <p role="status">{t("loading")}</p> : missing.copies.length ? <div className="parity-table stocktake-table"><table>
         <thead><tr><th>{t("itemColumn")}</th><th>{t("location")}</th><th>{t("call_number")}</th><th>{t("stocktakeNotes")}</th></tr></thead>
-        <tbody>{[...stocktake.result.copies].sort(compareShelf("location")).map(copy => <tr key={copy.number}><Medium title={copy.title} author={copy.author} number={copy.number}/><td>{copy.location}</td><td>{copy.callNumber}</td>
+        <tbody>{[...missing.copies].sort(compareShelf("location")).map(copy => <tr key={copy.number}><Medium title={copy.title} author={copy.author} number={copy.number}/><td>{copy.location}</td><td>{copy.callNumber}</td>
           <td className="words">{copy.lost === "marked" ? t("stocktakeMarked") : copy.lost === "before" ? t("outcomeLost") : ""}</td></tr>)}</tbody>
       </table></div> : <p>{t("stocktakeNoneMissing")}</p>}
       <div className="parity-actions"><button type="button" onClick={() => { closed.current = stocktake.id; setShown(null); }}>{t("stocktakeBack")}</button></div>

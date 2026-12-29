@@ -140,6 +140,7 @@
 .stocktake-table .date { white-space: nowrap; }
 /* Translated words, such as a status, break only between words; values typed by staff may break anywhere. */
 .parity .stocktake-table td.words { overflow-wrap: normal; }
+.stocktake-keys, .dialog .stocktake-keys { font-size: 12px; color: var(--muted); margin-top: 6px; }
 /* An entry is shown as typed, spaces included. */
 .stocktake-table td.entry { white-space: pre-wrap; }
 .parity .open-entries td:first-child { width: 35%; }
