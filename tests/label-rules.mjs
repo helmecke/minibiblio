@@ -1,7 +1,7 @@
 import { build } from "esbuild";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -147,4 +147,16 @@ test("a call number too long for that shares and breaks lines without losing a c
   assert.equal(spine("x".repeat(50), "4270").size, 7);
   assert.deepEqual(spine("a ".repeat(25).trim(), "4270").lines.join(" "), "a ".repeat(25).trim(), "parts share lines");
   assert.ok(spine("漢".repeat(50), "4270").lines.length <= 6);
+});
+
+const { writeForOpening } = await load("electron/files.ts", "files");
+
+test("the PDF is written as labels.pdf, anew each time, and a failed write leaves nothing", async () => {
+  const folder = join(directory, "opened");
+  const first = writeForOpening(folder, "labels.pdf", Buffer.from("one"), "labels"), second = writeForOpening(folder, "labels.pdf", Buffer.from("two"), "labels");
+  assert.deepEqual([basename(first), basename(second)], ["labels.pdf", "labels.pdf"]);
+  assert.notEqual(first, second);
+  assert.equal(await readFile(first, "utf8"), "one", "a viewer keeps its file");
+  assert.throws(() => writeForOpening(folder, "labels.pdf", {}, "labels"), { code: "ERR_FILE_WRITE" });
+  assert.equal((await readdir(folder)).length, 2);
 });

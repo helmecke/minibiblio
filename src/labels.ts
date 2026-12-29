@@ -51,6 +51,9 @@ export function moduleWidth(sheet: Sheet, characters: number): number | undefine
   return width >= narrowestModule ? width : undefined;
 }
 
+/** What the renderer asks the desktop for. All text on the labels comes from the records. */
+export type LabelRequest = { itemIds: string[]; kind: LabelKind; sheet: string; start: number; outlines: boolean };
+
 export type LabelCopy = { id: string; catalogId?: string; title: string; callNumber?: string };
 export type SkipReason = "noCallNumber" | "characters" | "tooLong" | "tooLongEverywhere";
 export type LabelPlan<Copy extends LabelCopy> = { labels: Copy[]; skipped: { copy: Copy; reason: SkipReason }[] };
