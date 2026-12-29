@@ -161,8 +161,10 @@ files carry all four, and an import leaves them as they are where a file gives n
 value.
 
 The catalog search also finds a copy by its call number and series, not by age or
-volume, and by category, location and publisher. Exact
-inventory numbers and ISBNs come first; in the standard order, matches by title,
+volume, and by category, location and publisher. The
+copy whose inventory number was entered comes first: the number stored exactly
+like that, or else every number that differs only in case or surrounding spaces.
+Copies with the entered ISBN follow; in the standard order, matches by title,
 author, number, ISBN or borrower then come before those that need one of the
 other details. This also holds where media are picked for a person or an
 invoice. Loans keeps its order by due date.
@@ -215,6 +217,74 @@ selecting and editing have no limit. Browser mode has neither selection nor
 editing of several media. `node tests/edit-several-ui.mjs` checks all this in the
 desktop application and prints the times for 5,000 copies, and
 `npm run test:rules` checks the rule of the library.
+
+## Labels
+
+"Labels" makes a PDF of labels for the selected copies, from the bar of the list
+of all media, or for one copy, from its page in Catalog. It opens as
+`labels.pdf` in the computer's PDF viewer; print it from there, or save a copy,
+since the file is temporary. Making labels changes nothing and keeps the
+selection. Copies on loan get labels like any other, retired copies none. There
+is no limit on the number of labels. Browser mode offers none.
+
+One PDF holds one kind:
+
+- **Spine label:** the call number and nothing else, one part per line, in type as
+  large as fits. A long call number shares and breaks lines; nothing is cut off.
+- **Barcode label:** the inventory number as a Code 128 barcode and as text, and
+  the title, shortened with "…" if it needs more than one line.
+
+The labels follow the inventory numbers: number/year by year, then number, before
+all other forms. The sheets are A4 label sheets of HERMA; a sheet of another maker
+with the same label size can have other margins.
+
+| Sheet | Label | Per sheet | Longest barcode number |
+| --- | --- | --- | --- |
+| HERMA 4270 | 38.1 × 21.2 mm | 65 | 8 characters |
+| HERMA 4272 | 48.3 × 25.4 mm | 44 | 11 characters |
+| HERMA 4677 | 63.5 × 38.1 mm | 21 | 17 characters |
+| HERMA 4464 | 70 × 37 mm | 24 | 18 characters |
+
+The dialog names every copy that gets no label before the PDF is made: without a
+call number for a spine label; for a barcode label if the number is too long for
+the sheet, too long for every sheet (19 or 20 characters), or holds characters
+such as umlauts that the barcode cannot carry. Spaces padding a number count
+towards its length.
+
+For a partly used sheet, enter the position of the first free label, counted row
+by row from the top left; the dialog shows its row and column. MiniBiblio
+remembers the kind and, for each kind, the sheet of the last PDF, but not the
+position or the outlines.
+
+**Print at 100 % ("actual size"), never "fit to page".** Before using a label
+sheet, turn on "Print label outlines", print on plain paper and hold the page
+against the sheet in front of a window. MiniBiblio cannot correct a printer that
+feeds the paper off-centre. Many printers leave about 4 mm at the edges blank,
+which the labels of HERMA 4464 reach.
+
+### Scanning a barcode label
+
+MiniBiblio does not scan and opens no connection for it: a scanner types the
+number where the cursor is, and the catalog search then lists that copy first, if
+the view and filters show it. Press Ctrl+F before a scan; it goes to the search
+and selects what is there, so that the next scan replaces it.
+
+- **Phone:** a scanner app on the phone sends each code to a companion program on
+  the computer, which types it. Phone and computer must be in the same Wi-Fi, and
+  the app must read Code 128, not only the ISBN barcodes of books.
+- **Hardware scanner** that works as a keyboard: set it to the keyboard layout of
+  the computer, usually German, with the configuration barcode in its manual.
+
+**Check once before labelling the collection:** scan a label into a text editor
+and compare it with the printed number, using a number with "/" such as
+"1/2026". A scanner that sends US key positions to a German keyboard layout types
+"-" instead of "/", and the search then finds nothing. With small labels, check
+too that your phone or scanner reads them at all; a wider label gives wider bars.
+
+`node tests/labels-ui.mjs` checks the dialog and the generated PDF in the
+desktop application and prints the time for 501 labels; `npm run test:labels`
+checks the rules. Printing, the fit on a label sheet and scanning are checked by
+hand.
 
 ## Adding media
 
