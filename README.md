@@ -40,7 +40,7 @@ checks, not the full Electron or clean-VM acceptance suite.
 ## Current desktop state
 
 The preview includes catalog and patron management, checkout and return,
-CSV preview, reports, settings, selective legacy import, and selected-path SQLite
+CSV preview, reports, stocktaking, settings, selective legacy import, and selected-path SQLite
 backup/restore. Normal fresh profiles start empty; fictional seed data is enabled
 only for isolated `MINIBIBLIO_TEST_DIR` test profiles.
 Electron's main process owns SQLite; the sandboxed renderer uses a typed preload
@@ -54,6 +54,14 @@ Tests use disposable `minibiblio-test-*` directories.
 Never point tests at a real library or reuse a live database as a test fixture.
 Automatic local safety copies and transactional writes are not a complete
 recovery strategy.
+
+### Stocktake
+
+"Stocktake" under Management compares the shelves with the records, for the whole
+collection, a location or a category. Scan or type inventory numbers; a phone or
+hardware scanner must type them and send Enter. Lending and returning count as
+seen too. At the end you choose which missing copies to mark as lost. Details are
+in [`DESKTOP.md`](DESKTOP.md#stocktake).
 
 ### ISBN lookup and covers
 

@@ -287,6 +287,55 @@ desktop application and prints the time for 501 labels; `npm run test:labels`
 checks the rules. Printing, the fit on a label sheet and scanning are checked by
 hand.
 
+## Stocktake
+
+"Stocktake" under Management checks which copies are really on the shelves. Only
+one stocktake can run at a time. It survives a restart, and lending, returning
+and editing go on as usual while it runs.
+
+**Start.** Choose the whole collection, one location or one category. The copies
+of that part which are neither retired nor lost at this moment are expected.
+Copies added later, and copies moved into that location or category later, are
+not; renaming the location or category does not empty a running stocktake.
+
+**What counts as seen.** An expected copy is seen when its inventory number was
+entered, or when it was lent or returned since the start, because somebody had
+it in hand then. Every other expected copy is "On loan" if the records say so,
+and "Not yet seen" otherwise. Retired copies leave the counts.
+
+**Scanning.** Keep the MiniBiblio window in front and the "Scan" view open. Every
+entry gets one outcome: seen, already seen, unknown number, a number that
+matches several copies, or a copy that the records show as retired, lost, on
+loan or not part of this stocktake. MiniBiblio plays no sounds. The problems of
+copies that were entered stay under "Warnings" until they are resolved, so
+nobody has to watch the screen; a copy outside the stocktake stays listed until
+it ends. An unknown or ambiguous number records nothing and appears only among
+the last 20 outcomes. The stocktake only hints: it never returns a loan or
+changes a status; do that in Loans or in the item's edit form.
+
+Typed input reaches the scan field after a click elsewhere in the window too.
+It does not while a confirmation question is open (the question takes it, and
+Enter answers it), in another view, or in another program. Ctrl+F goes to the
+catalog search, so codes scanned afterwards are searched for and not recorded.
+
+**The scanner must send Enter** after each code; set it in the companion program
+or the scanner (see [Scanning a barcode label](#scanning-a-barcode-label), also
+for the keyboard layout). Check once before starting: scan one label into a text
+editor. The number must match the printed one, and the cursor must end up on the
+next line. In MiniBiblio, a number that stays in the field means that no Enter
+was sent.
+
+**Finish.** "Finish" lists the copies not yet seen, none of them chosen. Only
+the chosen ones are marked as lost, after a question that names their number,
+all of them or none. "Cancel stocktake" discards everything entered. A finished
+stocktake keeps its counts and the list of the copies missing at its end
+(inventory number, title, author, location and call number, no borrowers), also
+when those copies are later edited or deleted.
+
+Stocktakes are part of the library and its backups. `npm run test:stocktake`
+checks the rules, and `node tests/stocktake-ui.mjs` the screen in the desktop
+application after a build. A real phone or hardware scanner is checked by hand.
+
 ## Adding media
 
 The catalog form and the new copies of invoices and donations name the copies
@@ -339,22 +388,22 @@ profile, manual).
 
 ### Upgrade and rollback
 
-This version uses library format 6 (the schema version), which only adds four
-optional columns to the catalog of format 5: call number, recommended minimum
-age, series and volume. At first start it copies a format 5 library to
-`MiniBiblio.sqlite.before-v6.bak` beside it and then upgrades. If that file
-already exists and no longer matches the library, a second copy named
-`.before-v6-<id>.bak` is written; no copy is overwritten. A library of an earlier
-format is upgraded step by step and also gets a copy before each step, named by
-the same rules: `.before-v5.bak` holds format 4, `.before-v4.bak` format 3, and
-so on.
+This version uses library format 7 (the schema version), which only adds the two
+tables for stocktakes to format 6. Records are not changed. At first start it
+copies a format 6 library to `MiniBiblio.sqlite.before-v7.bak` beside it and
+then upgrades. If that file already exists and no longer matches the library, a
+second copy named `.before-v7-<id>.bak` is written; no copy is overwritten. A
+library of an earlier format is upgraded step by step and also gets a copy before
+each step, named by the same rules: `.before-v6.bak` holds format 5,
+`.before-v5.bak` format 4, and so on.
 
-A build made for an earlier format cannot open a format 6 library or restore a
-format 6 backup. The application version alone does not tell the format: builds
+A build made for an earlier format cannot open a format 7 library or restore a
+format 7 backup. The application version alone does not tell the format: builds
 numbered 0.4.0 exist for format 4 and for format 5. Go by what the build knows:
 
 | The earlier build | Newest format it opens | Take the copy |
 | --- | --- | --- |
+| has shelving details, but no stocktake | 6 | `.before-v7` |
 | has covers, but no shelving details | 5 | `.before-v6` |
 | has Acquisitions, but no covers | 4 | `.before-v5` |
 | has no Acquisitions | 3 | `.before-v4` |
@@ -373,11 +422,13 @@ To go back:
    `MiniBiblio.sqlite`.
 
 Everything entered after that upgrade is lost. This version restores version 3,
-4, 5 and 6 backups. A backup of an earlier version leaves every copy without
-shelving details, a version 4 backup also leaves every medium without a cover,
-and a version 3 backup also leaves the acquisitions records empty. A legacy
-import removes all acquisitions records, invoice files, retirements, closed
-years and covers, after its safety copy, and leaves the shelving details empty.
+4, 5, 6 and 7 backups. Restoring a backup of a version before 7 leaves no
+stocktake, running or finished. A backup of version 5 or earlier also leaves
+every copy without shelving details, a version 4 backup also leaves every medium
+without a cover, and a version 3 backup also leaves the acquisitions records
+empty. A legacy import removes all acquisitions records, invoice files,
+retirements, closed years, covers and stocktakes, after its safety copy, and
+leaves the shelving details empty.
 
 ### Attached files
 
@@ -495,7 +546,8 @@ npm run desktop
 Root `npm test` runs headless checks only (database initialization,
 legacy-import validation, signing mode, review regressions, library and
 acquisition rules, the ISBN lookup, the cataloguing rules, the media search and
-list rules, theme colours and contrast); it does not replace the
+list rules, the label and stocktake rules, theme colours and contrast); it does
+not replace the
 Electron, browser, packaging, or clean-VM acceptance checks below.
 
 For browser UI work (synthetic in-memory data, reset on reload):
@@ -518,6 +570,7 @@ node tests/parity-ui.mjs
 node tests/legacy-validation.mjs
 node tests/validation-ui.mjs
 node tests/keyboard-ui.mjs
+node tests/stocktake-ui.mjs
 node tests/backup-restore-ui.mjs
 node tests/crash-recovery.mjs
 node tests/workspace-ui.mjs

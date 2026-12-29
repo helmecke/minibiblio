@@ -23,7 +23,7 @@
 
 ## 4. Documentation and overall check
 
-- [ ] 4.1 Describe the stocktake, what counts as seen, and the upgrade and rollback in `DESKTOP.md`, referring to the scanner setup described for labels and saying that the scanner must send Enter and how to check it, the feature in `README.md`, and the new test commands in `AGENTS.md`; verify that the commands run as written
+- [x] 4.1 Describe the stocktake, what counts as seen, and the upgrade and rollback in `DESKTOP.md`, referring to the scanner setup described for labels and saying that the scanner must send Enter and how to check it, the feature in `README.md`, and the new test commands in `AGENTS.md`; verify that the commands run as written
 - [ ] 4.2 Measure with 5,000 expected copies; verify that a scan shows its outcome within 200 ms and each view opens within 1 s, and record the figures in `DESKTOP.md`
 - [ ] 4.3 Run `npm run build`, `npm test`, `npm run test:browser` and all affected interface tests; verify that they pass
 
