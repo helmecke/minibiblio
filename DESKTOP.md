@@ -230,7 +230,8 @@ is no limit on the number of labels. Browser mode offers none.
 One PDF holds one kind:
 
 - **Spine label:** the call number and nothing else, one part per line, in type as
-  large as fits. A long call number shares and breaks lines; nothing is cut off.
+  large as fits. A long call number shares and breaks lines, and none of it is left
+  out; only a rare, unusually wide character may be cut off at the edge.
 - **Barcode label:** the inventory number as a Code 128 barcode and as text, and
   the title, shortened with "…" if it needs more than one line.
 

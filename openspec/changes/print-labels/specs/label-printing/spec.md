@@ -40,7 +40,7 @@ The desktop application SHALL let staff make a PDF of labels, in one kind per PD
 - **THEN** no label action is offered
 
 ### Requirement: A spine label shows the call number
-A spine label SHALL show the call number and nothing else, one part per line where the parts are separated by spaces, in type as large as fits. If the parts do not all fit on their own lines, they SHALL share lines; no character SHALL be cut off. A copy without a call number SHALL get no spine label and SHALL take no place on the sheet.
+A spine label SHALL show only the call number, one part per line where spaces separate the parts, in type as large as fits. Parts that do not all fit on their own lines SHALL share lines, and none SHALL be left out. Common letters, CJK characters and emoji SHALL be shown whole; a rare, much wider character MAY be cut off. A copy without a call number SHALL get no spine label and SHALL take no place on the sheet.
 
 #### Scenario: Call number in parts
 - **WHEN** a spine label is made for the call number "Kri Lin"

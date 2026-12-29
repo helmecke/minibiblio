@@ -27,4 +27,6 @@ Every task ends with `npm run build` and `npm test` passing and is committed on 
 ## Workflow follow-up
 
 - Manual hardware check, which no automated test replaces: print outlines on plain paper at 100 % and hold them against each owned label sheet; print barcode labels on the smallest sheet used; scan them with the phone (and the library's hardware scanner, if any, set to the German keyboard layout) into a text editor and into the media search, for a number containing "/".
+  - Confirmed by the user: a test print of the HERMA 4677 barcode sheet with outlines, the outlines fit, and scanning with the phone works.
+  - Not checked by hand: HERMA 4270, 4272 and 4464, spine labels, a hardware scanner.
 - Sync the spec deltas when archiving.
