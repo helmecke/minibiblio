@@ -17,8 +17,9 @@ If the bug is new, open an issue with:
 - what you expected and what happened instead
 - a screenshot with fictional data, if it helps
 
-For a security problem, open an issue that only asks for a private contact. Do
-not describe the problem there.
+**Do not report a security problem in a public issue.** Use the
+[private report form](https://github.com/helmecke/minibiblio/security/advisories/new)
+instead. Only you and the maintainers can see the report.
 
 ## Suggest a feature
 
