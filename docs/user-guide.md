@@ -424,6 +424,10 @@ of one copy. Retired copies are listed under **Retired** in Catalog.
 You can retire at most 500 copies at once, and none that are on loan. If the
 selection breaks one of these rules, **Retire** is disabled and the bar says why.
 
+**Delete** is only for records entered by mistake. MiniBiblio refuses to delete a
+medium or person with loan history, and a medium that is on an invoice or counted in
+a closed year.
+
 ## Record acquisitions
 
 **Acquisitions** has four sections:
@@ -499,6 +503,8 @@ What the import does with your data:
   for that row only.
 - **Update** lists the details that the file can overwrite. Empty cells, missing
   columns and unreadable values change nothing.
+- **Several copies of one title** are fine if their inventory numbers differ. The
+  import does not report an ISBN that the library already has.
 - **Retired copies** in the file are skipped, and the preview shows their number.
   **Import retired copies as available** includes them. A copy that is already
   retired in the library stays retired.

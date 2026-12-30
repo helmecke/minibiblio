@@ -107,7 +107,7 @@ Write commit messages as
 
 CI builds the app and runs headless checks on every pull request. It does not run
 the tests that open the app, so your own results matter. A maintainer reviews and
-merges the pull request, and publishes releases.
+merges the pull request, and [publishes releases](docs/releasing.md).
 
 ## License
 

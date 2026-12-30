@@ -57,8 +57,24 @@ transaction. It supports only the schema revision documented in
 keys are excluded on purpose, because the old settings endpoint could store
 arbitrary secrets.
 
-[`PARITY_REVIEW.md`](../PARITY_REVIEW.md) compares the workflows with the earlier
-web application, which survives only in the Git history.
+### Differences from the earlier web application
+
+The earlier Next.js and FastAPI application survives only in the Git history.
+MiniBiblio covers its everyday workflows: catalog, patrons, lending, CSV import,
+reports and settings. These points differ or are easy to get wrong:
+
+- **Deleting:** records with linked loans are refused. Loans are never deleted along
+  with a medium or a person.
+- **CSV duplicates:** a duplicate is a row whose inventory number exists already. The
+  old "create" mode inserted the same number again and always failed, so MiniBiblio
+  offers only skip and update.
+- **Inventory numbers:** previewing the next number does not change the counter.
+- **Import:** the export of the old application has no shelving details. Accounts and
+  custom settings are left out on purpose.
+
+This comparison comes from reading the old code and from tests with fictional data.
+It does not prove that every old data set, CSV dialect or error behaves the same.
+Screen readers and the native file dialogs have not been tested thoroughly.
 
 ### Internet requests
 
@@ -242,8 +258,6 @@ folder at start and quit.
   new file takes the permissions of its folder, not those of the file it replaces.
   Saved invoice files and the yearly PDF follow the same rule and also replace a
   file only once they are complete.
-- **Duplicates:** the import offers skip and update. The "create duplicate" mode of
-  the earlier web application conflicts with unique inventory numbers.
 
 ### Stocktake input
 
