@@ -1,119 +1,92 @@
+<div align="center">
+
 # MiniBiblio
 
-MiniBiblio is a **Windows-first desktop development preview** for library
-management. The repository root contains the Electron + React + SQLite app.
+*Run a small library from one Windows PC*
 
-The legacy Next.js + FastAPI application and its runtime, deployment, and
-database-migration tooling are retired from this checkout. Git history retains
-the historical source; the standalone selective exporter remains in
-[`legacy-export/`](legacy-export/README.md).
+[![Latest release](https://img.shields.io/github/v/release/helmecke/minibiblio?style=flat-square&label=Release)](https://github.com/helmecke/minibiblio/releases/latest)
+![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows_x64-294b7a?style=flat-square)
+![Languages: German and English](https://img.shields.io/badge/Languages-German_%7C_English-2f6b4a?style=flat-square)
 
-**The desktop app is not a production release or an approved replacement for a
-live installation. Use fictional data only during preview testing.**
+[Features](#features) • [Get started](#get-started) • [Your data](#your-data) • [User guide](DESKTOP.md)
 
-## Start the Windows desktop preview
+![The catalog in MiniBiblio with fictional media, their category, status and inventory number](docs/catalog.png)
 
-Prerequisites: Windows, Node.js 24+ and npm. From the repository root in PowerShell:
+</div>
 
-```powershell
-npm ci
-npm run desktop
-```
+MiniBiblio is a desktop application for the everyday work of a small library:
+the catalog, the people who borrow, loans, acquisitions and the yearly stocktake.
+It needs no account and no server, and keeps the library in one file on your
+computer.
 
-`npm run desktop` builds and launches Electron. This path does not require the
-legacy web servers, Python, PostgreSQL, or Docker.
+> [!WARNING]
+> MiniBiblio is a **preview**, not a production release. Try it with fictional
+> data only, and do not use it to replace a library system in use.
 
-For an isolated Electron session with fictional seed data, run
-`npm run desktop:isolated`. It creates a new `minibiblio-test-*` directory under
-the system temporary directory and prints its path. It does not open the normal profile.
-An ISBN lookup there contacts the real catalog services.
+## Features
 
-For browser-only UI work, run `npm run dev` from the repository root and open
-<http://127.0.0.1:5173/>. The browser uses synthetic in-memory data that resets on
-reload; it does not exercise Electron persistence.
+**Every day**
 
-Read [`DESKTOP.md`](DESKTOP.md) for the architecture, validation
-commands, local packaging experiments, and signed Windows acceptance procedure.
-Root `npm test` runs initialization, legacy-import validation, and signing-mode
-checks, not the full Electron or clean-VM acceptance suite.
+- **Catalog:** search, filter and sort media, edit several at once, and look up
+  details and covers by ISBN.
+- **Loans:** see every open loan with overdue ones first, renew loans, and take
+  media back with one click and an Undo.
+- **Patrons:** see a person's current and past loans, and lend them several media
+  at once.
 
-## Current desktop state
+**Looking after the collection**
 
-The preview includes catalog and patron management, checkout and return,
-CSV preview, reports, stocktaking, settings, selective legacy import, and selected-path SQLite
-backup/restore. Normal fresh profiles start empty; fictional seed data is enabled
-only for isolated `MINIBIBLIO_TEST_DIR` test profiles.
-Electron's main process owns SQLite; the sandboxed renderer uses a typed preload
-interface. See the [bounded parity review](PARITY_REVIEW.md) for workflow
-and accessibility scope.
+- **Labels:** print spine labels and barcode labels on A4 label sheets.
+- **Stocktake:** compare the shelves with the catalog by typing inventory numbers
+  or scanning barcode labels.
+- **Acquisitions:** keep track of the budget, invoices, donated media and the
+  yearly closing.
+- **Reports:** see a person's loan history and the statistics of a year.
 
-MiniBiblio data lives in `%APPDATA%\MiniBiblio\MiniBiblio.sqlite`, separate
-from the old Preview profile and legacy database. Preview data is not moved
-automatically; the existing SQLite backup can be restored explicitly in Settings.
-Tests use disposable `minibiblio-test-*` directories.
-Never point tests at a real library or reuse a live database as a test fixture.
-Automatic local safety copies and transactional writes are not a complete
-recovery strategy.
+**Moving data**
 
-### Stocktake
+- **CSV files:** export the catalog for a spreadsheet, or import media from one.
+- **Migration:** import an [export](legacy-export/README.md) of the earlier
+  MiniBiblio web application.
 
-"Stocktake" under Management compares the shelves with the records, for the whole
-collection, a location or a category. Scan or type inventory numbers; a phone or
-hardware scanner must type them and send Enter. Lending and returning count as
-seen too. At the end you choose which missing copies to mark as lost. Details are
-in [`DESKTOP.md`](DESKTOP.md#stocktake).
+The [user guide](DESKTOP.md) describes the features in detail.
 
-### ISBN lookup and covers
+## Get started
 
-The catalog, invoice and donation forms can look up a medium by its ISBN at the
-German National Library (DNB) and Open Library. This and the display of DNB
-covers are the only times the application goes online: it contacts
-`services.dnb.de`, `portal.dnb.de`, `openlibrary.org`,
-`covers.openlibrary.org` and `archive.org` with its subdomains, with the ISBN
-and no library data.
+You need a 64-bit Windows PC; MiniBiblio is developed for Windows 11.
 
-Covers from Open Library and own picture files are stored in the library and its
-backups. Covers of the DNB are never stored, only the ISBN they belong to.
-Covers belong to their publishers; do not publish or pass them on. The terms of
-the DNB cover address are not established. Details are in
-[`DESKTOP.md`](DESKTOP.md#isbn-lookup-and-covers).
+### Install
 
-### Release blockers
+1. Download `MiniBiblio-Setup-<version>.exe` and its `.sha256` file from the
+   [latest release](https://github.com/helmecke/minibiblio/releases/latest).
+2. The installer is unsigned, so check it before you start it. Run this in
+   PowerShell in the download folder and compare the result with the content of
+   the `.sha256` file:
 
-- The operator reports a successful migration rehearsal. The final export still
-  needs staff reconciliation at cutover. The selective exporter accepts only
-  merged Alembic revision `a55cdc127c38`.
-- Clean Windows 11 x64 VM acceptance is still required: install and launch,
-  version/schema upgrade, uninstall, and offline operation. Installers are
-  unsigned: this repository supplies no trusted signer or signed artifact.
-- Backup/restore, ACLs, schema upgrades, and abrupt interruption need clean-VM
-  checks. Local process-kill tests do not establish hardware power-loss recovery.
-- Dependency changes require a rebuilt and retested Windows installer.
-  `npm audit --omit=dev` does not assess Electron, which is a build dependency.
+   ```powershell
+   Get-FileHash .\MiniBiblio-Setup-*.exe -Algorithm SHA256
+   ```
 
-`npm run package:win` produces an **unsigned installer**. To publish one with a
-tag and a download, see [Publishing a release](DESKTOP.md#publishing-a-release).
-Follow the
-[desktop release and acceptance guidance](DESKTOP.md#outstanding-release-and-acceptance-work)
-before making release claims.
+3. If the values match, start the installer. Windows may warn about an unknown
+   publisher.
 
-## Legacy retirement and selective exporter
+### First steps
 
-Source retirement is not production cutover approval. Existing legacy
-installations and their data remain separate; this change does not authorize
-modifying, uninstalling, or restoring a live system. Historical web-development
-and deployment instructions in Git history are not current setup instructions.
+1. Open MiniBiblio. It starts in German with an empty library. To change the
+   language, select **English** at the bottom of the sidebar.
+2. In **Settings**, set the inventory number format and the loan periods.
+3. Add your first medium in **Catalog** and your first person in **Patrons**.
+4. To lend a medium, open it in **Catalog** and select **Check out item**.
 
-For selective migration evaluation, read
-[`legacy-export/README.md`](legacy-export/README.md) first.
-The exporter requires an explicitly authorized **offline PostgreSQL copy** and
-an explicit DSN; it does not migrate or restore the source. Keep credentials out
-of command history, logs, screenshots, and committed files. Exports contain
-personal data, are not encrypted or anonymized, and require private storage.
-Full SQL backups are not selective imports; treat dumps as executable, untrusted
-input.
+## Your data
 
-Python and PostgreSQL are needed only for selective export from an authorized
-offline copy, not for desktop development or normal desktop operation. Follow
-the exporter's own dependency and schema instructions; it does not depend on
-the retired API or migration runner.
+The library is stored in `%APPDATA%\MiniBiblio\MiniBiblio.sqlite`. MiniBiblio goes
+online only to look up an ISBN and to show covers, at the German National
+Library, Open Library and the Internet Archive. It sends the ISBN, but no data
+about your patrons or loans.
+
+> [!IMPORTANT]
+> Create backups regularly with **Create backup** in **Settings**, and keep them
+> on another drive. Backups are not encrypted and contain personal data.
+
+Covers belong to their publishers. Do not publish or pass them on.

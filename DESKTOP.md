@@ -586,6 +586,11 @@ npm run build
 npm run desktop
 ```
 
+`npm run desktop` opens the normal profile. For a session with fictional seed
+data, run `npm run desktop:isolated`: it creates a new `minibiblio-test-*`
+directory under the system temporary directory, prints its path and leaves the
+normal profile alone. An ISBN lookup there contacts the real catalog services.
+
 Root `npm test` runs headless checks only (database initialization,
 legacy-import validation, signing mode, review regressions, library and
 acquisition rules, the ISBN lookup, the cataloguing rules, the media search and
