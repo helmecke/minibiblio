@@ -8,7 +8,7 @@
 ![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows_x64-294b7a?style=flat-square)
 ![Languages: German and English](https://img.shields.io/badge/Languages-German_%7C_English-2f6b4a?style=flat-square)
 
-[Features](#features) • [Get started](#get-started) • [Your data](#your-data) • [User guide](DESKTOP.md)
+[Features](#features) • [Get started](#get-started) • [Your data](#your-data) • [User guide](docs/user-guide.md)
 
 ![The catalog in MiniBiblio with fictional media, their category, status and inventory number](docs/catalog.png)
 
@@ -49,7 +49,7 @@ computer.
 - **Migration:** import an [export](legacy-export/README.md) of the earlier
   MiniBiblio web application.
 
-The [user guide](DESKTOP.md) describes the features in detail.
+The [user guide](docs/user-guide.md) describes the features in detail.
 
 ## Get started
 

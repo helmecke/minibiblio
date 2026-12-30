@@ -55,7 +55,7 @@ jobs:
           fi
 
           # Only the installer file names: other version mentions are history.
-          sed -i -E "s/MiniBiblio Setup [0-9]+\.[0-9]+\.[0-9]+\.exe/MiniBiblio Setup $version.exe/g" DESKTOP.md
+          sed -i -E "s/MiniBiblio Setup [0-9]+\.[0-9]+\.[0-9]+\.exe/MiniBiblio Setup $version.exe/g" docs/releasing.md
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

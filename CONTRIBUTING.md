@@ -50,8 +50,9 @@ fewer features at <http://127.0.0.1:5173/>.
    [Plan a feature](#plan-a-feature)). Bug fixes, documentation and version bumps
    need none.
 3. Make the change. Keep it to one topic.
-4. Add or update a test for changed behavior, and update
-   [`DESKTOP.md`](DESKTOP.md) if users or developers will notice the change.
+4. Add or update a test for changed behavior. Update the
+   [user guide](docs/user-guide.md) if staff will notice the change, and the
+   [development guide](docs/development.md) if developers will.
 5. [Run the checks](#run-the-checks).
 6. Open a pull request.
 
@@ -88,7 +89,7 @@ npm test
 
 `npm test` does not open the app. If you changed a screen, also run the test that
 covers it, for example `node tests/stocktake-ui.mjs`. These tests need a current
-build. [`DESKTOP.md`](DESKTOP.md#windows-development) lists them.
+build. The [development guide](docs/development.md#tests) lists them by area.
 
 If you changed `legacy-export/`, run its tests as described in its
 [README](legacy-export/README.md).
